@@ -15,9 +15,10 @@ All sensitivity in this toy comes from the rare VOLL region (net load > 280 MW),
 so each row also records how many of the n samples landed there.
 
 Writes results/toy_3bus_smalln/:
-  samples.parquet    every draw: rep, i, sampler, u, xi (MW), lmp ($/MWh)
-  estimates.parquet  one row per (rep, n, case, method): estimate, se, exact,
-                     evals, n_voll, ess, khat
+  samples.parquet    the draws of the first SAVE_REPS replications (all are reproducible
+                     from SEED): rep, i, sampler, u, xi (MW), lmp ($/MWh)
+  estimates.parquet  one row per (rep, n, case, method), every replication: estimate, se
+                     (float32), exact, evals, n_voll, ess, khat (float32)
   exact_values.parquet  one row per (case, method) for E, computed by integration:
                      the large-n value of sqrt(n)*se (the sd of one term) and the
                      weight bound sup p/q (inf if unbounded)
@@ -42,6 +43,7 @@ OUT = Path(__file__).resolve().parents[1] / "results" / "toy_3bus_smalln"
 SEED = 20261028
 REPS = 1000
 N_MAX = 1000
+SAVE_REPS = 20  # replications whose raw draws are saved (2%; nothing reads them, all are reproducible)
 N_TABLE = (10, 30, 100, 300, 1000)
 N_GRID = np.union1d(np.round(np.logspace(1, 3, 41)).astype(int), N_TABLE)
 H_STD, H_NU = 3.0, 0.2  # FD steps, as in toy_3bus section C
@@ -165,12 +167,16 @@ def main():
                                       "n_voll", "ess", "khat"])
     est = est.astype({"rep": "int16", "n": "int16", "evals": "int16", "n_voll": "int16",
                       "case": "category", "method": "category"})
-    est.to_parquet(OUT / "estimates.parquet", index=False)
-    samples = pd.concat([pd.DataFrame({"rep": np.repeat(np.arange(REPS, dtype="int16"), N_MAX),
-                                       "i": np.tile(np.arange(N_MAX, dtype="int16"), REPS),
-                                       "sampler": s, "u": u[s].ravel(), "xi": xi[s].ravel(), "lmp": lmp[s].ravel()})
+    # saved in float32: coverage and RMSE need ~4 digits, and the file shrinks by half
+    est.astype({c: "float32" for c in ("estimate", "se", "ess", "khat")}).to_parquet(
+        OUT / "estimates.parquet", index=False, compression="zstd")
+    m = SAVE_REPS * N_MAX
+    samples = pd.concat([pd.DataFrame({"rep": np.repeat(np.arange(SAVE_REPS, dtype="int16"), N_MAX),
+                                       "i": np.tile(np.arange(N_MAX, dtype="int16"), SAVE_REPS),
+                                       "sampler": s, "u": u[s].ravel()[:m], "xi": xi[s].ravel()[:m],
+                                       "lmp": lmp[s].ravel()[:m]})
                          for s in ppf], ignore_index=True).astype({"sampler": "category"})
-    samples.to_parquet(OUT / "samples.parquet", index=False)
+    samples.to_parquet(OUT / "samples.parquet", index=False, compression="zstd")
 
     # population sqrt(n)*se and weight bound; Gaussian / t^2 is not integrable, so that pair is inf
     x = np.linspace(-2000.0, 2000.0, 400_001)

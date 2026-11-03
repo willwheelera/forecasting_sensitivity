@@ -152,7 +152,7 @@ This step is a test harness for the methods, not a research finding:
   - At equal variance, a Student-t (ν = 4) error model raises E[λ] from 68.4 to 77.0 $/MWh.
   - That tail-shape effect (8.6) exceeds the parameter-estimation uncertainty from 30 / 90 / 365 errors (sd 6.8 / 3.6 / 1.6).
   - The KL band at the Student-t model's distance is [53.7, 112.6], strongly asymmetric.
-- **Small n** (`experiments/toy_3bus_smalln.py`, ~1.5 min, 1000 replications for n = 10–1000; all draws and per-replication estimates saved as parquet, so any n can be re-plotted with `figures/toy_3bus_smalln.py`).
+- **Small n** (`experiments/toy_3bus_smalln.py`, ~50 s, 1000 replications for n = 10–1000; per-replication estimates saved as parquet, so any n can be re-plotted with `figures/toy_3bus_smalln.py`, and the raw draws of the first 20 replications; all draws are reproducible from the seed).
   - Most failures come from missing the VOLL region: with probability (1 − q(R))ⁿ no sample lands there, and the estimate then shifts by Δ_R, which its se cannot see. Sampling the Student-t model directly (Δ_R = 9.1 $/MWh) covers 58% at n = 30 and reaches 90% only at n = 447.
   - Reweighting from the heavier t3 proposal covers 93% already at n = 10 and halves the RMSE of sampling the target itself.
   - The normalised error bar √n·se exposes the same failure without knowing the answer: sampling the Student-t model directly, its median is 25 $/MWh at n = 10–30 against a population value of 95, and it jumps near n = 70.
@@ -169,7 +169,7 @@ This step is a test harness for the methods, not a research finding:
 - `lmpsens/exact1d.py`: breakpoint tabulation of a piecewise-constant price map; exact E[λ] and boundary-flux gradients.
 - `lmpsens/estimators.py`: likelihood-ratio gradients (unbiased leave-one-out baseline), importance reweighting with ESS and Pareto k̂, KL worst case.
 - `experiments/toy_3bus.py`: step 1 experiment (data generation only).
-- `experiments/toy_3bus_smalln.py`: step 1b, estimator failure at small n; writes `samples.parquet`, `estimates.parquet` and `exact_values.parquet` to `results/toy_3bus_smalln/`.
+- `experiments/toy_3bus_smalln.py`: step 1b, estimator failure at small n; writes `estimates.parquet` (every replication), `samples.parquet` (draws of the first 20) and `exact_values.parquet` to `results/toy_3bus_smalln/` (~11 MB).
 - `experiments/toy_3bus_facets.py`: sensitivity facet by facet from the forecast region (summary only).
 - `experiments/pjm5_models.py`: step 2 model problems on the PJM 5-bus system (~1 min): region probabilities, facet normals, operating-point scan and 2-D maps; writes `regions.parquet`, `maps.parquet`, `normals.parquet`, `scan.parquet` and `candidate_maps.parquet` to `results/pjm5_models/`.
 - `experiments/pjm5_flux.py`: boundary-flux sensitivities in 2-D and 3-D, checked against exact (2-D), spherical-radial (3-D) and likelihood-ratio values (~10 min); writes `regions.parquet`, `facets.parquet`, `sensitivities.parquet`, `contributions.parquet` and `masses.parquet` to `results/pjm5_flux/`.
