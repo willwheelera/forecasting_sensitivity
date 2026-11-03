@@ -1,0 +1,1100 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{calc}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{../results/pjm5_models/}{../results/pjm5_flux/}{../results/toy_3bus/}{../results/toy_3bus_smalln/}{../results/ray_tangent/}}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\KL}{\mathrm{KL}}
+
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+\theoremstyle{plain}
+\newtheorem{proposition}{Proposition}
+
+\title{Distributional sensitivity of LMPs: working notes}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+\vspace{-3em}
+
+\paragraph{Purpose.}
+These notes collect the model problems and results of the project. The aim is to understand which features of the forecast-error distribution determine battery-relevant price risk at a node; see \texttt{README.md} for the motivation and plan.
+
+\section{Sensitivity from price regions}
+\label{sec:theory}
+
+This section states the general results the rest of the notes rely on.
+They hold for a DC-OPF with linear offer costs and any number $k$ of uncertain loads; nothing in them is specific to one dimension or to a particular network.
+The 3-bus toy of Appendix~\ref{app:toy} checks them in one dimension, where every quantity is known exactly, and Section~\ref{sec:flux} checks them in two and three dimensions on the 5-bus network of Section~\ref{sec:pjm5}.
+
+\subsection{Price regions and the zero-gradient problem}
+
+The load at the uncertain buses is $\ell = f + \xi$, with forecast $f$ and error $\xi \in \mathbb{R}^k$, both in MW.
+The error has density $p_\theta$, where the vector $\theta$ collects the parameters of the error model (bias, spread, correlation, tail index).
+The OPF is a linear program whose right-hand side is affine in $\xi$, and $\lambda(\xi)$ is the LMP at one bus, in \$/MWh.
+
+\begin{definition}[price regions and facets]\label{def:regions}
+A \emph{price region} $R_r$ is the set of errors $\xi$ at which a given optimal basis of the OPF stays optimal.
+It is a polyhedron, on which the dispatch is affine in $\xi$ and the LMPs are constant (standard multiparametric linear programming; see \cite{ji2017}).
+Write $\lambda_r$ for the price on $R_r$, so that $\lambda(\xi) = \sum_r \lambda_r \mathbf{1}[\xi \in R_r]$; for a nondegenerate OPF the regions overlap only on their boundaries, which have probability zero.
+A \emph{facet} $f$ is the common boundary of two neighbouring regions $r_f$ and $s_f$.
+It lies in a hyperplane $\{\xi : n_f\cdot\xi = c_f\}$, where the unit normal $n_f$ points from $r_f$ into $s_f$.
+Its \emph{price jump} is $\Delta\lambda_f = \lambda_{s_f} - \lambda_{r_f}$.
+Write $\mathcal F$ for the set of facets.
+\end{definition}
+
+The regions depend on the network and the offers, not on $\theta$; the error model decides only how much probability each region holds.
+Because $\lambda$ is piecewise constant, $\partial\lambda/\partial\xi = 0$ almost everywhere.
+Differentiating sampled prices (the pathwise or reparameterization gradient, which is what automatic differentiation through an OPF computes) therefore returns zero sensitivity, for any LP-based OPF.
+We differentiate the \emph{probability distribution} instead of the price.
+
+\subsection{The boundary-flux identity}
+\label{sec:fluxid}
+
+Here $\theta$ is a scalar: one component of the parameter vector, or a position along a chosen direction in parameter space.
+For a vector $\theta \in \mathbb{R}^m$ everything below holds component by component: there is one current per component, so the derivative in the velocity $v_\theta$ below is a $k \times m$ matrix and each facet flux $\Phi_f$ is a vector in $\mathbb{R}^m$.
+As $\theta$ changes, probability moves around the error space, and the expected price changes only through the probability that moves across facets.
+Stating this needs a way to say where probability moves.
+
+\begin{definition}[probability current and flux]\label{def:current}
+A \emph{probability current} for the family $p_\theta$ is a vector field $J_\theta:\mathbb{R}^k \to \mathbb{R}^k$ with
+\begin{equation}
+  \partial_\theta p_\theta(\xi) + \nabla\!\cdot J_\theta(\xi) = 0 \qquad \text{for all } \xi,
+  \label{eq:continuity}
+\end{equation}
+whose flux through the sphere $\{|\xi| = \varrho\}$, $\int_{|\xi|=\varrho} |J_\theta|\,dS$, tends to zero as $\varrho \to \infty$.
+The \emph{flux} across facet $f$ is $\Phi_f = \int_f J_\theta\cdot n_f\, dS$.
+\end{definition}
+
+Eq.~\eqref{eq:continuity} is conservation of probability, the same equation as conservation of mass in a fluid.
+Integrated over a set $A$ with outward unit normal $n$, the divergence theorem turns it into
+\[
+  \partial_\theta P_\theta(\xi \in A) = -\int_{\partial A} J_\theta\cdot n\, dS:
+\]
+the probability in $A$ changes only by what flows across its boundary.
+So $J_\theta\cdot n\,dS$ is the rate, per unit change of $\theta$, at which probability crosses a small patch $dS$ of surface in the direction $n$.
+The facet flux $\Phi_f$ is the rate at which probability passes from $r_f$ into $s_f$; it is negative if the net movement is from $s_f$ into $r_f$.
+
+\paragraph{Currents from velocities.}
+A current can be interpreted as the flow of probability mass.
+Each point $\xi$ carries probability density $p_\theta(\xi)$ and, as $\theta$ changes, moves with a velocity $v_\theta(\xi)$.
+The current $J_\theta = p_\theta v_\theta$ is the rate at which probability passes through $\xi$.
+Eq.~\eqref{eq:continuity} fixes only the divergence of $J_\theta$, not uniquely determining a current; a velocity gives a specific one.
+For bias or spread parameters, this definition of flux across a facet has a closed form (Proposition~\ref{prop:locscale}).
+
+The velocity comes from the way samples of the error are drawn.
+We draw errors by transforming a random vector $Z$ whose distribution does not depend on $\theta$ to the random variable $\xi = T_\theta(Z)$, where for each $\theta$ the map $z \mapsto T_\theta(z)$ is smooth and invertible.
+Two examples are $\xi = \mu + \sigma Z$ with $Z$ standard, and the copula map $\xi_i = F_i^{-1}(\Phi(z_i))$ of Section~\ref{sec:pjm5}.
+The sample now at $\xi$ came from $z = T_\theta^{-1}(\xi)$.
+Hold that $z$ fixed and perturb the parameter from $\theta$ to $\theta + \delta$: the sample moves to $T_{\theta+\delta}(z)$.
+The \emph{velocity field} is the rate of that movement,
+\[
+  v_\theta(\xi) = \frac{\partial}{\partial\delta}\, T_{\theta+\delta}\bigl(T_\theta^{-1}(\xi)\bigr)\bigg|_{\delta=0} .
+\]
+For the scale in $\xi = \mu + \sigma Z$, $T_{\sigma+\delta}(z) = \mu + (\sigma + \delta)z$ and $T_\sigma^{-1}(\xi) = (\xi - \mu)/\sigma$, so $v_\theta(\xi) = (\xi - \mu)/\sigma$: each sample moves straight away from $\mu$, faster the farther out it is.
+For the mean moved in direction $u$, $T_{\mu+\delta u}(z) = \mu + \delta u + \sigma z$, so $v_\theta = u$: every sample moves the same way.
+
+Density times velocity, $J_\theta = p_\theta v_\theta$, satisfies Eq.~\eqref{eq:continuity}.
+To check this, take any smooth $\varphi$ that vanishes outside a bounded set; then
+\[
+  \int \varphi\,\partial_\theta p_\theta\,d\xi
+  = \frac{d}{d\theta}\E\bigl[\varphi(T_\theta(Z))\bigr]
+  = \E\bigl[\nabla\varphi(T_\theta(Z))\cdot \partial_\theta T_\theta(Z)\bigr]
+  = \int \nabla\varphi\cdot p_\theta v_\theta\,d\xi
+  = -\int \varphi\,\nabla\!\cdot(p_\theta v_\theta)\,d\xi ,
+\]
+and since $\varphi$ is arbitrary, $\partial_\theta p_\theta = -\nabla\!\cdot(p_\theta v_\theta)$.
+The third equality writes the expectation over $\xi = T_\theta(Z)$, whose density is $p_\theta$, using $\partial_\theta T_\theta(Z) = v_\theta(\xi)$; the last integrates by parts.
+
+\begin{proposition}[boundary flux]\label{prop:flux}
+Let $J_\theta$ be a probability current for $p_\theta$, and let $\mathcal F$ be the set of facets. Then
+\begin{equation}
+  \frac{\partial \E_\theta[\lambda]}{\partial \theta}
+  = \sum_{r} \lambda_r \,\frac{\partial}{\partial\theta} P_\theta(\xi \in R_r)
+  = \sum_{f\in\mathcal F} \Delta\lambda_f\,\Phi_f .
+  \label{eq:flux}
+\end{equation}
+\end{proposition}
+
+\begin{proof}[Proof sketch]
+The first equality holds because only the region probabilities depend on $\theta$.
+By the divergence theorem on each region, $\partial_\theta P_\theta(\xi\in R_r)$ is minus the flux of $J_\theta$ out of $R_r$; for an unbounded region the decay condition removes the contribution from far away.
+Each facet $f$ bounds two regions: $\Phi_f$ is lost by $r_f$ and gained by $s_f$, so it enters the sum with weight $\lambda_{s_f} - \lambda_{r_f} = \Delta\lambda_f$.
+\end{proof}
+
+Each term is the price jump across a facet times the probability flux across it.
+The identity needs no ordering of the regions, only an orientation of each facet.
+In one dimension the current is unique: Eq.~\eqref{eq:continuity} reads $\partial_\theta p_\theta + \partial_\xi J_\theta = 0$, and $J_\theta(-\infty) = 0$ forces $J_\theta = -\partial_\theta F_\theta$, where $F_\theta$ is the CDF of $\xi$.
+The facets are breakpoints $b_f$, the flux across $b_f$ is $\partial_\theta P_\theta(\xi > b_f)$ whatever the parameter, and
+\[
+  \partial_\theta \E_\theta[\lambda] = \sum_{f\in\mathcal F} \Delta\lambda_f\, \partial_\theta P_\theta(\xi > b_f).
+\]
+In several dimensions the current is not unique, since Eq.~\eqref{eq:continuity} fixes only its divergence.
+Adding a divergence-free field to $J_\theta$ moves flux between facets but leaves the sum unchanged, because the sum equals the region form, which does not involve $J_\theta$.
+For a bias or a spread the velocity above is the natural choice, and its flux has a closed form (Proposition~\ref{prop:locscale}).
+For $\nu$ or $\rho$ a generating map also gives a velocity: in the Gaussian-copula model, for example, $\xi_i = F_{i,\nu}^{-1}(\Phi(z_i))$ with $z$ correlated through $\rho$.
+Its normal component $v_\theta\cdot n_f$ is not constant on a facet, so its flux is not a simple multiple of the facet mass; for these parameters the region form (the middle of Eq.~\eqref{eq:flux}) is easier to use.
+
+\begin{definition}[layers, distance, facet mass]\label{def:facets}
+Let the error have mean $\mu$ ($\mu = 0$ for an unbiased forecast).
+\begin{itemize}
+  \item The \emph{forecast region} $R_0$ is the price region that contains $\mu$. Its facets form \emph{layer 1}; facets of the regions next to $R_0$, not already counted, form layer 2, and so on.
+  \item The \emph{signed distance} of facet $f$ is $d_f = c_f - n_f\cdot\mu$, the distance from $\mu$ to the facet's hyperplane along $n_f$.
+  \item The \emph{facet mass} is $S_f = \int_f p_\theta\, dS$, the error density integrated over the facet. In one dimension the facet is a point $b_f$ and $S_f = p_\theta(b_f)$.
+\end{itemize}
+\end{definition}
+
+\begin{proposition}[location--scale flux]\label{prop:locscale}
+Let $\xi = \mu + \sigma Z$, where $Z \in \mathbb{R}^k$ has a fixed density, $\E|Z| < \infty$, and $\sigma > 0$ is a common scale. Then, for any direction $u$,
+\[
+  \partial_{\mu}\E[\lambda]\cdot u = \sum_{f\in\mathcal F} \Delta\lambda_f\,(u\cdot n_f)\,S_f,
+  \qquad
+  \partial_{\sigma}\E[\lambda] = \frac{1}{\sigma}\sum_{f\in\mathcal F} \Delta\lambda_f\, d_f\, S_f .
+\]
+\end{proposition}
+
+\begin{proof}[Proof sketch]
+Take $T_{\mu,\sigma}(z) = \mu + \sigma z$ in the construction above.
+Moving $\mu$ along $u$ gives the velocity $v_\theta = u$, so $J_\theta = p_\theta u$ and $\Phi_f = (u\cdot n_f)\,S_f$.
+Raising $\sigma$ gives the velocity $v_\theta(\xi) = (\xi - \mu)/\sigma$.
+On the facet's hyperplane $(\xi - \mu)\cdot n_f = d_f$ is constant, so $\Phi_f = d_f S_f/\sigma$.
+The moment condition gives the decay that Definition~\ref{def:current} requires.
+\end{proof}
+
+So for a mean shift or a change of spread, each facet's term is its jump times its facet mass, times a geometric factor: its orientation, or its distance in units of $\sigma$.
+Widening the error moves mass outward across every facet. A facet below the forecast ($d_f < 0$) with a price increase across it therefore lowers $\E[\lambda]$, and one above raises it.
+In several dimensions $d_f$ is the distance to the facet's \emph{hyperplane}, not to the nearest point of the facet; in one dimension the two coincide.
+The scale $\sigma$ is the standard deviation in one dimension, and in several dimensions a common multiplier of every error's standard deviation at fixed correlation.
+The proposition covers the standard deviation of a Student-$t$ model at fixed $\nu$, which is a scale. It does not cover $\nu$ at fixed standard deviation, or $\rho$. In one dimension the flux for $\nu$ is still a function of $b_f$ alone, $-\partial_\nu F_\theta(b_f)$, but in several dimensions it needs its own current.
+
+\paragraph{Facet terms along rays.}
+The facet fluxes can also be computed along rays from the mean.
+Write the error in \emph{whitened} coordinates $w = L^{-1}(\xi - \mu)$, where $L L^\top$ is the error covariance, so that $w$ has identity covariance and $|w|$ is a distance in standard deviations.
+A ray $\xi = \mu + r L u$, with $u$ a unit direction, meets the hyperplane of facet $f$ at $r = d_f/(n_f\cdot Lu)$, and there $dS = \det L\, r^{k-1}\, d\Omega/(n_f\cdot Lu)$, where $d\Omega$ is the surface element of the unit sphere.
+Averaging over directions therefore turns Eq.~\eqref{eq:flux} into a sum over the crossings on each ray, each weighted by $p_\theta\,(v_\theta\cdot n_f)\, r^{k-1}/(n_f\cdot Lu)$.
+For the spread, $v_\theta\cdot n_f = r\,(n_f\cdot Lu)$, so the angle factor cancels and a crossing contributes $p_\theta\, r^k$.
+For a bias the factor stays, and a crossing contributes $p_\theta\, r^{k-1} n_{f,X}/(n_f\cdot Lu) = p_\theta\, r^k n_{f,X}/d_f$.
+
+This makes the bias flux noisy over directions when a facet's hyperplane passes close to the mean but the facet itself lies away from it (Figure~\ref{fig:tangent}).
+Rays meet such a facet almost along its hyperplane, so its bias term is a tall, narrow spike in direction.
+A few directions usually miss the spike and occasionally hit it with a large weight.
+Roughly, a facet adds variance in proportion to (its total)$^2$ divided by the solid angle it subtends.
+For a bias the total stays near $\int_f p_\theta\, dS$ as $d_f \to 0$ while the solid angle shrinks with $d_f$, so the variance grows like $1/d_f$.
+For the spread the total carries the factor $d_f$, and the variance shrinks like $d_f$.
+The volume form (the middle of Eq.~\eqref{eq:flux}), integrated along the same rays, has no such factor.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics{fig1_tangent.pdf}
+  \caption{Per-ray facet terms in the whitened plane of a standard Gaussian, for two facets with normal $(0,1)$ and a unit price jump. Left: the facing facet ($w_2 = 1.5$, $|w_1| \le 1$) and the grazing facet ($w_2 = 0.15$, $1 \le w_1 \le 3$), with one rotated grid of 12 equispaced rays; dots mark crossings. Middle and right: each facet's term against the ray angle, for the bias in $w_2$ and for the spread; dots mark the 12 rays. The legends give each facet's total, the average of its term over all directions. The grazing facet's bias term is a spike about $6^\circ$ wide carrying a total close to the facing facet's, so a 12-ray grid hits it about one time in five; its spread term is weighted by $d = 0.15$ and carries little of the total. Code: \texttt{figures/ray\_tangent.py}.}
+  \label{fig:tangent}
+\end{figure}
+
+\paragraph{When the facet form is useful.}
+Once the facets are known, Propositions~\ref{prop:flux} and~\ref{prop:locscale} give the bias and spread sensitivities exactly, with no sampling.
+Li \cite{li2007a} computes two facet quantities from OPF solves at the forecast: how far load can move before the next constraint changes (a ratio test on the marginal units and lines), and the price jump there (one more solve just past it); see \texttt{notes/literature.md}.
+In one dimension that is all the facet form needs: one solve at the forecast, then a ratio test and one solve for each facet.
+In several dimensions it is useful only if three things hold:
+(a) the facets of $R_0$ and the next layers can be found from the forecast outward, extending Li's ratio test from one load direction to the full region;
+(b) the facet masses $S_f$, integrals of the density over polygon faces, can be computed or estimated cheaply;
+(c) the layers can be truncated with a bound on what the facets left out could contribute.
+
+\subsection{Sampling estimators}
+\label{sec:sampling}
+
+When the regions are unknown, the same quantity can be estimated from samples with the likelihood-ratio (LR, or score-function) estimator,
+\begin{equation}
+  \frac{\partial \E_\theta[\lambda]}{\partial \theta}
+  = \E_\theta\!\left[\bigl(\lambda(\xi) - b\bigr)\,\frac{\partial \log p_\theta(\xi)}{\partial\theta}\right].
+  \label{eq:lr}
+\end{equation}
+Without $b$ this is the parametric distributional sensitivity of Narayan and Xiu \cite{narayan2011}, $\int \lambda\, \partial_\theta p_\theta$, rewritten as an expectation using $\partial_\theta p_\theta = p_\theta\, \partial_\theta \log p_\theta$; they report its absolute value.
+The \emph{baseline} $b$ is any constant. Because $\E_\theta[s] = 0$ for the score $s = \partial_\theta \log p_\theta$, it leaves the expectation unchanged and only changes the variance, $\mathrm{Var}[(\lambda - b)s]$, which is quadratic in $b$ and minimised at $b^* = \E[\lambda s^2]/\E[s^2]$.
+We set $b$ to the leave-one-out mean of the other $N-1$ prices. This makes the estimator the sample covariance of $\lambda$ and $s$ with denominator $N-1$, which is exactly unbiased; the plain sample mean would bias it by $-\partial_\theta\E/N$. So there is no bias--variance trade-off left to tune.
+The estimator needs only the price at each sampled $\xi$ (one OPF solve each), no derivative of the OPF, and gives every parameter from the same solves.
+
+\paragraph{Reweighting.}
+Errors $\xi_i$ are drawn once from a \emph{proposal} $q$, and the OPF is solved once for each.
+Any other error model $p$ is then evaluated without new solves by weighting each price by $w_i = p(\xi_i)/q(\xi_i)$: $\E_p[\lambda] \approx \frac1N \sum_i w_i \lambda(\xi_i)$.
+This is the sampling route of \cite[eq.~4.2]{narayan2011}.
+The \emph{effective sample size} is $\mathrm{ESS} = (\sum_i w_i)^2 / \sum_i w_i^2$, between 1 and $N$. It is the number of equally weighted samples that would give the same variance for a weighted mean, and it measures how unevenly the weights are spread.
+It says nothing about regions the proposal rarely visits.
+
+\begin{definition}[dominating proposal]\label{def:dominating}
+A proposal $q$ \emph{dominates} a family $\mathcal P$ of error models if
+\(
+  M = \sup_{p\in\mathcal P}\,\sup_\xi\, p(\xi)/q(\xi) < \infty .
+\)
+\end{definition}
+Then every weight satisfies $w_i \le M$, and the variance of one reweighted term is finite: $\E_q[w^2\lambda^2] = \E_p[w\lambda^2] \le M\,\E_p[\lambda^2]$.
+This is the norm-domination assumption behind the accuracy results of \cite{narayan2011}. In practice it means choosing $q$ with tails at least as heavy as the heaviest model of interest, and wide enough to cover the narrowest.
+
+\begin{proposition}[a missed region]\label{prop:miss}
+Let $\xi_1, \dots, \xi_n$ be independent draws from $q$, with $p \ll q$ and $\E_p|\lambda| < \infty$, and let $\hat E = \frac1n\sum_i w_i \lambda(\xi_i)$ (plain sampling is $q = p$).
+Let $R$ be a set on which $\lambda = \lambda_R$, with $0 < q(R) < 1$.
+No sample lands in $R$ with probability $(1-q(R))^n$, and given that event
+\[
+  \E\bigl[\hat E \bigm| \xi_i \notin R \text{ for all } i\bigr] = \E_p[\lambda] - \Delta_R,
+  \qquad
+  \Delta_R = \E_p[\lambda] - \frac{\E_p[\lambda] - \lambda_R\, p(R)}{1 - q(R)}.
+\]
+\end{proposition}
+
+\begin{proof}
+Given the event, the $\xi_i$ are independent draws from $q$ restricted to the complement of $R$, so each term has mean $\E_q[w\lambda\mathbf{1}_{R^c}]/(1-q(R)) = \E_p[\lambda\mathbf{1}_{R^c}]/(1-q(R))$, and $\E_p[\lambda\mathbf{1}_{R^c}] = \E_p[\lambda] - \lambda_R\, p(R)$.
+\end{proof}
+
+The standard error computed from such a sample cannot see $\Delta_R$.
+So an interval ``estimate $\pm 1.96$\,se'' is valid only once $n\,q(R)$ is large enough that misses are rare, or when $\Delta_R$ is small next to the se.
+
+\subsection{Robustness band}
+\label{sec:band}
+
+Let $P$ be a fitted error model. The \emph{KL band} at radius $\eta$ is
+\[
+  \Bigl[\inf_{Q:\,\KL(Q\|P)\le\eta} \E_Q[\lambda],\ \sup_{Q:\,\KL(Q\|P)\le\eta} \E_Q[\lambda]\Bigr],
+  \qquad \KL(Q\|P) = \E_Q\!\left[\log \tfrac{dQ}{dP}\right],
+\]
+over \emph{every} distribution $Q$ with $\KL(Q\|P)\le\eta$, with no parametric restriction. Finite KL already forces $Q \ll P$, which excludes nothing when $P$ has full support.
+
+\begin{proposition}[the band from region probabilities]\label{prop:kl}
+Let $\lambda$ take finitely many values $\lambda_r$ on regions with probabilities $\pi_r = P(R_r) > 0$, and let $Q_t$ be the exponential tilt $Q_t(d\xi) \propto e^{t\lambda(\xi)} P(d\xi)$.
+If $\eta < -\log P(\lambda = \max_r \lambda_r)$, the supremum is $\E_{Q_t}[\lambda] = \sum_r \lambda_r \pi_r e^{t\lambda_r} / \sum_r \pi_r e^{t\lambda_r}$, with $t > 0$ chosen so that $\KL(Q_t\|P) = \eta$; for larger $\eta$ it is $\max_r \lambda_r$.
+The infimum is the same with $t < 0$ and the minimum price.
+\end{proposition}
+
+\begin{proof}[Proof sketch]
+Replace any feasible $Q$ by the distribution with the same region probabilities and density proportional to $p$ within each region.
+This leaves $\E_Q[\lambda]$ unchanged and cannot raise the KL divergence (data-processing inequality), so the problem reduces to the region probabilities, with no loss.
+Maximising the linear objective $\sum_r q_r\lambda_r$ over $\sum_r q_r \log(q_r/\pi_r) \le \eta$ gives $q_r \propto \pi_r e^{t\lambda_r}$ (Lagrangian duality, as in Donsker--Varadhan).
+\end{proof}
+
+The band is therefore a one-dimensional root search on exact region probabilities, with no sampling.
+The worst case is extreme: its density is $p$ multiplied by a different constant on each price region, so it jumps exactly at the price breakpoints.
+The band therefore bounds what \emph{any} model within $\eta$ could do, including implausible ones that ``know'' where the breakpoints are. It is conservative; restricting $Q$ to smooth or parametric families would narrow it.
+For small $\eta$ it is approximately $\E_P[\lambda] \pm \sqrt{2\eta\,\mathrm{Var}_P[\lambda]}$, which is symmetric; a large price jump in a rare region, such as VOLL, makes the exact band lopsided.
+
+\section{Test system: the PJM 5-bus network}
+\label{sec:pjm5}
+
+All model problems from here on use one network, the PJM 5-bus system as modified by \cite{li2007a} (Figure~\ref{fig:pjm5}).
+We keep Li's network and offers and change only the forecast loads (Section~\ref{sec:oppoint}).
+The 1-D, 2-D and 3-D problems differ only in how many bus loads are uncertain, so they are nested.
+The 3-bus toy of Appendix~\ref{app:toy} was the test harness for the methods of Section~\ref{sec:theory}.
+Code: \texttt{experiments/pjm5\_models.py}, \texttt{figures/pjm5\_models.py}; numbers from \texttt{results/pjm5\_models/summary.md}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    bus/.style={line width=3pt},
+    gen/.style={draw, thick, circle, minimum size=7mm, inner sep=0pt, font=\small},
+    lbl/.style={font=\small, align=center},
+    lim/.style={thick, red!70!black},
+  ]
+  \coordinate (A) at (0,3.6); \coordinate (B) at (4.5,3.6); \coordinate (C) at (9,3.6);
+  \coordinate (E) at (0,0);   \coordinate (D) at (9,0);
+  % lines (reactance in p.u.)
+  \draw[lim] (A) -- node[lbl, above, text=red!70!black] {A--B: 0.0281\\ $\le 400$\,MW} (B);
+  \draw[thick] (B) -- node[lbl, above] {B--C: 0.0108} (C);
+  \draw[thick] (C) -- node[lbl, right] {C--D\\0.0297} (D);
+  \draw[lim] (E) -- node[lbl, below, text=red!70!black] {D--E: 0.0297, $\le 240$\,MW} (D);
+  \draw[thick] (A) -- node[lbl, left] {A--E\\0.0064} (E);
+  \draw[thick] (A) -- node[lbl, sloped, above, pos=0.6] {A--D: 0.0304} (D);
+  % buses
+  \foreach \b in {A, B, C, D, E} {
+    \draw[bus] ($(\b)+(-0.8,0)$) -- ($(\b)+(0.8,0)$);
+  }
+  \node[lbl, left] at ($(A)+(-0.85,0)$) {A};
+  \node[lbl, below] at ($(B)+(0,-0.1)$) {B};
+  \node[lbl, right] at ($(C)+(0.85,0)$) {C};
+  \node[lbl, right] at ($(D)+(0.85,0)$) {D};
+  \node[lbl, left] at ($(E)+(-0.85,0)$) {E};
+  % generators: cost $/MWh, capacity MW
+  \draw[thick] ($(A)+(-0.45,0)$) -- ++(0,0.55) node[gen, above] (g1) {$\sim$};
+  \node[lbl, above left] at (g1.north) {Alta\\\$14, 40};
+  \draw[thick] ($(A)+(0.45,0)$) -- ++(0,0.55) node[gen, above] (g2) {$\sim$};
+  \node[lbl, above] at (g2.north) {Park City\\\$15, 170};
+  \draw[thick] ($(C)+(-0.45,0)$) -- ++(0,0.55) node[gen, above] (g3) {$\sim$};
+  \node[lbl, above] at (g3.north) {Solitude\\\$30, 520};
+  \draw[thick] ($(D)+(0.45,0)$) -- ++(0,-0.55) node[gen, below] (g4) {$\sim$};
+  \node[lbl, right] at (g4.east) {Sundance\\\$35, 200};
+  \draw[thick] (E) -- ++(0,-0.55) node[gen, below] (g5) {$\sim$};
+  \node[lbl, below] at (g5.south) {Brighton\\\$10, 600};
+  % loads
+  \draw[thick, -latex] (B) -- ++(0,1.0) node[lbl, above] {load $\ell_B$};
+  \draw[thick, -latex] ($(C)+(0.45,0)$) -- ++(0,1.0) node[lbl, right] {load $\ell_C$};
+  \draw[thick, -latex] ($(D)+(-0.45,0)$) -- ++(0,-1.0) node[lbl, below] {load $\ell_D$};
+\end{tikzpicture}
+\caption{PJM 5-bus system as modified by \cite{li2007a}. Generators are labelled with their offer (\$/MWh) and capacity (MW); lines with their reactance (p.u.). Only lines A--B and D--E have limits (red). Unserved load is priced at VOLL \$1000/MWh.}
+\label{fig:pjm5}
+\end{figure}
+
+\paragraph{Network and check.}
+Table~\ref{tab:pjm5} lists the generators in merit order; without load shedding the merit order spans only \$10--35/MWh.
+In Li's base case each of buses B, C, D has a 300\,MW load (900\,MW in total). 
+We explore changes in these loads.
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llrrr}
+\toprule
+generator & bus & offer & capacity & dispatch \\
+ & & (\$/MWh) & (MW) & (MW) \\
+\midrule
+Brighton  & E & 10 & 600 & 573.92 \\
+Alta      & A & 14 & 40  & 40.00 \\
+Park City & A & 15 & 170 & 170.00 \\
+Solitude  & C & 30 & 520 & 0.00 \\
+Sundance  & D & 35 & 200 & 116.08 \\
+\bottomrule
+\end{tabular}
+\hspace{1.5em}
+\begin{tabular}{lrr}
+\toprule
+bus & load & LMP \\
+ & (MW) & (\$/MWh) \\
+\midrule
+A & 0   & 15.83 \\
+B & 300 & 23.68 \\
+C & 300 & 26.70 \\
+D & 300 & 35.00 \\
+E & 0   & 10.00 \\
+\bottomrule
+\end{tabular}
+\caption{Generators of Li's 5-bus system, and the dispatch and LMPs of his 900\,MW base case as computed by our DC-OPF. They match Li's published values exactly. Unserved load is priced at VOLL, \$1000/MWh.}
+\label{tab:pjm5}
+\end{table}
+
+The price we track is $\lambda = \lambda_B$, the LMP at bus B, which has load but no generator.
+
+\paragraph{Error models.}
+The load at bus $i$ is $\ell_i = f_i + \xi_i$, with forecast $f_i$ and error $\xi_i$ in MW. The uncertain loads are
+\[
+  \text{1-D: } \xi_B, \qquad \text{2-D: } (\xi_B, \xi_D), \qquad \text{3-D: } (\xi_B, \xi_C, \xi_D),
+\]
+and the other loads are held at their forecasts.
+Each error has standard deviation $\sigma_i = 0.1 f_i$ (10\% of the bus forecast; 36\,MW at B and 22\,MW at C and D for the chosen forecast).
+This size is on the high side of what has been measured, deliberately.
+\begin{itemize}
+  \item Hodge, Lew and Milligan (IEEE GreenTech 2013, doi:10.1109/GreenTech.2013.73) measured a year of day-ahead load forecast errors for whole ISOs. The standard deviation was 3.3\% of mean load at CAISO and 3.6\% at NYISO. The errors had heavier tails than a Gaussian, with the largest near 5 standard deviations. A Student-$t$ with the same excess kurtosis has $\nu \approx 10$ (CAISO) and $\nu \approx 6$ (NYISO), so our $\nu = 4$ is also on the heavy side.
+  \item Sevlian, Patel and Rajagopal (arXiv:1407.3322) show that the relative error grows as fewer customers are aggregated. For their simple day-ahead forecaster it falls to a floor of about 6.5\% for large loads. So a single bus of a few hundred MW has a larger relative error than a whole ISO.
+\end{itemize}
+Neither paper measures the correlation between errors at different buses, so we try several values.
+In 2-D and 3-D every pair of bus errors has the same correlation $\rho \in \{0, 0.5, 0.9\}$. The correlation is the covariance measured in units of the two standard deviations, $\mathrm{Cov}(\xi_i, \xi_j) = \rho\,\sigma_i\sigma_j$, so it lies between $-1$ and $1$ whatever the size of the loads. At $\rho = 0$ the errors are uncorrelated; near $\rho = 1$ they tend to have the same sign and the same size relative to $\sigma_i$, as when one weather error drives every bus.
+Three error models are used:
+\begin{itemize}
+  \item \emph{Gaussian}: $\xi \sim N(0, \Sigma)$ with $\Sigma_{ij} = \rho\,\sigma_i\sigma_j$ ($\Sigma_{ii} = \sigma_i^2$). At $\rho = 0$ the errors are independent.
+  \item \emph{Student-$t$}: Student-$t$ errors at each bus with $\nu = 4$, joined by a Gaussian copula with correlation $\rho$ (explained below). At $\rho = 0$ the errors are independent Student-$t$.
+  \item \emph{Elliptical Student-$t$}, at $\rho = 0$ only: $\xi = Z\sqrt{(\nu-2)/V}$, with $Z \sim N(0,\Sigma)$ and a single $V \sim \chi^2_\nu$ shared by all buses. These errors are uncorrelated but not independent: when $V$ is small every bus gets a large error at once.
+\end{itemize}
+In 1-D there is one error, Gaussian or Student-$t$ (the two Student-$t$ models coincide).
+
+\paragraph{The Student-$t$ distribution.}
+The Student-$t$ is a bell-shaped distribution like the Gaussian, with heavier tails. Its density is proportional to $(1 + y^2/\nu)^{-(\nu+1)/2}$, which falls off as a power $|y|^{-(\nu+1)}$ rather than as $e^{-y^2/2}$. Smaller $\nu$ means heavier tails, and as $\nu \to \infty$ the Student-$t$ becomes the Gaussian. Its variance is $\nu/(\nu-2)$, so we multiply by $\sqrt{(\nu-2)/\nu}$ to give it standard deviation 1 and then by $\sigma_i$; the Student-$t$ and the Gaussian then differ only in shape. With $\nu = 4$ an error beyond 3 standard deviations has probability 0.013 (Gaussian: 0.0027), and beyond 5 standard deviations 0.0021 (Gaussian: $5.7\times10^{-7}$).
+
+\paragraph{What a copula is.}
+A joint distribution of several errors carries two kinds of information: the distribution of each error on its own (its \emph{marginal}, with CDF $F_i$), and how the errors move together (their \emph{dependence}). A copula describes the dependence alone, with the marginals removed. It rests on one fact about CDFs. If $X$ has a continuous CDF $F$, then
+\[
+  U = F(X) \text{ is uniform on } (0,1), \qquad \text{and conversely} \qquad F^{-1}(U) \text{ has CDF } F \text{ when } U \text{ is uniform},
+\]
+because $P(F(X) \le u) = P(X \le F^{-1}(u)) = u$.
+So applying each bus's own CDF, $U_i = F_i(\xi_i)$, turns every marginal into the same uniform. Each $F_i$ is increasing, so the order of the samples is kept: $\xi_B$ is in its top 5\% exactly when $U_B > 0.95$, and how often that happens together with a large $\xi_D$ is unchanged. The joint distribution of $(U_1, \dots, U_k)$ is the \emph{copula} $C$. Its marginals are all uniform, so it contains only the dependence. Every joint distribution splits this way (Sklar's theorem),
+\[
+  P(\xi_1 \le x_1, \dots, \xi_k \le x_k) = C\bigl(F_1(x_1), \dots, F_k(x_k)\bigr),
+\]
+and conversely any copula can be combined with any marginals. That is what we want here: Student-$t$ marginals, and a dependence we can tune with $\rho$.
+Differentiating once in each $x_i$ gives the joint density,
+\[
+  p(x) = c\bigl(F_1(x_1), \dots, F_k(x_k)\bigr) \prod_i p_i(x_i), \qquad c(u) = \frac{\partial^k C(u)}{\partial u_1 \cdots \partial u_k},
+\]
+the copula density $c$ evaluated at the marginal CDF values, times the marginal densities $p_i$.
+So the marginal CDFs appear inside the joint density, and a parameter of the marginals, such as $\nu$, changes $p$ both through each $p_i$ and through each $F_i$.
+
+\paragraph{The Gaussian copula.}
+We need a copula whose dependence can be adjusted, and the simplest source is a correlated Gaussian. Take $z \sim N(0, R)$, where $R$ has 1 on the diagonal and $\rho$ off it, so each $z_i$ is standard normal. By the fact above, $U_i = \Phi(z_i)$, with $\Phi$ the standard normal CDF, has uniform marginals, and its joint distribution is the Gaussian copula. Generating a Gaussian and mapping it to a uniform is simply how one draws from this copula. The top row of Figure~\ref{fig:copula} shows the steps. Attaching the Student-$t$ marginals then gives one sample of the errors,
+\[
+  \xi_i = F_i^{-1}\bigl(\Phi(z_i)\bigr), \qquad F_i^{-1}(u) = \sigma_i\sqrt{(\nu-2)/\nu}\;T_\nu^{-1}(u),
+\]
+with $T_\nu$ the Student-$t$ CDF. For each bus this is one increasing map from $z_i$ to $\xi_i$: it stretches the Gaussian tails into Student-$t$ tails and keeps the order of the samples. With Gaussian marginals the map is $\xi_i = \sigma_i z_i$, which gives back the Gaussian model. So the Gaussian and Student-$t$ models with the same $\rho$ share their copula and differ only in their marginals.
+Strictly, $\rho$ is the correlation of the $z_i$. Stretching the tails lowers the correlation slightly; for the errors themselves it is 0.47--0.48 at $\rho = 0.5$ and 0.89 at $\rho = 0.9$.
+
+This is what separates the copula Student-$t$ from the elliptical Student-$t$ (Figure~\ref{fig:copula}, bottom row). In the Gaussian copula, for $\rho < 1$, the chance that a second bus also has an extreme error, given that one does, goes to zero further out in the tail: each bus has heavy tails, but extremes do not arrive together beyond what $\rho$ implies. In the elliptical Student-$t$ the shared $V$ makes extremes arrive together even at $\rho = 0$.
+The Gaussian copula's density is the ratio of the correlated to the independent normal density,
+\[
+  c_R(u) = \frac{\varphi_R(z)}{\prod_i \varphi(z_i)}, \qquad z_i = \Phi^{-1}(u_i).
+\]
+With the Student-$t$ marginals, the joint density of the errors is therefore
+\[
+  p(\xi) = c_R\bigl(u(\xi)\bigr) \prod_i p_i(\xi_i), \qquad u_i = T_\nu(\xi_i/s_i), \qquad s_i = \sigma_i\sqrt{(\nu-2)/\nu},
+\]
+where $p_i$ is the Student-$t$ marginal density and $T_\nu(y) = \int_{-\infty}^{y} t_\nu(s)\,ds$ is the standard Student-$t$ CDF.
+Its derivative in $\nu$ therefore contains $\partial T_\nu(y)/\partial\nu = \int_{-\infty}^{y} \partial t_\nu(s)/\partial\nu\,ds$, which has no closed form; the code takes it as a central difference of the library's $T_\nu$.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig2_copula.pdf}
+  \caption{The Gaussian copula, for two errors in units of their standard deviation; Student-$t$ marginals with $\nu = 4$. Lines are contours of the joint density (per sd$^2$, one per factor of 10, darker for higher density). Top row, $\rho = 0.5$: (1) a correlated Gaussian $z$; (2) each coordinate mapped through the normal CDF, $u_i = \Phi(z_i)$, which makes each axis uniform but keeps which values are high together. This is the Gaussian copula; its density is 1 for independent errors and is higher near the corners $(0,0)$ and $(1,1)$, where both errors are low or both high. (3) Each uniform mapped through the inverse Student-$t$ CDF: the centre is the same tilted shape, while the outer contours stretch out along the axes, where one error is large and the other is not. Bottom row, the three uncorrelated ($\rho = 0$) models: all have correlation 0. The independent Student-$t$ has its outer contours along the axes (a large error at one bus at a time), while the elliptical Student-$t$ has round contours (large errors at both buses together), so the chance that both errors exceed 3 standard deviations differs by a factor of about 500. Correlations and probabilities from $10^6$ samples (seed 20261029).}
+  \label{fig:copula}
+\end{figure}
+
+\subsection{Price regions are fixed; the forecast only moves the point}
+
+Write $\ell = (\ell_B, \ell_C, \ell_D)$.
+Wherever the set of marginal units and binding lines stays the same, the dispatch is affine in $\ell$ and the LMPs are constant, so each price region (Definition~\ref{def:regions}) is a polyhedron in load space. It ends where a quantity $q$ reaches a bound: the output of a marginal unit, or the flow on a limited line that is not yet binding. Within the region $q(\ell) = a_q\cdot\ell + c_q$, so the facet lies in a plane with normal $a_q$.
+The regions depend on the network and the offers, not on the forecast.
+The error enters only through $\ell = f + \xi$. Changing the forecast, whether its total or its split between buses, changes which facets are near it and how far away they are, not their orientation.
+
+Near a 630\,MW forecast the facets are parallel; near 900\,MW they meet at an angle. That is a difference between the regions near each forecast, not an effect of the load level.
+Table~\ref{tab:normals} lists, for each region met as the total load grows with an equal split, the normals of the quantities that end it.
+\begin{itemize}
+  \item With no line binding, one unit is marginal and its output is total load minus the fixed units, so its normal is exactly $(1,1,1)$. Every step along the merit order without congestion is a plane of constant total load. The 630\,MW case sits among these, so its facets are parallel.
+  \item Line flows weight the buses unequally (their power transfer distribution factors), and so do units that are marginal while a line is binding. Up to 735\,MW all these normals are still within 25° of total load, because loads at B, C and D all draw power along similar paths from the cheap generators at A and E.
+  \item Once D--E binds and Sundance is marginal (745--955\,MW), two normals have no component at D: line A--B, with normal $(0.55, 0.40, 0)$, and Brighton. Line A--B gives the vertical facet in the $(\xi_B, \xi_D)$ plane at 900\,MW (Figure~\ref{fig:regionmaps}, left).
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{rrllll r}
+\toprule
+total (MW) & $\lambda_B$ & marginal units & binding & quantity $q$ & $a_q = (\partial_B, \partial_C, \partial_D)\,q$ & angle \\
+\midrule
+565--595 & 10.00 & Brighton & -- & Brighton & $(1.00, 1.00, 1.00)$ & 0° \\
+         &       &          &    & line A--B & $(0.64, 0.51, 0.16)$ & 25° \\
+         &       &          &    & line D--E & $-(0.26, 0.32, 0.48)$ & 15° \\
+605--635 & 14.00 & Alta & -- & Alta & $(1.00, 1.00, 1.00)$ & 0° \\
+         &       &      &    & line A--B & $(0.67, 0.54, 0.19)$ & 23° \\
+         &       &      &    & line D--E & $-(0.15, 0.21, 0.37)$ & 21° \\
+645--705 & 15.00 & Park City & -- & Park City & $(1.00, 1.00, 1.00)$ & 0° \\
+         &       &           &    & line A--B & $(0.67, 0.54, 0.19)$ & 23° \\
+         &       &           &    & line D--E & $-(0.15, 0.21, 0.37)$ & 21° \\
+715--735 & 21.74 & Park City, Brighton & D--E & Park City & $(2.35, 2.87, 4.29)$ & 15° \\
+         &       &                     &      & Brighton & $-(1.35, 1.87, 3.29)$ & 21° \\
+         &       &                     &      & line A--B & $(0.72, 0.61, 0.31)$ & 18° \\
+745--955 & 23.68 & Sundance, Brighton & D--E & Sundance & $(0.55, 0.67, 1.00)$ & 15° \\
+         &       &                    &      & Brighton & $(0.45, 0.33, 0.00)$ & 36° \\
+         &       &                    &      & line A--B & $(0.55, 0.40, 0.00)$ & 36° \\
+965--995 & 28.18 & Solitude, Sundance, Brighton & A--B, D--E & Solitude & $(1.36, 1.00, 0.00)$ & 36° \\
+         &       &                              &            & Sundance & $(-0.36, 0.00, 1.00)$ & 70° \\
+\bottomrule
+\end{tabular}
+\caption{Facet normals of the price regions met as total load grows, split equally over B, C, D (probed every 10\,MW). Each quantity $q$ ends the region when it reaches a bound; its facet lies in a plane with normal $a_q$ (MW per MW of load at B, C, D). The angle is between $a_q$ and $(1,1,1)$; 0° means the facet depends on total load only. In the 28.18 region Brighton is marginal but its output does not change with load, so it ends no region.}
+\label{tab:normals}
+\end{table}
+
+\subsection{The operating point}
+\label{sec:oppoint}
+
+The price range here is narrow for two reasons.
+The merit order itself spans only \$10--35/MWh, and $\lambda_B$ is a weighted combination of the marginal units' offers.
+More importantly, how much probability crosses between regions is set by how far the forecast is from each facet, measured in standard deviations of the error's effect on the quantity that ends the region: for a facet where $q$ reaches its bound, the headroom of $q$ divided by $\mathrm{sd}(a_q\cdot\xi)$.
+Figure~\ref{fig:regionmaps} shows this for three forecasts. All three lie in the same region ($\lambda_B = 23.68$: Sundance and Brighton marginal, line D--E binding), which spans Sundance's whole range of 0--200\,MW; what differs is where in that region.
+\begin{itemize}
+  \item In Li's 900\,MW case (left) Sundance is at 116\,MW, mid-range, so its facets are 2--3 standard deviations away. The only near facet is line A--B congesting, 1.0 sd away. With 3-D Gaussian errors only two regions have probability above 1\%, at \$23.68 and \$28.18, and the larger holds 0.83.
+  \item Splitting 800\,MW equally (middle) brings Sundance near zero output, so the cheaper units at A come within reach. But less load at B and C also unloads line A--B, whose facet moves out of reach.
+  \item With 360/220/220\,MW at B/C/D (right), Sundance is at 15\,MW (0.5 sd from zero), while the extra load at B keeps the A--B flow at 380\,MW, as at 900\,MW (0.9 sd from its limit). Both facets are near the forecast and meet at a corner inside the 2-standard-deviation ellipse.
+\end{itemize}
+
+Table~\ref{tab:scan} confirms this with samples over a range of totals and splits (3-D Gaussian, 8192 samples per point, seed 20261029).
+We use 800\,MW with 360/220/220\,MW at B/C/D. Five regions have probability above 1\%, none more than 0.50, $\lambda_B$ ranges from \$15 to \$33.51, and A--B congests with probability 0.18.
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{rcccl c}
+\toprule
+total & B / C / D & regions & largest & $\lambda_B$ in those regions & $P$(A--B \\
+(MW) & (MW) & $> 1\%$ & $P$ & (\$/MWh) & congested) \\
+\midrule
+630 & 210 / 210 / 210 & 4 & 0.40 & 10, 14, 15, 21.74 & 0.00 \\
+700 & 233 / 233 / 233 & 4 & 0.53 & 14, 15, 21.74, 23.68 & 0.00 \\
+750 & 338 / 206 / 206 & 4 & 0.59 & 15, 21.74, 23.68, 28.18 & 0.03 \\
+800 & 267 / 267 / 267 & 3 & 0.88 & 15, 21.74, 23.68 & 0.00 \\
+800 & 360 / 220 / 220 & 5 & 0.50 & 15, 21.74, 23.68, 28.18, 33.51 & 0.18 \\
+800 & 440 / 180 / 180 & 6 & 0.52 & 15, 21.74, 23.68, 28.18, 28.43, 33.51 & 0.59 \\
+900 & 300 / 300 / 300 & 2 & 0.83 & 23.68, 28.18 & 0.16 \\
+900 & 495 / 202 / 202 & 5 & 0.70 & 15, 23.68, 28.18, 28.43, 33.51 & 0.95 \\
+\bottomrule
+\end{tabular}
+\caption{Operating-point scan, a selection of the 15 points in \texttt{summary.md}. 3-D independent Gaussian errors, standard deviation 10\% of each bus forecast. A region is counted if its probability exceeds 1\%; regions are identified by their $\lambda_B$.}
+\label{tab:scan}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig1_region_maps.pdf}
+  \caption{LMP at bus B over the plane of load errors at B and D (the 2-D model), with the load at C at its forecast; panel titles give the forecast loads. Left: Li's 900\,MW case. Middle: 800\,MW split equally. Right: the chosen 800\,MW forecast with more load at B. Lines are region boundaries, labels give $\lambda_B$ in \$/MWh, $+$ marks the forecast, and the dashed ellipses are 1 and 2 standard deviations of the error. All three are slices of the same fixed regions (at $\ell_C = 300$, 267 and 220\,MW), seen from different forecasts.}
+  \label{fig:regionmaps}
+\end{figure}
+
+\paragraph{The model problems at this forecast.}
+Table~\ref{tab:models} summarises the model problems. In 1-D the exact values, from the breakpoints of the price along $\xi_B$, agree with randomised quasi-Monte Carlo: 23.598 against $23.598 \pm 0.000$ (Gaussian) and 23.613 against $23.609 \pm 0.010$ (Student-$t$).
+Under the Student-$t$ model this agreement needed the breakpoint search extended to $\xi_B = 800$\,MW. From 447\,MW above the forecast (12 standard deviations) the price at B climbs through \$84--195/MWh, and load shedding at VOLL starts at 505\,MW (14 standard deviations). Under the Student-$t$ these regions have probability of order $10^{-5}$, but together they add about \$0.02/MWh to $\E[\lambda_B]$, more than one standard error.
+The probability of any negative load is at most $1.8\times 10^{-4}$ (3-D, Student-$t$, $\rho = 0.5$).
+
+Three patterns stand out in 2-D and 3-D.
+\begin{itemize}
+  \item \emph{Correlation.} Raising $\rho$ moves total load more and the split between buses less. The merit-order facets, which depend on total load only, are crossed more: in 3-D at $\rho = 0.9$ the \$14 region (Alta marginal) passes 1\%, and under the Student-$t$ so does \$10 (Brighton marginal). The line A--B facet, which depends on the split, is crossed less, and the \$33.51 region (A--B congested) falls below 1\% for every $\rho > 0$. In 3-D Gaussian, $\E[\lambda_B]$ falls from 22.524 to 21.873 and the largest region from 0.50 to 0.37.
+  \item \emph{Student-$t$ against Gaussian at the same $\rho$.} The Student-$t$ raises $\E[\lambda_B]$ by 0.06--0.24 and puts more probability in the largest region (3-D, $\rho = 0$: 0.56 against 0.50), since heavier tails come with more mass near the centre.
+  \item \emph{Copula Student-$t$ against elliptical Student-$t$ at $\rho = 0$.} Making extremes coincide raises $\E[\lambda_B]$ (3-D: 22.765 against 22.588) and keeps \$33.51 above 1\%.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l l c r c l}
+\toprule
+model & errors & $\rho$ & $\E[\lambda_B]$ (\$/MWh) & largest & $\lambda_B$ with $P > 1\%$ (\$/MWh) \\
+\midrule
+1-D ($\xi_B$) & Gaussian & -- & 23.598 (exact) & 0.62 & 15, 21.74, 23.68, 28.18 \\
+              & $t$ & -- & 23.613 (exact) & 0.72 & 15, 21.74, 23.68, 28.18 \\
+\midrule
+2-D ($\xi_B, \xi_D$) & Gaussian & 0   & $22.623 \pm 0.001$ & 0.54 & 15, 21.74, 23.68, 28.18, 33.51 \\
+              & Gaussian & 0.5 & $22.182 \pm 0.001$ & 0.50 & 15, 21.74, 23.68, 28.18 \\
+              & Gaussian & 0.9 & $21.976 \pm 0.001$ & 0.49 & 15, 21.74, 23.68, 28.18 \\
+              & $t$ & 0   & $22.737 \pm 0.016$ & 0.62 & 15, 21.74, 23.68, 28.18 \\
+              & $t$ & 0.5 & $22.383 \pm 0.014$ & 0.59 & 15, 21.74, 23.68, 28.18 \\
+              & $t$ & 0.9 & $22.212 \pm 0.013$ & 0.57 & 15, 21.74, 23.68, 28.18 \\
+              & elliptical $t$ & 0 & $22.873 \pm 0.010$ & 0.64 & 15, 21.74, 23.68, 28.18, 33.51 \\
+\midrule
+3-D ($\xi_B, \xi_C, \xi_D$) & Gaussian & 0   & $22.524 \pm 0.002$ & 0.50 & 15, 21.74, 23.68, 28.18, 33.51 \\
+              & Gaussian & 0.5 & $22.041 \pm 0.002$ & 0.41 & 15, 21.74, 23.68, 28.18 \\
+              & Gaussian & 0.9 & $21.873 \pm 0.002$ & 0.37 & 14, 15, 21.74, 23.68, 28.18 \\
+              & $t$ & 0   & $22.588 \pm 0.009$ & 0.56 & 15, 21.74, 23.68, 28.18 \\
+              & $t$ & 0.5 & $22.180 \pm 0.017$ & 0.48 & 15, 21.74, 23.68, 28.18 \\
+              & $t$ & 0.9 & $22.089 \pm 0.021$ & 0.45 & 10, 14, 15, 21.74, 23.68, 28.18 \\
+              & elliptical $t$ & 0 & $22.765 \pm 0.011$ & 0.60 & 15, 21.74, 23.68, 28.18, 33.51 \\
+\bottomrule
+\end{tabular}
+\caption{The model problems at the chosen forecast (800\,MW; 360/220/220\,MW at B/C/D). Student-$t$ errors have $\nu = 4$; ``$t$'' is the Gaussian-copula Student-$t$. 2-D and 3-D values by randomised quasi-Monte Carlo, 16 scrambles of $2^{13}$ points, $\pm$ one standard error from the spread of the scrambles. ``Largest'' is the probability of the most likely region.}
+\label{tab:models}
+\end{table}
+
+\section{Sensitivity from the region boundaries (preliminary)}
+\label{sec:flux}
+
+This section tests, in 2-D and 3-D, the facet-by-facet sensitivity of Section~\ref{sec:fluxid}: the derivative of $\E[\lambda_B]$ with respect to a parameter of the error model as a sum over region boundaries of (price jump) $\times$ (probability flux), Eq.~\eqref{eq:flux}.
+Code: \texttt{lmpsens/regions.py}, \texttt{experiments/pjm5\_flux.py}; numbers from \texttt{results/pjm5\_flux/summary.md}.
+
+\paragraph{Parameters.}
+The error model is written with a parameter vector $\theta$:
+\begin{itemize}
+  \item \emph{bias} $\mu_X$ at each uncertain bus X (MW), the mean of its error, now 0. A bias of $+1$\,MW at B has the same effect as forecasting 1\,MW more at B;
+  \item \emph{spread} $s$, a common multiplier of every error's standard deviation, at $s = 1$ with $\rho$ and $\nu$ fixed;
+  \item \emph{correlation} $\rho$, with the standard deviations fixed;
+  \item \emph{tail index} $\nu$ (Student-$t$ models only), with the standard deviations fixed.
+\end{itemize}
+Units: \$/MWh per MW for a bias, per unit $s$, per unit $\rho$ and per unit $\nu$.
+
+\paragraph{Finding the regions.}
+Within one optimal basis of the OPF the dispatch is affine in load and the prices are constant; the region ends where a basic variable (the output of a marginal unit, a flow, load shedding) reaches a bound.
+So one solve gives the region's inequalities $A\xi \le b$ directly from the basis, with no further solves.
+Load shedding at a bus is bounded by its load where the load is positive and by zero elsewhere, so a region also ends where a bus load changes sign.
+Starting from the forecast region, each facet is crossed by stepping 0.01\,MW past a few points on it: its centroid, points near its corners and 16 random points. A warm-started solve is needed only where the point lies in no region found so far.
+This is the geometric algorithm of multiparametric linear programming, started at the forecast and stopped by probability: a facet is crossed only if the density of the projected error $n\cdot\xi$ at its plane is above $10^{-10}$ (tested with the Student-$t$, the heaviest-tailed model).
+In 2-D the search finds 67 regions with 67 solves, in 3-D 218 regions with 218 solves.
+Degenerate bases give some regions with identical LMPs that overlap, all far from the forecast: 3 overlapping pairs in 2-D and 13 in 3-D.
+Every sum over regions below (masses, spherical-radial integrals, facet fluxes) also runs over these intersections, with sign $-1$ (inclusion--exclusion), so each point is counted once.
+
+\paragraph{The flux terms.}
+For a bias and for the spread the probability moves with a known velocity: $v = e_X$ for $\mu_X$, and $v = \xi - \mu$ for $s$.
+On a facet with outward unit normal $n_f$ at signed distance $d_f$ from the mean, the flux is therefore $n_{f,X} S_f$ or $d_f S_f$, where $S_f = \int_f p\,dS$ is the facet mass (Proposition~\ref{prop:locscale}).
+$S_f$ is integrated by quadrature in the facet's own line (2-D) or plane (3-D), centred and scaled by the density's restriction to it.
+For $\rho$ and $\nu$ the normal velocity $v\cdot n_f$ varies along each facet, so the flux is not a multiple of $S_f$; their facet terms are open, and only totals are computed here.
+
+\paragraph{Checks.}
+\begin{itemize}
+  \item \emph{2-D, exact.} $\E[\lambda_B] = \sum_r \lambda_r P_\theta(R_r)$ and $\partial_\theta\E[\lambda_B] = \sum_r \lambda_r \int_{R_r} p\,\partial_\theta\log p$, each integral by polar quadrature over the region polygon. This is exact to quadrature accuracy and covers all parameters.
+  \item \emph{3-D, spherical-radial.} Along a ray from the mean the price is constant between boundary crossings, so the radial integrals of $p$ and $p\,\partial_\theta\log p$ are done by quadrature, and only the directions are random (16 randomised QMC sets of $2^{11}$). Each ray stops where what lies beyond could change $\E$ or a sensitivity by at most $10^{-6}$. This is the spherical-radial decomposition used for Gaussian probabilities by van Ackooij and Henrion.
+  \item \emph{Likelihood ratio}, $2^{16}$ OPF solves per model at samples of the model. It needs no regions, so it also checks that none was missed.
+\end{itemize}
+The expected prices agree with Table~\ref{tab:models}, e.g.\ 2-D Gaussian $\rho = 0$: 22.6237 exact against $22.623 \pm 0.001$.
+
+\paragraph{Results.}
+\begin{itemize}
+  \item \emph{The flux terms are right.} In 2-D they match the exact derivatives to $6\times10^{-6}$ relative or better (the worst case is the spread under the Student-$t$, where the region box at $\pm200$ standard deviations matters). In 3-D they agree with the spherical-radial values within 2.3 standard errors for every model and parameter.
+  \item \emph{They are cheap.} The flux uses 67 (2-D) or 218 (3-D) solves and has no sampling error. For a standard error of 1\% the likelihood ratio needs $3\times10^4$ to $4\times10^5$ solves for a bias and $2.6\times10^6$ to $1.8\times10^8$ for the spread (Figure~\ref{fig:budget}).
+  \item \emph{The bias matters most per plausible change.} In 3-D Gaussian at $\rho = 0$, $\partial\E/\partial\mu_B = 0.073$ \$/MWh per MW, so a bias of one standard deviation at B (36\,MW) moves $\E[\lambda_B]$ by about \$2.6/MWh. A 10\% wider error moves it by $0.1 \times (-0.41) \approx -\$0.04$/MWh, and raising $\rho$ from 0 to 0.1 by about $-\$0.16$/MWh (Table~\ref{tab:flux}).
+  \item \emph{Which boundaries carry it} (Figure~\ref{fig:boundaryterms}). A bias acts through the three boundaries nearest the forecast: line A--B congesting, Sundance reaching zero output, and, one region further out, Brighton reaching its maximum. The spread is a difference of large terms. Widening the error pushes probability across A--B (+1.03) and across the Brighton boundary toward \$15 ($-1.55$), and the total is $-0.45$. The forecast region's own facets alone give $+0.69$, the wrong sign. For Gaussian errors in 2-D, layers 1--3 give every sensitivity. Under the Student-$t$ the spread still gains $+0.07$ beyond layer 4, mostly from the boundary where load shedding starts (layer 6, $+0.05$); in 3-D Gaussian at $\rho = 0.9$ it changes from $-0.39$ through layer 2 to $-0.64$ through layer 3.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l l c r r r r r r}
+\toprule
+model & errors & $\rho$ & $\partial_{\mu_B}\E$ & $\partial_{\mu_C}\E$ & $\partial_{\mu_D}\E$ & $\partial_s\E$ & $\partial_\rho\E$ & $\partial_\nu\E$ \\
+\midrule
+2-D & Gaussian & 0   & 0.075 & -- & 0.085 & $-0.453$ & $-1.178$ & -- \\
+    & Gaussian & 0.5 & 0.068 & -- & 0.083 & $-0.675$ & $-0.631$ & -- \\
+    & Gaussian & 0.9 & 0.065 & -- & 0.079 & $-0.628$ & $-0.436$ & -- \\
+    & $t$ & 0   & 0.067 & -- & 0.085 & $-0.696$ & $-0.962$ & $-0.083$ \\
+    & $t$ & 0.5 & 0.063 & -- & 0.086 & $-0.870$ & $-0.498$ & $-0.115$ \\
+    & $t$ & 0.9 & 0.062 & -- & 0.084 & $-0.844$ & $-0.298$ & $-0.137$ \\
+    & elliptical $t$ & 0 & 0.066 & -- & 0.081 & $-0.574$ & $-1.033$ & $-0.111$ \\
+\midrule
+3-D & Gaussian & 0   & 0.073 & 0.075 & 0.081 & $-0.407$ & $-1.616$ & -- \\
+    & Gaussian & 0.5 & 0.062 & 0.064 & 0.072 & $-0.581$ & $-0.558$ & -- \\
+    & Gaussian & 0.9 & 0.057 & 0.059 & 0.065 & $-0.636$ & $-0.355$ & -- \\
+    & $t$ & 0   & 0.069 & 0.073 & 0.085 & $-0.612$ & $-1.439$ & $-0.067$ \\
+    & $t$ & 0.5 & 0.064 & 0.068 & 0.079 & $-0.618$ & $-0.422$ & $-0.114$ \\
+    & $t$ & 0.9 & 0.062 & 0.065 & 0.075 & $-0.363$ & $-0.049$ & $-0.177$ \\
+    & elliptical $t$ & 0 & 0.067 & 0.071 & 0.082 & $-0.536$ & $-1.501$ & $-0.123$ \\
+\bottomrule
+\end{tabular}
+\caption{Sensitivities of $\E[\lambda_B]$ at the chosen forecast. Bias and spread from the boundary flux; $\rho$ and $\nu$ exact (2-D) or spherical-radial (3-D; standard errors 0.003--0.029 for $\rho$, at most 0.003 for $\nu$). ``$t$'' is the Gaussian-copula Student-$t$, $\nu = 4$. Units: \$/MWh per MW (bias), per unit $s$, $\rho$, $\nu$.}
+\label{tab:flux}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{fig1_boundary_terms.pdf}
+  \caption{Where the sensitivity of $\E[\lambda_B]$ comes from, 2-D Gaussian errors, $\rho = 0$. Fill: LMP at B in each region (the unlabelled band between the two sloping boundaries is \$21.74). Each boundary is drawn with width proportional to its term, (price jump) $\times$ (flux), orange if positive and black if negative; the three largest are labelled. Dashed: 1 and 2 standard deviations of the error.}
+  \label{fig:boundaryterms}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.62\textwidth]{fig2_budget.pdf}
+  \caption{Accuracy against OPF solves, 2-D Student-$t$, $\rho = 0$. Dashed: relative standard error of the likelihood ratio, scaled from $2^{16}$ solves. Points: relative error of the boundary flux against the exact value, at the 67 solves it uses.}
+  \label{fig:budget}
+\end{figure}
+
+\paragraph{What this answers and what it does not.}
+The three conditions (a)--(c) of Section~\ref{sec:fluxid} hold here: (a) the regions and their facets come from the LP basis, one solve each; (b) the facet masses are cheap lower-dimensional integrals; (c) the search can stop where the density at a facet's plane is negligible. The stopping rule did not bind, since every facet passed the $10^{-10}$ threshold, so the truncation bound is untested.
+Open:
+\begin{itemize}
+  \item facet terms for $\rho$ and $\nu$, which need a velocity field. The Gaussian copula has a natural one, coordinate by coordinate, since each marginal is a fixed map of a Gaussian;
+  \item above 3-D, sampling each facet from the density restricted to its plane, instead of quadrature;
+  \item more regions, and more overlapping regions from degenerate bases, on larger networks;
+  \item a skewed error family (README plan).
+\end{itemize}
+
+\paragraph{Prior work.}
+Probabilistic LMPs from critical regions are in \cite{bo2009,ji2015,ji2017}. Region exploration by crossing facets is the geometric algorithm of multiparametric linear programming (Borrelli, Bemporad and Morari, 2003). The surface-integral form of a probability's derivative is Uryas'ev (1994); the Gaussian polyhedral case and the spherical-radial method are Henrion and M\"oller (2012) and van Ackooij and Henrion (2014). Differentiating the expected LMP with respect to the error model's parameters, with boundaries weighted by price jumps, was not found. Identifiers are in \texttt{notes/literature.md}, to be added to Zotero.
+
+\section{Sampling estimators, price risk and estimation error}
+\label{sec:risk}
+
+This section replaces the expected price by the quantities a battery cares about, estimates them and their sensitivities by sampling, and puts the parameters on a common scale.
+Code: \texttt{experiments/pjm5\_sampling.py}, \texttt{pjm5\_risk.py}, \texttt{pjm5\_estimation.py}; numbers from their \texttt{summary.md} in \texttt{results/}.
+
+\subsection{The latent Burr estimator}
+\label{sec:latentburr}
+
+Every error model is written as a map of a standard normal: $\xi = T_\theta(w)$, $w \sim N(0, I_k)$, with $T$ the Cholesky factor (Gaussian), the marginal maps of the $t$ copula, or the radial map of the elliptical $t$.
+Write $w = r u$ with $u$ on the unit sphere.
+\begin{itemize}
+  \item \emph{Directions.} One replicate takes a fixed grid of directions under one uniform random rotation. In 2-D it is 16 equispaced angles; in 3-D the 12 icosahedron and 20 dodecahedron vertices, weighted $5/14$ and $9/14$ in total, which integrates spherical harmonics exactly to degree 9.
+  \item \emph{Radii.} Along each direction, 16 (2-D) or 8 (3-D) radii stratified in a Burr~XII law $q$ with tail index 3 and scale $\sqrt k$, each weighted $\chi_k(r)/q(r)$. The heavy-tailed $q$ makes the rare far-out samples (load shedding, large scores) common enough to be averaged.
+  \item \emph{Estimate.} The weighted mean over the replicate of $(\lambda - \lambda_0)\,[1, \partial_\theta \log p_\theta]$ gives $\E$ and every sensitivity, as in Eq.~\eqref{eq:lr} with baseline $\lambda_0$, the price at the forecast. Each rotated grid is unbiased, so standard errors come from independent replicates.
+\end{itemize}
+This is the stochastic spherical-radial construction of Genz and Monahan \cite{genz1998,genz1999}, with stratified heavy-tailed radii in place of their polynomial radial rules, which assume a smooth integrand.
+Prices are piecewise constant along each ray, so exactness for polynomials in $r$ buys little.
+
+\paragraph{Results.}
+Against the exact (2-D) and spherical-radial (3-D) references the largest deviation is 2.5 standard errors over all models, and the largest block-variance spread is 1.4 (64 blocks of 256 replicates; about 1.3 is expected when the variance estimate is reliable).
+Plain iid sampling of the $t$ models has spreads of up to 3430, so its standard errors cannot be trusted there.
+Measured as a speed-up over iid sampling, the ratio of variance $\times$ seconds per replicate (higher is faster), the 3-D estimator is 4.9--120 times faster over the models and the quantities $\E$, bias, spread and $\rho$, and 13.5--213 for $\nu$.
+Table~\ref{tab:grids} shows that the grid helps through its polynomial degree, not its size, and that stratified directions, which lack the grids' antipodal pairs, are far worse.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r c r r}
+\toprule
+directions & points & degree & speed-up, $\E$ & speed-up, bias \\
+\midrule
+icosahedron & 12 & 5 & 16.4 & 7.1 \\
+dodecahedron & 20 & 5 & 17.3 & 9.1 \\
+both, weighted & 32 & 9 & 26.6 & 10.7 \\
+stratified & 32 & -- & 2.2 & 1.3 \\
+\bottomrule
+\end{tabular}
+\caption{3-D direction grids at 8 radii per direction: speed-up over iid sampling, median over the 7 models. Stratified: one uniform direction in each of 32 equal-area pieces of the sphere.}
+\label{tab:grids}
+\end{table}
+
+\subsection{Price risk from level probabilities}
+\label{sec:levels}
+
+\begin{definition}[level probabilities]
+LMP$_B$ is constant on each price region, so it takes finitely many values $v$, and its distribution is the set of \emph{level probabilities} $p_v(\theta) = P_\theta(\lambda_B = v)$.
+\end{definition}
+Each sample point lands on one level, so the estimator of Section~\ref{sec:latentburr} splits by level at no extra cost: the point's weight goes to its own level instead of being multiplied by its price.
+The quantities of interest are functionals of the $p_v$:
+\begin{align*}
+  \E[\lambda_B] &= \textstyle\sum_v v\, p_v, \\
+  P(\lambda_B > c) &= \textstyle\sum_{v > c} p_v, \\
+  \E[(\lambda_B - c)^+] &= \textstyle\sum_{v > c} (v - c)\, p_v, \\
+  \mathrm{CVaR}_\alpha &= q_\alpha + \textstyle\sum_{v > q_\alpha} (v - q_\alpha)\, p_v / (1 - \alpha),
+\end{align*}
+with $q_\alpha$ the $\alpha$-quantile; the last is the Rockafellar--Uryasev form of the conditional value at risk, the mean of the worst $1 - \alpha$ of prices.
+The \emph{expected excess} $\E[(\lambda_B - c)^+]$ is what selling 1\,MWh whenever the price is above $c$ earns over $c$, a call option with strike $c$.
+Each gradient is the same functional of $\partial_\theta p_v$ (CVaR at fixed $q_\alpha$).
+
+\paragraph{Quantiles and CVaR with discrete prices.}
+The quantile is piecewise constant in $\theta$: it stays on one level until $\alpha$ crosses that level's cumulative probability, so its derivative is zero almost everywhere.
+CVaR inherits this. When $q_\alpha$ sits on a level with almost no probability above it, CVaR equals that price and its derivatives vanish (3-D Gaussian, $\rho = 0$: CVaR$_{0.99} = 33.51$ with every derivative 0), and when both $\alpha$ fall on the same level their derivatives differ exactly by the factor $(1 - 0.9)/(1 - 0.99) = 10$.
+The expected excess has no quantile, and responds to every parameter while there is probability above $c$.
+The tail measures form a Legendre pair: $\beta\,\mathrm{CVaR}_{1-\beta} = \min_c [\beta c + \E(\lambda - c)^+]$, with the threshold $c$ and the tail probability $\beta$ conjugate, and discrete levels as first-order transitions (\texttt{notes/literature.md}).
+
+\paragraph{Checks.}
+For all 16 models, 1-D to 3-D, every quantity and derivative and every level with $p_v \ge 10^{-6}$ is compared with exact values (1-D: interval integrals between the breakpoints; 2-D: region integrals) or the spherical-radial reference (3-D, with its forecast level taken as one minus the others, since along one ray the copula's mass is not 1).
+The largest deviation is 3.2 standard errors over about 50 quantities and derivatives per model.
+
+\paragraph{Results} (3-D; 32 blocks of 256 replicates per model).
+\begin{itemize}
+  \item \emph{The expected price hardly responds to the error model; the tails do} (Table~\ref{tab:risk}).
+  \item \emph{The Gaussian cannot see spikes.} Its $P(\lambda_B > 35)$ is 0 with every derivative 0, so a local sensitivity at the Gaussian says spike risk does not depend on the error model. Under the $t_4$ copula it is $3.5\times10^{-5}$, and the expected excess over \$35 is \$0.021/MWh. The family is a discrete choice, to be compared separately from the parameters.
+  \item \emph{Correlation and tails interact.} As $\rho$ goes from 0 to 0.5 to 0.9, the Gaussian $P(\lambda_B > 30)$ falls from 0.0118 to 0.00068 to $1.2\times10^{-11}$: A--B congestion needs a split between the buses, which correlated errors move less. Under the $t_4$ copula $P(\lambda_B > 35)$ rises from $3.5\times10^{-5}$ to $6.7\times10^{-5}$ to $1.5\times10^{-4}$: large common swings in total load reach scarcity.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r r r r}
+\toprule
+model & $\E$ & $P(\lambda_B > 30)$ & $P(\lambda_B > 35)$ & CVaR$_{0.99}$ \\
+\midrule
+Gaussian & 22.52 ($-0.18\%$) & 0.0118 ($+49\%$) & 0 & 33.51 (0) \\
+$t_4$ copula & 22.60 ($-0.27\%$) & 0.0093 ($+38\%$) & $3.5\times10^{-5}$ ($+40\%$) & 35.31 ($+7.6\%$) \\
+elliptical $t_4$ & 22.78 ($-0.23\%$) & 0.0129 ($+29\%$) & $4.9\times10^{-5}$ ($+40\%$) & 36.72 ($+3.5\%$) \\
+\bottomrule
+\end{tabular}
+\caption{Price risk at bus B, 3-D, $\rho = 0$ (\$/MWh for $\E$ and CVaR). In brackets: the first-order change for an error 10\% wider, $0.1\,\partial_{\log s}$ over the value.}
+\label{tab:risk}
+\end{table}
+
+\subsection{Estimation error as a common scale}
+\label{sec:estscale}
+
+The derivatives come in different units (per MW of bias, per unit $\log s$, $\rho$ or $\nu$), so comparing parameters needs a reference size for each.
+
+\begin{definition}[estimation scale]
+For an error model fitted by maximum likelihood to $n$ independent days of errors, the reference size of parameter $j$ is its asymptotic standard error $\Delta\theta_j = \sqrt{(I^{-1})_{jj}/n}$, with $I = \E[s\,s^\top]$ the Fisher information of one day's error and $s$ its score.
+The \emph{contribution} of parameter $j$ to a quantity $Q$ with gradient $g$ is $|g_j|\,\Delta\theta_j$, in the units of $Q$, and the estimation standard deviation of $Q$ is $\sqrt{g^\top I^{-1} g / n}$ (the delta method).
+\end{definition}
+A contribution is the change in $Q$ under a change in the model that $n$ days of data could barely detect, so the scale shows where the likelihood fit and the price risk disagree about what matters.
+Estimation error is a floor: a systematic misspecification such as a persistent bias adds to it and does not shrink with $n$.
+As a marker of that, the tables also give the effect of a bias of 0.67 standard deviations at every bus, the size reported for NYISO day-ahead load forecasts by Hodge, Lew and Milligan (2013).
+$I$ is sampled from the model's own scores (no OPF solves), checked against the Gaussian closed form.
+
+\paragraph{Results} (3-D, $n = 90$; Table~\ref{tab:estscale}).
+\begin{itemize}
+  \item \emph{The expected price depends on the bias, and real bias dwarfs estimation error.} The estimation standard deviation of $\E$ is \$0.32--0.49/MWh (1.4--2.2\%), mostly from the bias at B; the bias marker moves $\E$ by \$3.2--4.1/MWh.
+  \item \emph{Moderate tails} ($P(\lambda_B > 25)$, excess over \$25) have estimation standard deviations of 15--30\%, mostly from the spread and the bias at B.
+  \item \emph{The deep tail depends on $\nu$, and 90 days do not determine it.} Under the $t$ models $P(\lambda_B > 35)$ has an estimation standard deviation of 142--169\% of its value and CVaR$_{0.99}$ one of \$5.0--17/MWh, mostly from $\nu$; here estimation error exceeds the bias marker. The Gaussian reports zero tail risk with zero uncertainty.
+\end{itemize}
+Which parameter matters therefore depends on the quantity: the bias for the mean, the spread for moderate tails, the tail shape for spikes.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l l r r l r}
+\toprule
+model & quantity & value & estimation sd & largest contribution & bias 0.67\,sd \\
+\midrule
+Gaussian & $\E$ & 22.52 & 0.39 & bias at B, 0.28 & 4.1 \\
+Gaussian & $P(\lambda_B > 30)$ & 0.0118 & 0.0046 & $\log s$, 0.0025 & 0.0028 \\
+$t_4$ copula & $\E$ & 22.60 & 0.32 & bias at B, 0.22 & 4.0 \\
+$t_4$ copula & $P(\lambda_B > 25)$ & 0.143 & 0.024 & $\log s$, 0.020 & 0.21 \\
+$t_4$ copula & $P(\lambda_B > 35)$ & $3.5\times10^{-5}$ & $5.9\times10^{-5}$ & $\nu$, $4.8\times10^{-5}$ & $1.2\times10^{-5}$ \\
+$t_4$ copula & CVaR$_{0.99}$ & 35.31 & 5.0 & $\nu$, 2.6 & 1.7 \\
+\bottomrule
+\end{tabular}
+\caption{Estimation error from $n = 90$ days, 3-D, $\rho = 0$, in the units of each quantity (\$/MWh or probability). Reference sizes at 90 days ($t_4$ copula, $\rho = 0.5$): bias 3.1\,MW at B and 1.9\,MW at C and D, $\log s$ 0.11, $\rho$ 0.06, $\nu$ 1.0. Last column: the effect of a bias of 0.67 standard deviations at every bus.}
+\label{tab:estscale}
+\end{table}
+
+\paragraph{Check by fitting synthetic data.}
+For the 3-D Gaussian and $t_4$ copula at $\rho = 0.5$, 200 data sets of $n$ days were drawn from the model and fitted by maximum likelihood.
+The spread of the fitted biases and $\rho$ matches $\Delta\theta$ within about 10\%, and that of the spread within 15\% from 90 days on (1.32 times at 30 days).
+For $\nu$ the formula fails at small $n$: the fitted values spread 14 times wider than $\Delta\nu$ at 30 days (2.3 to 27, 5--95\%, with 6.5\% of fits above 20, effectively Gaussian), 1.6 times at 90 and 1.2 times at 365.
+So the delta method understates the uncertainty of the tail quantities, and relative errors above 100\% mean that $n$ days do not determine the quantity rather than giving a precise value.
+
+\paragraph{Open.}
+\begin{itemize}
+  \item recompute the tail quantities at each fitted $\hat\theta$ (by reweighting the stored samples, without new solves) instead of extrapolating linearly;
+  \item entropic (exponentially tilted) tail measures, smooth in $\theta$, linked to the KL band of Section~\ref{sec:band};
+  \item the skewed error family, and fits to real forecast errors (RTS-GMLC).
+\end{itemize}
+
+\clearpage
+\appendix
+\section{The 3-bus toy}
+\label{app:toy}
+
+\paragraph{Purpose.}
+This appendix checks, on a system where every answer is known exactly, which Monte Carlo methods can measure how a battery-relevant price quantity depends on the forecast-error model.
+It is a test harness for the methods of Section~\ref{sec:theory}, not yet a research finding; Section~\ref{sec:learned} says what it does and does not tell us.
+Code: \texttt{experiments/toy\_3bus.py}, \texttt{figures/toy\_3bus.py}; numbers from \texttt{results/toy\_3bus/summary.md}.
+
+\subsection{Setup}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    bus/.style={line width=3pt},
+    gen/.style={draw, thick, circle, minimum size=8mm, inner sep=0pt, font=\small},
+    lbl/.style={font=\small, align=center},
+  ]
+  \coordinate (b1) at (0,0);
+  \coordinate (b2) at (6,0);
+  \coordinate (b3) at (3,3.2);
+  % lines
+  \draw[thick] (b1) -- node[lbl, below] {unlimited} (b2);
+  \draw[thick, red!70!black] (b1) -- node[lbl, above left, text=red!70!black] {$|f_{13}| \le 120$\,MW} (b3);
+  \draw[thick] (b2) -- node[lbl, above right] {unlimited} (b3);
+  % buses
+  \foreach \b in {b1, b2, b3} {
+    \draw[bus] ($(\b)+(-0.7,0)$) -- ($(\b)+(0.7,0)$);
+  }
+  \node[lbl, left] at ($(b1)+(-0.75,0)$) {bus 1};
+  \node[lbl, right] at ($(b2)+(0.75,0)$) {bus 2};
+  \node[lbl, right] at ($(b3)+(0.75,0)$) {bus 3};
+  % bus 1: thermal and wind
+  \draw[thick] ($(b1)+(-0.45,0)$) -- ++(0,-0.6) node[gen, below] (g1) {$\sim$};
+  \node[lbl, below left] at (g1.south) {\$20/MWh\\400\,MW};
+  \draw[thick] ($(b1)+(0.45,0)$) -- ++(0,-0.6) node[gen, below] (w1) {W};
+  \node[lbl, below right] at (w1.south) {wind, \$0\\50\,MW};
+  % bus 2: thermal
+  \draw[thick] (b2) -- ++(0,-0.6) node[gen, below] (g2) {$\sim$};
+  \node[lbl, below] at (g2.south) {\$50/MWh\\200\,MW};
+  % bus 3: load
+  \draw[thick, -latex] (b3) -- ++(0,1.0) node[lbl, above] {load $D = 200 + \xi$\,MW\\(shed at VOLL \$1000/MWh)};
+\end{tikzpicture}
+\caption{Test system. All three lines have equal reactance; only line 1--3 has a limit. The only uncertain input is the bus-3 load error $\xi$, with standard deviation 30\,MW.}
+\label{fig:net}
+\end{figure}
+
+The LMP at bus 3, $\lambda$, is the cost of serving one more MW there.
+As load $D$ grows it takes four values (Figure~\ref{fig:map}):
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+$D$ (MW) & $\lambda$ (\$/MWh) & marginal unit \\
+\midrule
+$\le 50$ & 0 & wind \\
+50--180 & 20 & bus-1 generator \\
+180--280 & 80 & line 1--3 full: $+2$\,MW at bus 2, $-1$\,MW at bus 1, so $2 \cdot 50 - 20$ \\
+$> 280$ & 1000 & bus-2 generator at its limit, load shed \\
+\bottomrule
+\end{tabular}
+\end{center}
+Two error models with the same standard deviation are compared: Gaussian, and Student-$t$ with tail index $\nu=4$ (heavier tails).
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.72\linewidth]{fig1_price_map.pdf}
+  \caption{Bus-3 LMP against bus-3 load (top) and the two error models around the 200\,MW forecast (bottom).
+  At equal variance the Student-$t$ has the smaller scale, $30\sqrt{(\nu-2)/\nu}$\,MW, so it is higher at zero and in the tails and lower in between (about 1--2 standard deviations out).
+  As $\nu \to \infty$ its peak falls to the Gaussian's; at fixed \emph{scale} the peak would instead rise with $\nu$.}
+  \label{fig:map}
+\end{figure}
+
+\subsection{Exact values and estimators}
+
+The price regions of Definition~\ref{def:regions} are here the four load intervals of the table, with $\lambda_r = 0, 20, 80, 1000$, and the facets are the breakpoints $b_f = 50, 180, 280$\,MW of $D$.
+In one dimension Proposition~\ref{prop:flux} reduces to derivatives of the CDF,
+\[
+  \partial_\theta \E_\theta[\lambda] = 20\,\partial_\theta P_\theta(D>50) + 60\,\partial_\theta P_\theta(D>180) + 920\,\partial_\theta P_\theta(D>280),
+\]
+which is computed exactly from the CDF at three points and gives the ground truth.
+
+The sampling estimators tested are the likelihood ratio, Eq.~\eqref{eq:lr}, and central finite differences.
+For the likelihood ratio the choice of baseline matters little here. For the Gaussian standard deviation $b^* = 173$\,\$/MWh against $\E[\lambda] = 68$, yet the per-sample standard deviation of the estimator is 17.0 with no baseline, 15.7 with $b = \E[\lambda]$ and 14.9 with $b^*$ (for $\nu$: 20.0, 17.8, 17.7).
+The variance comes from the rare samples beyond the \$920 jump, which no constant removes. A baseline that varies with $\xi$ could, provided its own expectation is known in closed form (a control variate); a local approximation of $\lambda$ from the nearest facets is the natural candidate, to be tested in the next toy.
+The alternative is central finite differences with common random numbers (FD + CRN). It estimates $\E$ at $\theta + h$ and $\theta - h$ from the \emph{same} underlying random draws, so most sampling noise cancels in the difference. It costs two solves per sample per parameter.
+
+\subsection{What was tested and what came out}
+
+\paragraph{Exact values.}
+Gaussian: $\E[\lambda] = 68.4$, $P(\lambda = 1000) = 0.38\%$.
+Student-$t$ with the same variance: $\E[\lambda] = 77.0$ (+13\%), $P(\lambda = 1000) = 0.98\%$.
+The \$920 jump at 280\,MW dominates Eq.~\eqref{eq:flux} even though it is crossed with probability below 1\%.
+
+\paragraph{Estimators (Figure~\ref{fig:est}).}
+The pathwise estimate was exactly zero on 2000 LP solves; its error never decreases.
+The likelihood ratio converges to the exact value.
+Per OPF solve it matches FD + CRN for the Gaussian standard deviation, and needs about seven times fewer solves than FD for the tail index $\nu$.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig2_estimators.pdf}
+  \caption{Accuracy of estimators of the sensitivity of $\E = \E_\theta[\lambda]$, the expected bus-3 LMP, to one parameter of the error model.
+  Left: the Gaussian standard deviation. Right: the Student-$t$ tail index $\nu$, with the standard deviation held at 30\,MW.
+  Vertical axis: relative RMSE, the root-mean-square difference from the exact value over 300 independent replications, divided by the exact value.
+  Horizontal axis: price evaluations spent on this one parameter. Evaluations use the tabulated price map, which matched the LP on 2000 solves.
+  LR: likelihood ratio, Eq.~\eqref{eq:lr}, with or without baseline $b$; one evaluation per sample, shared by all parameters.
+  FD + CRN: central finite difference with common random numbers (also called correlated sampling). The random numbers are the sampler's uniforms $u_i$: the same $u_i$ give $\xi_i = F_{\theta\pm h}^{-1}(u_i)$ at both parameter values, so a sample contributes to the difference only if its price changes between $\theta-h$ and $\theta+h$. Steps $h = 3$\,MW (std) and $0.2$ ($\nu$); two evaluations per sample.
+  Pathwise: the average derivative of each sampled price, which is identically zero.}
+  \label{fig:est}
+\end{figure}
+
+\paragraph{Solve once, reweight many (Figure~\ref{fig:rw}).}
+The reweighting estimator of Section~\ref{sec:sampling} uses a broad, heavy-tailed proposal $q$: Student-$t$, $\nu = 3$, scale 35\,MW.
+Figure~\ref{fig:rw} applies it to 38 error models, along two parameters: the Gaussian standard deviation from 10 to 60\,MW, and the Student-$t$ tail index from 2.5 to 50 at a fixed standard deviation of 30\,MW (large $\nu$ approaches the Gaussian).
+
+This proposal dominates every model used here (Definition~\ref{def:dominating}); the bound is $M = 2.53, 1.27, 1.38$ for Gaussians of std 15, 30, 45\,MW and $1.68$ for the Student-$t$ model ($\nu = 4$, std 30\,MW), set by the narrow centre of the Gaussians and the tails of the~Student-$t$.
+Everything below assumes a dominating proposal; Section~\ref{sec:lighttail} checks what happens without one.
+$N = 20{,}000$ was chosen generously; Section~\ref{sec:smalln} asks how small $N$ can be.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.85\linewidth]{fig3_reweighting.pdf}
+  \caption{Expected bus-3 LMP under each error model, exact (line) and reweighted from one set of 20{,}000 solves from the proposal $q$ ($\pm 2$\,se), with the effective sample size below.
+  Horizontal axes are parameters of the error model: left, the Gaussian standard deviation; right, the Student-$t$ tail index $\nu$ at a fixed standard deviation of 30\,MW.
+  Left: the expected price first falls as the error grows (more mass in the \$20 regime), then rises (more mass in the VOLL regime).}
+  \label{fig:rw}
+\end{figure}
+
+\paragraph{Robustness band (Figure~\ref{fig:kl}).}
+The KL band of Section~\ref{sec:band} is taken around the Gaussian error model $P$, and by Proposition~\ref{prop:kl} it needs only the four exact region probabilities.
+At the KL distance of the Student-$t$ model (0.084) the range is $[53.7, 112.6]$ around 68.4. It is strongly lopsided upward because of VOLL, so the symmetric small-$\eta$ approximation $\pm\sqrt{2\eta\,\mathrm{Var}}$ is wrong.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.65\linewidth]{fig4_kl_band.pdf}
+  \caption{Range of the expected bus-3 LMP over all error distributions $Q$ with $\KL(Q\|\text{Gaussian}) \le \eta$, computed exactly by exponential tilting of the four region probabilities. The dashed curve is the small-$\eta$ approximation $\pm\sqrt{2\eta\,\mathrm{Var}}$.}
+  \label{fig:kl}
+\end{figure}
+
+\paragraph{Parameter estimation vs.\ tail shape.}
+Fitting the Gaussian from 30, 90 or 365 historical errors leaves $\E[\lambda]$ uncertain by a standard deviation of 6.8, 3.6 or 1.6\,\$/MWh.
+Using the wrong tail shape (Gaussian instead of Student-$t$, same variance) shifts it by 8.6\,\$/MWh.
+
+\paragraph{How small can $N$ be? (Figures~\ref{fig:smalln-lr} and~\ref{fig:smalln-rw}.)}\label{sec:smalln}
+Each estimate was repeated 1000 times for $n$ from 10 to 1000; the estimate at $n$ uses the first $n$ of 1000 saved draws, so every $n$ comes from one dataset (\texttt{experiments/toy\_3bus\_smalln.py}).
+Two measures of the error bar are used besides the RMSE.
+
+\emph{Coverage} comes from frequentist statistics. There a 95\% confidence interval is a rule for turning data into an interval, and the rule is valid if the interval contains the true value in 95\% of repeated experiments.
+Here the rule is ``estimate $\pm 1.96$\,se'', and we test it directly: over the 1000 replications, the coverage is the fraction of intervals that contain the exact value. It should be 0.95; 1000 replications measure it to about $\pm 0.007$.
+Coverage answers a question the RMSE does not: whether the error bar reported by a \emph{single} run can be trusted. An estimator can have a small RMSE and still report error bars that are too narrow.
+Coverage needs the exact answer, so it can only be measured on a test case like this one.
+
+The \emph{normalised error bar} $\sqrt n\cdot\mathrm{se}$ can be checked in practice. For an average of $n$ independent terms, $\mathrm{se} \approx \sigma/\sqrt n$ with $\sigma$ the standard deviation of one term, so $\sqrt n\cdot\mathrm{se}$ should settle at $\sigma$ as samples are added.
+While it is still rising, the samples have not yet seen the regions that set $\sigma$, and the error bar is too small. Watching it level off is the same check as watching a running estimate equilibrate.
+Its blind spot is the same as the ESS's: before the first sample lands in a rare region it is flat too.
+
+One mechanism explains most of the failures: Proposition~\ref{prop:miss}, a missed region, with $R$ the VOLL region (load above 280\,MW) and $q$ the sampling distribution.
+The toy agrees with it:
+\begin{itemize}
+  \item Sampling the Student-$t$ model directly ($q(R) = 0.0098$, $\Delta_R = 9.1$\,\$/MWh) covers only 58\% at $n = 30$ and reaches 90\% at $n = 447$, about 4 expected VOLL samples.
+  \item Reweighting from the heavier Student-$t_3$ proposal ($q(R) = 0.053$) covers 93\% already at $n = 10$, and has half the RMSE of sampling the target itself at every $n$ (0.02 vs 0.04 relative at $n = 1000$): the proposal puts more samples where the price matters.
+  \item The same proposal fails for a Gaussian of std 45\,MW at small $n$ (coverage 0.31 at $n = 10$), because there $\Delta_R = 34.5$\,\$/MWh, 36\% of the answer. For the Gaussian of std 30, $\Delta_R = 0.2$, and a miss is harmless.
+  \item The normalised error bar shows the same mechanism. Sampling the Student-$t$ model directly, its median is 25\,\$/MWh at $n = 10$--$30$ against a population value of 95, and jumps up near $n = 70$, where half the runs have seen a VOLL sample ($1 - 0.99^{70} \approx 0.5$). Reweighting from Student-$t_3$ it is already 92\% of its population value at $n = 10$.
+  \item The derivatives $\partial_\theta\E$ (Figure~\ref{fig:smalln-lr}) need far more samples than $\E$ itself, because all of $\partial_\theta\E$ comes from samples near the price jumps, mostly the VOLL jump at 280\,MW. With the likelihood ratio at $n = 1000$, the RMSE is 97\% of the true value for the Gaussian std derivative and 35\% for the $\nu$ derivative (against 4\% for $\E$ under the Student-$t$ model), and coverage is 0.89 and 0.84. At very small $n$ the baseline lowers coverage (0.21 vs 0.57 at $n = 10$) because it removes the spread that otherwise hides the missing region.
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig1_sensitivity_smalln.pdf}
+  \caption{Small-$n$ behaviour of the sensitivity estimators of Figure~\ref{fig:est}: relative RMSE (top) and coverage of $\pm 1.96$\,se intervals (bottom) over 1000 replications, against price evaluations (FD uses two per sample). Coverage below about 0.9 means the reported error bars cannot be trusted.}
+  \label{fig:smalln-lr}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig2_reweighting_smalln.pdf}
+  \caption{Expected bus-3 LMP under the Student-$t$ model ($\nu = 4$, std 30\,MW) from $n$ samples: sampled directly from the Student-$t$ model, or reweighted from the dominating Student-$t_3$ proposal (plain and self-normalised). Right: median over replications of the normalised error bar $\sqrt n\cdot\mathrm{se}$, divided by its exact population value; it reaches 1 once the error bar can be trusted.}
+  \label{fig:smalln-rw}
+\end{figure}
+
+\paragraph{Light-tail check (Figure~\ref{fig:lighttail}).}\label{sec:lighttail}
+This paragraph is the only place a non-dominating proposal is used. The question is what happens if the model we sampled from turns out to have lighter tails than the one we want, and whether the usual diagnostics notice.
+The answer to the first part is known in advance: reweighting Gaussian samples to the Student-$t$ model has unbounded weights with infinite variance, $\chi^2(p\|q) = \infty$.
+In the toy, the $\pm 1.96$\,se intervals contain the exact value 43\% of the time at $n = 100$ and about 70\% at $n = 1000$; with $N = 20{,}000$ the error was 11 times that of the Student-$t_3$ proposal.
+Two standard diagnostics, both computed from the weights of the samples already drawn, miss it:
+\begin{itemize}
+  \item The median ESS$/n$ is 0.94 at every $n$, \emph{higher} than the dominating proposal's 0.80. Its population value $1/(1+\chi^2)$ is 0.
+  \item Pareto $\hat k$ comes from \emph{Pareto-smoothed importance sampling} (Vehtari, Simpson, Gelman, Yao and Gabry, JMLR 2024, arXiv:1507.02646). It fits a power law (a generalised Pareto distribution) to the largest 20\% or so of the weights. Its shape $k$ says how heavy the weight tail is: the weights have finite variance only if $k < 0.5$, and the authors advise not trusting the estimate above 0.7. Here the median $\hat k$ stays below 0.5 until $n = 1000$ (0.54 there).
+\end{itemize}
+The normalised error bar does better but is not a guarantee. Its median is flat near 35\,\$/MWh up to $n \approx 170$, then keeps rising (110 at $n = 1000$) without levelling off, as it must when $\sigma = \infty$.
+So under a lighter-tailed model the safe course is to resample from a heavier one, not to reweight.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig4_lighttail_smalln.pdf}
+  \caption{Light-tail check: the Student-$t$ model reweighted from the dominating Student-$t_3$ proposal (weights $\le 1.68$) and from the lighter Gaussian of std 30\,MW (unbounded weights). Coverage, median $\sqrt n\cdot\mathrm{se}$ (dotted: population value for Student-$t_3$; infinite for the Gaussian), median ESS$/n$, and median Pareto $\hat k$ ($\hat k$ needs $n \ge 25$; dotted: thresholds 0.5 and 0.7).}
+  \label{fig:lighttail}
+\end{figure}
+
+\subsection{Sensitivity facet by facet from the forecast region}
+\label{sec:facets}
+
+This section asks how much of $\partial_\theta\E$ the facets nearest the forecast determine, using the layers and facet masses of Definition~\ref{def:facets} and Proposition~\ref{prop:locscale} for the mean and standard deviation.
+For $\nu$ it uses the one-dimensional form of Proposition~\ref{prop:flux}, a flux $-\partial_\nu F_\theta(b_f)$ at each breakpoint.
+It is built up in steps; this is step 1, in one dimension. Code: \texttt{experiments/toy\_3bus\_facets.py}; numbers from \texttt{results/toy\_3bus\_facets/summary.md}.
+
+\paragraph{Step 1: the 1-D toy.} The forecast region is 180--280\,MW ($\lambda = 80$). Layer 1 is the facets at 180\,MW ($d = -20$\,MW, jump $+60$) and 280\,MW ($d = +80$\,MW, jump $+920$). Layer 2 is 50\,MW ($d = -150$\,MW, jump $+20$).
+\begin{center}
+\begin{tabular}{llrrr}
+\toprule
+error model & facets & $\partial_\mu\E$ & $\partial_{\mathrm{std}}\E$ & $\partial_\nu\E$ (fixed std) \\
+\midrule
+Gaussian & 180\,MW & $+0.639$ & $-0.426$ & -- \\
+         & 280\,MW & $+0.350$ & $+0.932$ & -- \\
+         & layer 1 total & $+0.988$ & $+0.506$ & -- \\
+         & exact & $+0.988$ & $+0.506$ & -- \\
+\midrule
+$t$, $\nu = 4$ & 180\,MW & $+0.642$ & $-0.428$ & $-1.233$ \\
+               & 280\,MW & $+0.367$ & $+0.979$ & $-0.414$ \\
+               & layer 1 total & $+1.009$ & $+0.551$ & $-1.647$ \\
+               & exact & $+1.010$ & $+0.548$ & $-1.637$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+Units: \$/MWh per MW for $\mu$ and std, \$/MWh per unit $\nu$.
+Including layer 2 recovers the exact values; the script checks this to $10^{-6}$.
+\begin{itemize}
+  \item The two facets of $R_0$ give every sensitivity to within 0.6\%. The 50\,MW facet, five standard deviations away, matters only for the Student-$t$ model, and only in the third digit.
+  \item The terms partly cancel. For the standard deviation the VOLL facet adds $+0.93$ and the near facet subtracts $0.43$.
+  \item The VOLL facet does not always dominate. For $\nu$, three quarters of the sensitivity ($-1.23$ of $-1.64$) comes from the near facet with the \$60 jump, 20\,MW from the forecast. Changing $\nu$ at fixed variance moves mass between the centre and 1--2 standard deviations out (Figure~\ref{fig:map}), which is where that facet sits.
+\end{itemize}
+In one dimension none of this is new: it is Eq.~\eqref{eq:flux}, evaluated with facets found from the forecast.
+Whether it carries over to several dimensions depends on conditions (a)--(c) of Section~\ref{sec:fluxid}, which Section~\ref{sec:flux} tests.
+
+\subsection{What we have learned, and what we have not}
+\label{sec:learned}
+
+\paragraph{Learned (methods).}
+Sensitivity of LMP statistics lives on the boundaries where the price jumps, and must be computed from probability flux, not price gradients.
+The likelihood ratio does this correctly in 1-D, and reweighting can reuse solves if it always goes from heavier to lighter tails.
+
+\paragraph{Learned (toy-specific, to be tested at scale).}
+The expected price depends on the error distribution only through the probability near three points, and mostly near one (the VOLL boundary).
+Tail shape mattered more than parameter-estimation error.
+
+\paragraph{Not new.}
+A piecewise-constant price behaves like a portfolio of digital options on net load; estimating their sensitivities by likelihood ratios is standard in finance.
+
+\paragraph{Not yet answered.}
+\begin{itemize}
+  \item With several uncertain inputs (load and wind at different buses, several hours) the boundaries are surfaces, errors can be correlated in space and time, and the likelihood-ratio variance grows with dimension.
+  \item A battery's value depends on price \emph{spreads} across hours and on spike probabilities, not on one expected price.
+\end{itemize}
+
+\paragraph{The perspective this suggests.}
+Model-based price forecasting propagates an assumed error distribution through the OPF and treats it as correct.
+The boundary view says the price outcome depends on that distribution only near a few constraint transitions, weighted by their price jumps.
+This suggests (i) evaluating and fitting error models by a price-relevant score rather than global accuracy, (ii) attributing price risk to specific constraint transitions (a line congesting, scarcity starting), and (iii) bounding price outcomes over all error models near the fitted one.
+The next step is the 5-bus system of Section~\ref{sec:pjm5}, where several loads are uncertain and the boundaries become planes in the error space.
+
+\bibliographystyle{plain}
+\bibliography{../references}
+
+\end{document}

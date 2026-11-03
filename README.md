@@ -1,0 +1,197 @@
+# Short-term locational marginal price forecasting and distribution sensitivity
+
+## Motivation
+
+In power grid operation, uncertainty in weather and power demand lead to challenges in predicting generation levels and prices.
+Weather and power demand are forecasted hours to a day ahead and forecast errors are modeled as probability distributions.
+These distributions can be propagated to distributions in LMPs, which are important for battery operators to plan charging and discharging.
+There has been work on calculating this LMP uncertainty.
+
+If the distribution itself is uncertain, for example the shape of the tail, or a parameter that was empirically fit, there is an additional uncertainty on the LMP.
+There are some methods for calculating distributional sensitivity.
+Straightforward approaches are weighting samples by likelihood ratios to compare two different distributions, or taking the expectation of a log derivative to get the sensitivity to a distribution parameter.
+These methods could be applied to sensitivity of LMP distributions.
+
+## Research question
+
+Which features of the forecast-error distribution determine battery-relevant price risk at a node, and how should error models be evaluated and fit given that?
+
+Expected-price sensitivity is one tool for this, not the goal. The quantities that matter to a battery are:
+- price spreads across hours,
+- spike probabilities P(λ > c) and upper quantiles,
+- the value of an actual charging strategy.
+
+The uncertain features of the error model in scope are:
+- spread,
+- tail shape,
+- spatial correlation (load and wind at different buses),
+- temporal correlation (across hours),
+- estimation error from short histories.
+
+Out of scope for now is uncertainty in the price map itself: outages, line ratings, offers, unit commitment, scarcity-pricing rules, and the battery's own effect on price.
+
+## Perspective
+
+With linear or piecewise-linear costs, the LMP is piecewise constant in net load (Ji–Thomas–Tong critical regions). Gradients of sampled prices are zero, so sensitivity has to be computed from probability moving across the boundaries where the price jumps:
+
+    ∂E_θ[λ]/∂θ = Σ_boundaries (price jump) × (probability flux across the boundary under a change in θ)
+
+The price outcome therefore depends on the error distribution only near a few constraint transitions, weighted by their price jumps. Model-based price forecasting propagates an assumed error distribution through the OPF and treats it as correct. This view suggests three things we have not yet found in the literature:
+
+1. **Price-relevant evaluation of error models.** Error models are fit and scored by global accuracy (likelihood, MAE), but only the probability near a few boundaries matters for prices. A price-relevant score would weight errors by the price jumps of the boundaries they affect.
+2. **Attribution to constraints.** Each boundary is a specific constraint transition (a line congesting, scarcity starting). Splitting the sensitivity by boundary tells an operator which forecast risk drives their price risk.
+3. **Robustness bounds.** KL bands bound price outcomes over all error models near the fitted one, not just within one parametric family.
+
+Related but different: value-oriented and decision-focused forecasting (e.g. Sang et al. 2022) target the forecast, not the error model. Before claiming novelty, run a targeted literature search for price-relevant scoring of error models.
+
+## State of the research (as of Oct 2026)
+
+**Statistical / ML price forecasting** is the largest body of work. Price is treated as a time series with exogenous features (load, wind, solar forecasts, fuel, lags).
+Reviews: Weron 2014; Nowotarski & Weron 2018 (probabilistic); Lago et al. 2021 (LEAR/DNN benchmarks, `epftoolbox`); O'Connor et al. 2026 (probabilistic, through conformal prediction).
+Probabilistic methods include quantile regression averaging, distributional neural networks (Marcjasz et al. 2023), and conformal prediction (Kath & Ziel 2021; AgACI; EnbPI/SPCI).
+Nearly all of it targets zonal/system day-ahead prices, not nodal real-time LMPs, and there are no standard nodal benchmarks.
+
+**Model-based nodal LMP forecasting** propagates input uncertainty through OPF / economic dispatch.
+Monte Carlo with load uncertainty (Bo & Li 2009); global sensitivity and congestion pattern forecasting (Zhou, Tesfatsion & Liu 2010, 2011).
+The most relevant prior work is Ji, Thomas & Tong 2017: multiparametric programming partitions the uncertainty space into critical regions, each with a single LMP vector, so the LMP forecast reduces to computing region probabilities.
+Nesti et al. 2021 ("Large Fluctuations in LMPs") studies the piecewise-affine map from renewable injections to LMPs and the resulting spikes.
+
+**Surrogate OPF models** (GNN / DNN proxies; Zhang, Karve & Mahadevan 2025; Fioretto et al. 2020) speed up Monte Carlo, but mostly predict dispatch/cost. Accurate duals (LMPs), especially near region boundaries, are less developed.
+
+**Uncertainty-aware pricing** (Mieth, Kim & Dvorkin 2020; Mieth & Dvorkin 2020) derives prices from chance-constrained OPF. This is market design rather than forecasting, but it shapes the prices being forecast.
+
+**Storage-oriented forecasting**: arbitrage under DA/RT price uncertainty (Krishnamurthy et al. 2018), decision-focused price prediction for storage (Sang et al. 2022), forecasts combined with deep RL control (Sage et al. 2024).
+
+## Open problems relevant to batteries
+
+1. **Tails / spikes.** RT spikes (scarcity, ramp shortfalls, constraint penalty prices) drive most arbitrage revenue but are poorly calibrated; CRPS is insensitive to tail errors.
+2. **Discontinuity / multimodality.** With stepwise offers, LMP is piecewise constant in net load, so the price distribution is lumpy and multimodal; smooth parametric output models are structurally wrong.
+3. **Joint distributions.** Batteries care about intra-day spreads, i.e. temporal dependence; most probabilistic work gives per-hour marginals.
+4. **Information asymmetry.** Participants lack the network model, outages, and offers; structural models assume ISO-level knowledge, ML models ignore physics.
+5. **Input error model uncertainty.** NWP ensembles are under-dispersive; errors are correlated across sites and hours and fit empirically from short histories. How errors in the *error model* propagate to the LMP distribution, and which features of it matter for prices, is largely unstudied. **This is the gap this project targets.**
+6. **Nonstationarity.** Rapid storage buildout changes price formation (spreads flatten), so historical models drift.
+7. **Evaluation.** No nodal RT benchmarks; forecast skill rarely tied to decision value.
+
+## Methods
+
+Setup: forecast errors ξ ~ p_θ (load and wind, by bus and hour); λ(ξ) = LMPs from DC-OPF / economic dispatch (power-balance duals).
+
+- **Exact answers in low dimension, as ground truth.** In 1-D the price map is a step function, and `lmpsens.exact1d` finds the breakpoints and gives E[λ] and its gradient from the CDF. In 2-D the critical regions are polygons, so the same quantities are integrals of p_θ over polygons.
+- **Likelihood ratio (score function).** ∂_θ E_θ[λ] = E_θ[(λ(ξ) − b) ∂_θ log p_θ(ξ)]. It treats the OPF as a black box, needs no boundaries, and gives every parameter from the same solves. Its variance grows with dim ξ.
+- **Line-conditional estimator (hypothesis, to be tested).** For each sample, pick a direction, find the price breakpoints along that line by parametric LP, and integrate exactly along it. This is `exact1d` applied one random line at a time. It should be unbiased with much lower variance, and it attributes sensitivity to specific boundaries for free.
+- **Solve once, reweight many.** Sample from a broad, heavier-tailed proposal, store λ and active sets, and reweight to any p_θ. Only reweight toward lighter tails; ESS does not detect the wrong direction.
+- **KL robustness bands** (Lam 2016): sup over KL(Q‖P) ≤ η of E_Q[λ], by exponential tilting of the samples. The bands are asymmetric when VOLL is in reach, so the √(2η Var) approximation fails. Wasserstein balls are degenerate here because λ has no useful Lipschitz constant.
+- **Estimation error → price uncertainty**, by the delta method (Var ≈ gᵀ Cov(θ̂) g) or a parametric bootstrap. The delta method understates it for short histories.
+- **Price-relevant scoring and calibration** of error models: weight by the price jumps at boundaries, or fit θ to observed prices or battery value using likelihood-ratio gradients.
+
+**Risks.**
+- The variance of every sample-based estimator is dominated by rare, high-jump boundaries (scarcity), so importance sampling toward them will be needed.
+- A test-system dispatch is not the ISO's offer-based clearing.
+- Price-map uncertainty (outages, offers) is out of scope; state this explicitly in any result.
+
+## Plan
+
+Stay with toy systems until the methods and the perspective are clear.
+
+1. **1-D toy. ✅ Done** ([results](#step-1-results-3-bus-toy), [notes](notes/lmp_sensitivity.pdf), Appendix A). 3-bus system, one load error. Exact answers, estimators compared, reweighting and KL bands checked.
+2. **1-D, 2-D and 3-D load errors on the PJM 5-bus system (Li 2007). In progress** ([notes](notes/lmp_sensitivity.pdf), Section 2).
+   - One network throughout; the problems are nested by which loads are uncertain: B; B and D; B, C and D. The price tracked is the LMP at bus B.
+   - Errors: std 10% of each bus load; in 2-D and 3-D equicorrelated with ρ = 0, 0.5, 0.9. Gaussian, or Student-t (ν = 4) marginals joined by a Gaussian copula (independent Student-t at ρ = 0), plus the elliptical Student-t at ρ = 0, whose shared χ² scale makes large errors coincide across buses.
+   - Correlation moves total load more and the split less: the A–B congested region ($33.51) drops below 1% for ρ > 0, and in 3-D Gaussian E[LMP_B] falls from 22.524 to 21.873 $/MWh as ρ goes from 0 to 0.9.
+   - Operating point: 800 MW forecast, 360/220/220 MW at B/C/D, on Li's unchanged network and offers (we change only the forecast loads). Li's 900 MW case sits mid-range in Sundance's region, with only line A–B 1 sd away, so 83% of the probability stays in one region. At the chosen forecast Sundance is 0.5 sd from zero output and A–B 0.9 sd from its limit, so with uncorrelated errors the 2-D and 3-D problems reach $15–33.51 at bus B and the largest region holds 0.50–0.64 of the probability.
+   - Done: network and error models (including the Gaussian-copula Student-t, tested against exact densities), validity checks (1-D exact = QMC), and the region geometry (regions are fixed polyhedra in load space; the forecast only moves the point).
+   - Boundary-flux sensitivity (preliminary; [notes](notes/lmp_sensitivity.pdf), Section 3):
+     - Regions are found outward from the forecast, each read from the optimal LP basis with one solve: 67 regions / 67 solves in 2-D, 218 / 218 in 3-D.
+     - Bias and spread sensitivities from facet masses match exact region integrals to 6e-5 relative in 2-D, and spherical-radial integration within 2.3 se in 3-D. At 1% se the likelihood ratio needs 3×10^4–4×10^5 solves for a bias and 2.6×10^6–2.5×10^8 for the spread.
+     - Bias matters most per plausible change. In 3-D Gaussian, dE[LMP_B]/dμ_B = 0.073 $/MWh per MW, so a 1 sd bias at B moves E by about 2.6 $/MWh. Compare dE/ds = −0.41 per unit sd multiplier, and dE/dρ = −1.62.
+     - The spread is a difference of large terms: line A–B (+1.03) against the Brighton boundary (−1.55), 2-D Gaussian. The forecast region's own facets give the wrong sign.
+   - Next for the flux method:
+     - Facet terms for ρ and ν, which need a velocity field (the copula has a natural coordinate-wise one).
+     - Above 3-D: S_f = (density of n·ξ at d) × P(inside facet | on its hyperplane), the second factor by sampling the conditional distribution on the hyperplane.
+     - Test the truncation bound from 1-D projected tails, P(n·ξ > d); at our threshold it never bound.
+   - Sampling estimator ([notes](notes/lmp_sensitivity.pdf), Section 4; `experiments/pjm5_sampling.py`, ~50 s):
+     - **Latent Burr**: draw w = r u in a standard-normal latent space and map x = T(w) (Cholesky, the t copula's marginal maps, or the elliptical t's radial map). One replicate is a fixed direction grid under one random rotation, with radii stratified in a heavy-tailed Burr XII law (tail 3, scale √k) and weighted χ_k / q. Defaults: 16 directions × 16 radii in 2-D; in 3-D the 32-point grid (icosahedron and dodecahedron, weights 5/14 and 9/14, exact to degree 9) × 8 radii.
+     - It is unbiased against the exact (2-D) and spherical-radial (3-D) references: largest |dev| 2.5 and largest block-variance spread 1.4 over all models. Plain iid sampling of the t models has spreads of up to 3430 (and |dev| 20.5 for 2-D t4 at ρ = 0.9), so its standard errors are not trustworthy.
+     - Speed-up over iid sampling (iid's variance × seconds over the method's; higher is faster), 3-D: 4.9–120 over the models and the E, bias, log s and ρ quantities (E alone 12–51), and 13.5–213 for ν.
+     - The direction grid matters through its polynomial degree, not its size: at 8 radii the 12- and 20-point grids (both degree 5) reach 16.4 and 17.3 for E (median over models), the 32-point degree-9 grid 26.6. Stratified directions, which lose the grids' antipodal pairs, reach 2.2 at 32 × 8.
+     - Literature: the same construction as Genz & Monahan's stochastic spherical-radial rules (genz1998, genz1999 in `notes/literature.md`), whose radial rules and degree-3/5 simplex grids we do not use.
+   - Price risk at bus B (`experiments/pjm5_risk.py`, ~5 s per 16 blocks per model; 32 blocks of 256 replicates so far):
+     - LMP_B takes one value per region, so its distribution is the level probabilities p_v = P(LMP_B = v), all estimated with their gradients from the same samples. Quantities: E, spike probabilities P(LMP_B > c), the expected excess E[(LMP_B − c)⁺] (what selling 1 MWh whenever the price is above c earns over c; c = 25, 30, 35 $/MWh) and CVaR.
+     - Checked for all 16 models (1-D to 3-D) against exact (1-D, 2-D) and spherical-radial (3-D) references: largest |dev| 3.2 over ~50 quantities and derivatives per model.
+     - CVaR's quantile sits on a price level, so its derivatives vanish while α stays inside that level (3-D Gaussian ρ = 0: CVaR0.99 = 33.51 with every derivative 0). The expected excess has no quantile and no such problem.
+     - E barely responds to the error model; the tails respond strongly. 3-D, ρ = 0, a 10% wider error (first order): E −0.18% (Gaussian) / −0.27% (t4), P(>30) +49% / +38%, under t4 P(>35) +40% and CVaR0.99 +7.6%.
+     - The Gaussian cannot see spikes: in 3-D its P(>35) is 0 with every derivative 0, against 3.5e-5 under the t4 copula and 4.9e-5 under the elliptical t4 (excess over 35: 0.021 $/MWh under the t4 copula). Local derivatives at the Gaussian say spike risk does not depend on the error model; the family is a discrete choice to compare separately.
+     - Correlation and tails interact (3-D, ρ = 0 / 0.5 / 0.9): Gaussian P(>30) 0.0118 / 0.00068 / 1.2e-11 (A–B congestion needs a split between buses); t4 copula P(>35) 3.5e-5 / 6.7e-5 / 1.5e-4 (scarcity through large common swings).
+   - Estimation error as a common scale (`experiments/pjm5_estimation.py`, ~20 s). Each parameter's reference size is its maximum-likelihood standard error from n days of errors, √((I⁻¹)_jj / n), I the Fisher information; a quantity's estimation sd is √(gᵀ I⁻¹ g / n). 3-D, n = 90:
+     - E: sd 0.32–0.49 $/MWh (1.4–2.2%), mostly from bias at B. A systematic bias of 0.67 sd at every bus (hodge2013) moves E by 3.2–4.1 $/MWh, about ten times the estimation error.
+     - Moderate tails (P(>25), excess over 25): sd 15–30%, mostly from the spread and bias at B.
+     - Deep tail under t4: P(>35) sd 142–169% and CVaR0.99 sd 5.0–17 $/MWh, mostly from ν. 90 days do not determine spike risk; here estimation error exceeds the bias marker. The Gaussian reports zero tail risk with zero uncertainty.
+     - Check by fitting synthetic data (200 data sets per n): the formula's standard errors hold within ~10% for the biases and ρ and within 15% for the spread from 90 days on (1.32× at 30 days), but not for ν at small n: the spread of fitted ν is 14× the formula's at 30 days (fitted ν from 2.3 to 27, 5–95%), 1.6× at 90 and 1.2× at 365.
+   - Next: recompute the tail quantities at fitted θ̂ (reweighting, no new solves) instead of extrapolating linearly; entropic (tilted) tail measures, noted with the Legendre-transform view of the tail measures in `notes/literature.md`.
+   - Still to add to the error models: a third family with a skew parameter (real load errors have skewness up to 0.44 and a bias up to 0.67 sd; hodge2013 in `notes/literature.md`). Every family already has a bias at each bus. The model set is then Gaussian (baseline), Student-t (tails) and a skewed family (asymmetry).
+3. **Two hours and a battery.** Add temporal correlation of errors. Targets: the spread distribution, the value of a battery strategy, and their sensitivity to the temporal correlation.
+4. **Price-relevant scoring in the toy.** Does a jump-weighted score select a different error model than likelihood does, and does that change battery value?
+5. **Scale up to RTS-GMLC.**
+   - Data: the Egret parser and RTS-GMLC's DA/RT forecasts and actuals, which give real empirical errors.
+   - Simulation: Prescient for the DA UC → RT ED loop.
+   - ARPA-E PERFORM datasets for ISO-scale probabilistic inputs.
+
+## Step 1 results (3-bus toy)
+
+`uv run python experiments/toy_3bus.py` (~11 s) writes `results/toy_3bus/summary.md` and `data.npz`. Then `uv run python figures/toy_3bus.py` (~1 s) draws the four figures from `data.npz` as PDFs; add `--png` for PNG copies. Write-up: Appendix A of `notes/lmp_sensitivity.tex`.
+
+Net load at bus 3 is 200 MW + ξ with forecast-error std 30 MW. Bus-3 LMP is 0 / 20 / 80 / 1000 (VOLL) $/MWh, with breakpoints at 50 / 180 / 280 MW.
+
+This step is a test harness for the methods, not a research finding:
+- **Methods.**
+  - Pathwise gradients are exactly zero: on 2000 LP solves the sampled price derivative was never nonzero, while the true ∂E[λ]/∂μ = 0.99.
+  - The likelihood ratio converges to the exact gradient. Per solve it matches FD + CRN for the error's standard deviation and needs about 7× fewer solves for the tail index ν.
+  - Reweighting 20,000 solves reproduces 38 error models within about 1 se, but only from a heavier-tailed proposal. The reverse direction gives 11× the error and 67% coverage of ±2 se intervals, while ESS looks healthy.
+- **Toy-specific findings, to test at scale.**
+  - The $920 VOLL jump dominates the sensitivity even at below 1% probability.
+  - At equal variance, a Student-t (ν = 4) error model raises E[λ] from 68.4 to 77.0 $/MWh.
+  - That tail-shape effect (8.6) exceeds the parameter-estimation uncertainty from 30 / 90 / 365 errors (sd 6.8 / 3.6 / 1.6).
+  - The KL band at the Student-t model's distance is [53.7, 112.6], strongly asymmetric.
+- **Small n** (`experiments/toy_3bus_smalln.py`, ~1.5 min, 1000 replications for n = 10–1000; all draws and per-replication estimates saved as parquet, so any n can be re-plotted with `figures/toy_3bus_smalln.py`).
+  - Most failures come from missing the VOLL region: with probability (1 − q(R))ⁿ no sample lands there, and the estimate then shifts by Δ_R, which its se cannot see. Sampling the Student-t model directly (Δ_R = 9.1 $/MWh) covers 58% at n = 30 and reaches 90% only at n = 447.
+  - Reweighting from the heavier t3 proposal covers 93% already at n = 10 and halves the RMSE of sampling the target itself.
+  - The normalised error bar √n·se exposes the same failure without knowing the answer: sampling the Student-t model directly, its median is 25 $/MWh at n = 10–30 against a population value of 95, and it jumps near n = 70.
+  - LR sensitivities still cover only 0.89 (std) and 0.84 (ν) at n = 1000.
+  - The t3 proposal dominates every target (weights ≤ 2.53). Light-tail check, kept separate: from the lighter Gaussian proposal coverage stays near 0.7 at n = 1000, the median ESS/n is 0.94 and the median Pareto k̂ stays below 0.5 until n = 1000; only √n·se drifts (35 → 110 $/MWh) and never levels off.
+- **Facet by facet from the forecast region** (`experiments/toy_3bus_facets.py`, step 1). For a location-scale error the flux across each facet is jump × facet mass × (orientation, or signed distance / σ). The two facets of the forecast region give every 1-D sensitivity to within 0.6%. For ν, three quarters comes from the near $60 facet, not the VOLL facet.
+- **Not new.** A piecewise-constant price is a portfolio of digital options on net load, and likelihood-ratio sensitivities of digital options are standard in finance.
+
+## Repository layout
+
+- `lmpsens/dcopf.py`: small B-theta DC-OPF returning LMPs, on a persistent Gurobi model (~0.03 ms per re-solve); `three_bus()` and `pjm5bus()` test systems.
+- `lmpsens/distributions.py`: Gaussian and Student-t error models with scores and CDF parameter gradients; multivariate Gaussian, elliptical Student-t and Gaussian-copula Student-t, with scores by central differences of the exact log-density (`numerical_score`).
+- `lmpsens/regions.py`: price regions in error space found outward from the forecast (`explore`; each region from the OPF basis via `Network.region`), facet masses and boundary fluxes, polar quadrature over polygons, and spherical-radial integrals over the regions.
+- `lmpsens/exact1d.py`: breakpoint tabulation of a piecewise-constant price map; exact E[λ] and boundary-flux gradients.
+- `lmpsens/estimators.py`: likelihood-ratio gradients (unbiased leave-one-out baseline), importance reweighting with ESS and Pareto k̂, KL worst case.
+- `experiments/toy_3bus.py`: step 1 experiment (data generation only).
+- `experiments/toy_3bus_smalln.py`: step 1b, estimator failure at small n; writes `samples.parquet`, `estimates.parquet` and `exact_values.parquet` to `results/toy_3bus_smalln/`.
+- `experiments/toy_3bus_facets.py`: sensitivity facet by facet from the forecast region (summary only).
+- `experiments/pjm5_models.py`: step 2 model problems on the PJM 5-bus system (~1 min): region probabilities, facet normals, operating-point scan and 2-D maps; writes `regions.parquet`, `maps.parquet`, `normals.parquet`, `scan.parquet` and `candidate_maps.parquet` to `results/pjm5_models/`.
+- `experiments/pjm5_flux.py`: boundary-flux sensitivities in 2-D and 3-D, checked against exact (2-D), spherical-radial (3-D) and likelihood-ratio values (~10 min); writes `regions.parquet`, `facets.parquet`, `sensitivities.parquet`, `contributions.parquet` and `masses.parquet` to `results/pjm5_flux/`.
+- `experiments/pjm5_risk.py`: price risk at bus B in 1-D to 3-D (E, P(LMP > c), CVaR) and its sensitivity to every error-model parameter, from level probabilities P(LMP_B = v) by the latent Burr estimator, checked against exact (1-D, 2-D) and spherical-radial (3-D) references (~5 s per 16 blocks); saved blocks accumulate in `results/pjm5_risk/runs/`, and `--blocks N` computes only the missing ones.
+- `experiments/pjm5_estimation.py`: puts pjm5_risk's sensitivities on a common scale, each parameter's maximum-likelihood standard error from n days of errors (Fisher information), with a misspecification marker (bias 0.67 sd) and a check by fitting synthetic data (~20 s); run pjm5_risk first.
+- `figures/plots.py`: reusable plot types (price map, 2-D region map, region map with boundary terms, 2-D density contours, error densities, estimator convergence, reweighting sweep, KL robustness band).
+- `figures/style.py`: shared palette and axis style.
+- `figures/toy_3bus.py`: step 1 figures, built from `results/toy_3bus/data.npz` with the functions in `figures/plots.py`.
+- `figures/toy_3bus_smalln.py`: step 1b figures from `estimates.parquet`; `--n-max` limits the plotted range.
+- `figures/pjm5_models.py`: step 2 region maps at the candidate operating points, and an illustration of the Gaussian copula.
+- `figures/pjm5_flux.py`: boundary terms on the 2-D region map, and accuracy against OPF solves.
+- `notes/lmp_sensitivity.tex`: working notes. Section 1 sets out the methods, Section 2 the 5-bus system, Section 3 the boundary-flux sensitivities, Section 4 the sampling estimator, price risk and estimation error; Appendix A is the step 1 write-up of the 3-bus toy. Build with `latexmk -pdf lmp_sensitivity.tex` in `notes/`.
+- `tests/`: `uv run pytest`. Includes a check that the LP's LMPs match Egret's `solve_dcopf`.
+
+## Environment notes
+
+- Managed with uv (Python 3.14): `uv sync` (which also installs this project in editable mode), then `uv run ...`. Gurobi 13 academic license at `~/gurobi.lic`.
+- Egret comes from PyPI (`gridx-egret` 0.6.2). `Egret/` is a separate local clone of grid-parity-exchange/Egret, not installed. Use `uv add --editable ./Egret` if we need to modify it.
+- All LPs use Gurobi. `lmpsens.dcopf` builds the model once and only updates load and bounds between solves (~0.03 ms per solve on the 3-bus toy, vs ~2.8 ms through Egret + Pyomo).
+
+## References
+
+Full entries are in `references.bib`, exported from Zotero. Citations in the text are author-year.
+
+
