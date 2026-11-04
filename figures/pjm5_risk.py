@@ -201,36 +201,59 @@ def main(formats):
     for ext in formats:
         fig.savefig(ROOT / "pjm5_estimation" / f"fig2_sensitivity_matrix.{ext}", dpi=160)
 
-    # 5. the tail quantities against tail weight 1/nu (Gaussian at 0), each with its +-1 sd band from estimating
-    # every parameter from N_MAIN days, to first order in log: value x exp(+-sd / value)
+    # 5. the spike tail (c = 35) against tail weight 1/nu (Gaussian at 0), each with its +-1 sd band from
+    # estimating every parameter from N_MAIN days, to first order in log: value x exp(+-sd / value)
     tm = pe.tail_models()
     x = np.array([1 / nu for _, nu in tm])
+    nu_ticks = ["$\\infty$" if nu == np.inf else f"{nu:g}" for _, nu in tm]
     tcolor = dict(zip(pr.THRESHOLDS, (C1, C2, C3)))
-    fig, axes = new_fig(1, 2, figsize=(6.5, 2.8), sharex=True, layout="constrained")
-    for ax, (kind, ylabel) in zip(axes, (("P", "$P(\\lambda_B > c)$"), ("excess", "$E(\\lambda_B - c)^+$ (\\$/MWh)"))):
-        series = {}
-        for c in pr.THRESHOLDS:
-            q = f"P(>{c:g})" if kind == "P" else f"excess>{c:g}"
-            g = groups[(groups.quantity == q) & (groups.group == "all")].set_index("model").loc[[m for m, _ in tm]]
-            y, rel = g.value.to_numpy(), g.sd.to_numpy() / np.where(g.value > 0, g.value, 1)
-            series[f"c = {c:g}"] = (y, y * np.exp(-rel), y * np.exp(rel))
-            for xi in x[y <= 0]:  # zero (the Gaussian above $33.51): marked on the lower edge
-                ax.plot(xi, 0, marker="v", ms=6, color=tcolor[c], transform=ax.get_xaxis_transform(), clip_on=False)
-                ax.annotate("0", (xi, 0), xycoords=("data", "axes fraction"), xytext=(6, 4), textcoords="offset points",
-                            color=tcolor[c], va="bottom")
-        plots.band_curves(ax, x, series, colors={f"c = {c:g}": tcolor[c] for c in pr.THRESHOLDS}, logy=True)
+
+    def tail_series(q):
+        """Value and estimation sd (all parameters) of quantity q at each tail model, light to heavy."""
+        g = groups[(groups.quantity == q) & (groups.group == "all")].set_index("model").loc[[m for m, _ in tm]]
+        return g.value.to_numpy(), g.sd.to_numpy()
+
+    def nu_axis(ax, xlabel=True):
+        ax.set_xticks(x, nu_ticks)
+        ax.set_xlim(-0.01, 0.26)
+        if xlabel:
+            ax.set_xlabel("tail index $\\nu$ (spaced as $1/\\nu$)")
+
+    c = max(pr.THRESHOLDS)
+    fig, axes = new_fig(1, 2, figsize=(6.5, 2.6), sharex=True, layout="constrained")
+    for ax, (q, ylabel) in zip(axes, ((f"P(>{c:g})", f"$P(\\lambda_B > {c:g})$"),
+                                      (f"excess>{c:g}", f"$E(\\lambda_B - {c:g})^+$ (\\$/MWh)"))):
+        y, sd = tail_series(q)
+        rel = sd / np.where(y > 0, y, 1)
+        plots.band_curves(ax, x, {q: (y, y * np.exp(-rel), y * np.exp(rel))}, colors={q: tcolor[c]}, logy=True)
+        for xi in x[y <= 0]:  # zero (the Gaussian above $33.51): marked on the lower edge
+            ax.plot(xi, 0, marker="v", ms=6, color=tcolor[c], transform=ax.get_xaxis_transform(), clip_on=False)
+            ax.annotate("0", (xi, 0), xycoords=("data", "axes fraction"), xytext=(6, 4), textcoords="offset points",
+                        color=INK2, va="bottom")
         ax.set_ylim(1e-15, 3)
         ax.set_yticks(10.0 ** np.arange(-15, 1, 3))
         ax.yaxis.set_major_formatter(mticker.LogFormatterMathtext())
         ax.yaxis.set_minor_locator(mticker.NullLocator())
-        ax.set_xticks(x, ["$\\infty$" if nu == np.inf else f"{nu:g}" for _, nu in tm])
-        ax.set_xlim(-0.01, 0.26)
-        ax.set_xlabel("tail index $\\nu$ (spaced as $1/\\nu$)")
+        nu_axis(ax)
         ax.set_ylabel(ylabel)
-    handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, [f"{l} \\$/MWh" for l in labels], loc="outside lower center", ncol=3)
     for ext in formats:
         fig.savefig(ROOT / "pjm5_estimation" / f"fig3_tail_index.{ext}", dpi=160)
+
+    # 6. the body of the tail (c = 25, 30) against tail weight, linear: value +- 1 sd of estimation from N_MAIN days;
+    # shaded, the Gaussian's value +- 1 sd, the range 90 days could not tell apart from it
+    body = [c for c in pr.THRESHOLDS if c < max(pr.THRESHOLDS)]
+    fig, axes = new_fig(2, len(body), figsize=(6.5, 4.4), sharex=True, layout="constrained")
+    for col, c in enumerate(body):
+        for row, (q, ylabel) in enumerate(((f"P(>{c:g})", f"$P(\\lambda_B > {c:g})$"),
+                                           (f"excess>{c:g}", f"$E(\\lambda_B - {c:g})^+$ (\\$/MWh)"))):
+            ax = axes[row, col]
+            y, sd = tail_series(q)
+            ax.axhspan(y[0] - sd[0], y[0] + sd[0], color=tcolor[c], alpha=0.1, lw=0)
+            plots.band_curves(ax, x, {q: (y, y - sd, y + sd)}, colors={q: tcolor[c]})
+            nu_axis(ax, xlabel=row == 1)
+            ax.set_ylabel(ylabel)
+    for ext in formats:
+        fig.savefig(ROOT / "pjm5_estimation" / f"fig4_tail_body.{ext}", dpi=160)
     print(f"wrote figures to {OUT} and {ROOT / 'pjm5_estimation'}")
     plt.show()
 

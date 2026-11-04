@@ -94,7 +94,7 @@ Integrated over a set $A$ with outward unit normal $n$, the divergence theorem t
 the probability in $A$ changes only by what flows across its boundary.
 So $\Phi_f$ is the rate, per unit change of $\theta$, at which probability passes from $r_f$ into $s_f$; it is negative if the net movement is the other way.
 
-\paragraph{Currents from velocities.}
+\subsubsection{Currents from sample velocities}
 Eq.~\eqref{eq:continuity} fixes only the divergence of $J_\theta$, so a current is not unique; a way of drawing samples picks one.
 Draw errors as $\xi = T_\theta(Z)$, where $Z$ has a distribution that does not depend on $\theta$ and $z \mapsto T_\theta(z)$ is smooth and invertible (for example $\xi = \mu + \sigma Z$, or the copula map of Section~\ref{sec:errormodels}).
 Holding $z$ fixed and changing $\theta$ moves each sample with the \emph{velocity}
@@ -108,6 +108,8 @@ The two velocities used below are
   v(\xi) = \frac{\xi - \mu}{\sigma} \quad \text{(scale } \sigma \text{ of } \xi = \mu + \sigma Z\text{)} :
 \]
 a bias moves every sample the same way, and widening the error moves each sample straight away from the mean, faster the farther out it is.
+
+\subsubsection{The expected price as a sum over facets}
 
 \begin{proposition}[boundary flux]\label{prop:flux}
 Let $J_\theta$ be a probability current for $p_\theta$. Then
@@ -132,6 +134,8 @@ In one dimension the current is unique: $J_\theta(-\infty) = 0$ forces $J_\theta
   \partial_\theta \E_\theta[\lambda] = \sum_{f\in\mathcal F} \Delta\lambda_f\, \partial_\theta P_\theta(\xi > b_f).
 \]
 For $\nu$ or $\rho$ a generating map also gives a velocity, but its normal component varies along a facet, and the region form (the middle of Eq.~\eqref{eq:flux}) is easier to use.
+
+\subsubsection{Bias and spread from facet masses}
 
 \begin{definition}[layers, distance, facet mass]\label{def:facets}
 Let the error have mean $\mu$ ($\mu = 0$ for an unbiased forecast).
@@ -162,7 +166,7 @@ Widening the error pushes mass outward across every facet, so a price increase a
 In several dimensions $d_f$ is the distance to the facet's \emph{hyperplane}, not to the nearest point of the facet.
 The proposition covers the standard deviation of a Student-$t$ model at fixed $\nu$, which is a scale, but not $\nu$ at fixed standard deviation, or $\rho$.
 
-\paragraph{Facet terms along rays.}
+\subsubsection{Facet terms along rays are noisy near grazing facets}
 In whitened coordinates $w = L^{-1}(\xi - \mu)$, with $LL^\top$ the error covariance, a ray $\xi = \mu + r L u$ in unit direction $u$ meets the hyperplane of facet $f$ at
 \[
   r_f = \frac{d_f}{n_f\cdot Lu}, \qquad\text{where}\qquad dS = \frac{\det L\; r_f^{k-1}}{n_f\cdot Lu}\, d\Omega ,
@@ -185,7 +189,7 @@ The volume form, integrated along the same rays, has no such factor.
   \label{fig:tangent}
 \end{figure}
 
-\paragraph{When the facet form is useful.}
+\subsubsection{When is the facet form useful?}
 Once the facets are known, Propositions~\ref{prop:flux} and~\ref{prop:locscale} give the bias and spread sensitivities exactly, with no sampling.
 Li \cite{li2007a} computes the two facet quantities needed in one dimension from OPF solves at the forecast: how far load can move before the next constraint changes (a ratio test), and the price jump there (one more solve just past it).
 In several dimensions the facet form is useful only if
@@ -193,8 +197,10 @@ In several dimensions the facet form is useful only if
 (b) the facet masses $S_f$, integrals of the density over polygon faces, are cheap;
 (c) the layers can be truncated with a bound on what the facets left out could contribute.
 
-\subsection{Sampling estimators}
+\subsection{Sampling when the regions are unknown}
 \label{sec:sampling}
+
+\subsubsection{Likelihood ratio: every derivative from one set of solves}
 
 When the regions are unknown, the same derivative can be estimated from samples with the likelihood-ratio (LR, or score-function) estimator,
 \begin{equation}
@@ -211,7 +217,7 @@ The \emph{baseline} $b$ is any constant: since $\E_\theta[s] = 0$ it leaves the 
 We set $b$ to the leave-one-out mean of the other $N-1$ prices, which makes the estimator the sample covariance of $\lambda$ and $s$ and exactly unbiased.
 The estimator needs only the price at each sample (one OPF solve), no derivative of the OPF, and gives every parameter from the same solves.
 
-\paragraph{Reweighting.}
+\subsubsection{Reweighting: other error models from the same solves}
 Errors $\xi_i$ are drawn once from a \emph{proposal} $q$ and the OPF is solved once for each.
 Any other error model $p$ is then evaluated without new solves by weighting each price,
 \[
@@ -236,6 +242,8 @@ Then every weight is at most $M$ and one reweighted term has finite variance,
 \]
 This is the norm-domination assumption behind the accuracy results of \cite{narayan2011}. In practice: choose $q$ with tails at least as heavy as the heaviest model of interest, and wide enough to cover the narrowest.
 
+\subsubsection{What a missed region costs}
+
 \begin{proposition}[a missed region]\label{prop:miss}
 Let $\xi_1, \dots, \xi_n$ be independent draws from $q$, with $p \ll q$ and $\E_p|\lambda| < \infty$, and let $\hat E = \frac1n\sum_i w_i \lambda(\xi_i)$ (plain sampling is $q = p$).
 Let $R$ be a set on which $\lambda = \lambda_R$, with $0 < q(R) < 1$.
@@ -254,7 +262,7 @@ Given the event, the $\xi_i$ are independent draws from $q$ restricted to the co
 The standard error computed from such a sample cannot see $\Delta_R$.
 So an interval ``estimate $\pm 1.96$\,se'' is valid only once $n\,q(R)$ is large enough that misses are rare, or when $\Delta_R$ is small next to the se.
 
-\subsection{Robustness band}
+\subsection{Bounds over nearby error models}
 \label{sec:band}
 
 Let $P$ be a fitted error model. The \emph{KL band} at radius $\eta$ is
@@ -425,7 +433,7 @@ Three error models are used:
 \end{itemize}
 In 1-D there is one error, Gaussian or Student-$t$.
 
-\paragraph{The Student-$t$ distribution.}
+\subsubsection{\texorpdfstring{Student-$t$}{Student-t} errors: heavier tails at the same variance}
 It is bell-shaped like the Gaussian, with heavier tails:
 \[
   t_\nu(y) \propto \Bigl(1 + \frac{y^2}{\nu}\Bigr)^{-(\nu+1)/2} \sim |y|^{-(\nu+1)} ,
@@ -444,7 +452,7 @@ Student-$t$, $\nu = 4$ & 0.013 & 0.0021 \\
 \end{tabular}
 \end{center}
 
-\paragraph{Copulas.}
+\subsubsection{Copulas: dependence apart from the marginals}
 A joint distribution of several errors carries two kinds of information: each error's own distribution (its \emph{marginal}, CDF $F_i$), and how the errors move together (their \emph{dependence}).
 A copula is the dependence alone.
 It rests on one fact: if $X$ has a continuous CDF $F$, then
@@ -462,7 +470,7 @@ with copula density $c = \partial^k C/\partial u_1 \cdots \partial u_k$.
 Conversely any copula can be combined with any marginals, which is what we want: Student-$t$ marginals with a dependence tuned by $\rho$.
 Since the marginal CDFs appear inside the joint density, a marginal parameter such as $\nu$ enters $p$ both through each $p_i$ and through each $F_i$.
 
-\paragraph{The Gaussian copula.}
+\subsubsection{The Gaussian copula with \texorpdfstring{Student-$t$}{Student-t} marginals}
 The simplest adjustable copula comes from a correlated Gaussian $z \sim N(0, R)$, with $R$ having 1 on the diagonal and $\rho$ off it.
 Mapping $u_i = \Phi(z_i)$ draws from the Gaussian copula, and attaching the Student-$t$ marginals gives one sample of the errors,
 \[
@@ -489,7 +497,7 @@ In the elliptical Student-$t$ the shared $V$ makes extremes arrive together even
   \label{fig:copula}
 \end{figure}
 
-\subsection{Price regions are fixed; the forecast only moves the point}
+\subsection{Price regions do not depend on the forecast}
 
 Wherever the set of marginal units and binding lines stays the same, the dispatch is affine in $\ell = (\ell_B, \ell_C, \ell_D)$ and the LMPs are constant, so each price region is a polyhedron in load space.
 It ends where a quantity $q$ reaches a bound (the output of a marginal unit, or the flow on a limited line); within the region $q(\ell) = a_q\cdot\ell + c_q$, so that facet lies in a plane with normal $a_q$.
@@ -533,7 +541,7 @@ total (MW) & $\lambda_B$ & marginal units & binding & quantity $q$ & $a_q = (\pa
 \label{tab:normals}
 \end{table}
 
-\subsection{The operating point}
+\subsection{Choosing a forecast near several facets}
 \label{sec:oppoint}
 
 How much probability crosses between regions is set by how far the forecast is from each facet, measured in standard deviations of $a_q\cdot\xi$, the error's effect on the quantity that ends the region.
@@ -575,7 +583,7 @@ total & B / C / D & regions & largest & $\lambda_B$ in those regions & $P$(A--B 
 \label{tab:scan}
 \end{table}
 
-\subsection{The model problems at this forecast}
+\subsection{How each error model shapes the price distribution}
 
 Figure~\ref{fig:levels} shows the distribution of $\lambda_B$ under each 3-D model, and Table~\ref{tab:models} the expected price for every model.
 Three patterns stand out.
@@ -653,7 +661,7 @@ This is the geometric algorithm of multiparametric linear programming \cite{borr
 The search finds 67 regions with 67 solves in 2-D, and 218 regions with 218 solves in 3-D.
 Degenerate bases give a few overlapping regions with identical LMPs, all far from the forecast; every sum over regions also runs over their intersections with sign $-1$, so each point is counted once.
 
-\subsection{Facet terms and checks}
+\subsection{How the facet terms are computed and checked}
 
 For a bias and for the spread the probability moves with a known velocity, so by Proposition~\ref{prop:locscale} the flux across a facet with unit normal $n_f$ at signed distance $d_f$ is a multiple of its facet mass:
 \[
@@ -670,7 +678,7 @@ Three independent checks:
   \item \emph{Likelihood ratio}, $2^{16}$ OPF solves per model, which needs no regions and so also checks that none was missed.
 \end{itemize}
 
-\subsection{Accuracy and cost}
+\subsection{Accuracy and cost against the likelihood ratio}
 
 In 2-D the facet terms match the exact derivatives to $6\times10^{-6}$ relative or better, and in 3-D they agree with the spherical-radial values within 2.3 standard errors for every model and parameter.
 They need one solve per region and have no sampling error.
@@ -683,7 +691,7 @@ The likelihood ratio needs $3\times10^4$ to $4\times10^5$ solves for a 1\% stand
   \label{fig:budget}
 \end{figure}
 
-\subsection{Which parameters matter}
+\subsection{Which parameters matter for the expected price}
 
 Table~\ref{tab:flux} and Figure~\ref{fig:sens} give every sensitivity of $\E[\lambda_B]$.
 Per unit they are not comparable; per plausible change they are, and the bias dominates.
@@ -693,7 +701,7 @@ In 3-D Gaussian at $\rho = 0$:
   \text{error 10\% wider:} &\quad 0.1 \times (-0.41) \approx -\$0.04/\text{MWh}, \\
   \rho \text{ from 0 to 0.1:} &\quad 0.1 \times (-1.62) \approx -\$0.16/\text{MWh}.
 \end{align*}
-Section~\ref{sec:estscale} replaces ``plausible'' by a definite scale.
+Section~\ref{sec:estscale} makes ``plausible'' definite: each parameter moved by the standard error with which 90 days of forecast errors determine it.
 Figure~\ref{fig:sens} shows the trends: the bias sensitivity barely depends on the family and falls slowly with $\rho$; the sensitivity to $\rho$ itself weakens as $\rho$ grows, since correlated errors already move together; and the sensitivity to $\nu$ grows with $\rho$.
 
 \begin{table}[htbp]
@@ -770,7 +778,7 @@ model & errors & $\rho$ & $\le 1$ & $\le 2$ & $\le 3$ & $\le 4$ & all \\
 \label{tab:layers}
 \end{table}
 
-\subsection{Status and prior work}
+\subsection{What holds, what is open, and prior work}
 
 Conditions (a)--(c) of Section~\ref{sec:fluxid} hold here: (a) the regions and their facets come from the LP basis, one solve each; (b) the facet masses are cheap lower-dimensional integrals; (c) the search can stop where the density at a facet's plane is negligible.
 The stopping rule never bound, since every facet passed the threshold, so the truncation bound is untested.
@@ -787,14 +795,14 @@ The mathematics is in these references: the derivative of a probability or expec
 What we have not found is its application to prices: the sensitivity of an LMP statistic to the forecast-error model, with each region boundary weighted by its price jump.
 
 \clearpage
-\section{Sampling estimators, price risk and estimation error}
+\section{Tail price risk, and how well data determine it}
 \label{sec:risk}
 
 A battery is exposed to the tails of the price, not to its mean.
-This section estimates tail quantities and their sensitivities by sampling, and then asks which parameters of the error model matter on a common scale: how precisely the parameter can be estimated from data.
+This section estimates tail quantities and their sensitivities by sampling, and then asks how precisely an error model fitted to a record of past errors determines them, and through which parameters.
 Code: \texttt{experiments/pjm5\_sampling.py}, \texttt{pjm5\_risk.py}, \texttt{pjm5\_estimation.py}, \texttt{figures/pjm5\_risk.py}; numbers from their \texttt{summary.md} in \texttt{results/}.
 
-\subsection{The latent Burr estimator}
+\subsection{Sampling the far tail: the latent Burr estimator}
 \label{sec:latentburr}
 
 Every error model is a map of a standard normal, $\xi = T_\theta(w)$ with $w \sim N(0, I_k)$: the Cholesky factor (Gaussian), the marginal maps of the Student-$t$ copula, or the radial map of the elliptical Student-$t$.
@@ -873,7 +881,7 @@ with $q_\alpha$ the $\alpha$-quantile; the last is the Rockafellar--Uryasev form
 The \emph{expected excess} $\E[(\lambda_B - c)^+]$ is what selling 1\,MWh whenever the price is above $c$ earns over $c$: a call option with strike $c$, and the first-order value of a battery discharging above $c$.
 Each gradient is the same functional of $\partial_\theta p_v$ (CVaR at fixed $q_\alpha$).
 
-\paragraph{Quantiles with discrete prices.}
+\subsubsection{Quantiles and CVaR stick to price levels}
 The quantile is piecewise constant in $\theta$: it stays on one level until $\alpha$ crosses that level's cumulative probability, so its derivative is zero almost everywhere.
 CVaR inherits this: when $q_\alpha$ sits on a level with almost no probability above it, CVaR equals that price and its derivatives vanish (3-D Gaussian, $\rho = 0$: CVaR$_{0.99} = 33.51$ with every derivative 0).
 The expected excess has no quantile and responds to every parameter while there is probability above $c$, so it is the better tail measure here.
@@ -883,14 +891,14 @@ The two are a Legendre pair,
 \]
 with the threshold $c$ conjugate to the tail probability $\beta$ and the discrete price levels playing the role of first-order phase transitions (\texttt{notes/literature.md}).
 
-\paragraph{Checks.}
+\subsubsection{Checks against exact values}
 For all 28 models, 1-D to 3-D (those of Section~\ref{sec:errormodels}, and the Student-$t$ copula at $\rho = 0$ with $\nu = 6$, 8, 16 and 32), every quantity, derivative and level with $p_v \ge 10^{-6}$ is compared with exact values (1-D: interval integrals between the breakpoints; 2-D: region integrals) or the spherical-radial reference (3-D).
 The largest deviation is 3.2 standard errors over about 50 comparisons per model, as expected for the largest of that many, with one exception.
 At $\nu = 32$ the derivatives of CVaR$_{0.99}$ with respect to $\log s$ and $\rho$, of size $10^{-11}$ to $10^{-9}$, are off by 6.5 (2-D) and 8.1 (3-D) standard errors.
 Values that small are beyond what the check resolves: the batch standard errors miss contributions that rare, and the 3-D reference truncates each ray where it could add at most $10^{-6}$ to $\E[\lambda_B]$.
 The spike probability at $\nu = 32$, about $10^{-14}$, is in the same range; in 2-D the estimate $1.8\times10^{-14}$ is within 10\% of the exact $2.0\times10^{-14}$.
 
-\paragraph{Results.}
+\subsubsection{How the tail responds to the error model}
 Figure~\ref{fig:exceedance} shows the whole tail, $P(\lambda_B > c)$ against $c$, and Table~\ref{tab:risk} how the main quantities respond to a wider error.
 \begin{itemize}
   \item \emph{The mean hardly responds to the error model; the tails do.} A 10\% wider error changes $\E[\lambda_B]$ by 0.2--0.3\% and $P(\lambda_B > 30)$ by 29--49\%.
@@ -922,30 +930,76 @@ elliptical $t$ & 22.78 ($-0.23\%$) & 0.0129 ($+29\%$) & $4.9\times10^{-5}$ ($+40
 \label{tab:risk}
 \end{table}
 
-\subsection{Estimation error as a common scale}
+\subsection{How precisely 90 days of forecast errors determine price risk}
 \label{sec:estscale}
 
-The derivatives come in different units (per MW of bias, per unit $\log s$, $\rho$ or $\nu$), so comparing parameters needs a reference size for each.
-A natural one is how precisely the parameter can be learned from data.
+In practice the error model is not known: it would be fitted to a record of past forecast errors.
+A short record gives uncertain parameters, and so uncertain price statistics.
+This subsection asks how uncertain the statistics of Section~\ref{sec:levels} are when the model is fitted to $n = 90$ days, and which parameter's uncertainty matters for which statistic.
+The same calculation puts the derivatives of Section~\ref{sec:levels}, which come in different units (per MW of bias, per unit $\log s$, $\rho$ or $\nu$), on one scale: each parameter moved by its own standard error.
+
+\subsubsection{What is fitted to what}
+
+\begin{itemize}
+  \item \emph{The true model} is one of the error models of Section~\ref{sec:errormodels} with its parameters $\theta_0$ at the values given there (Section~\ref{sec:params}): biases 0, spread $s = 1$, and the model's $\rho$ and, for the Student-$t$ models, $\nu$.
+  We treat it as how the errors really behave.
+  \item \emph{A record of $n$ days} is $n$ independent draws from the true model, one error vector per day: $\xi^{(1)}, \dots, \xi^{(n)}$, with $\xi^{(d)} = (\xi_B, \xi_C, \xi_D)$ in 3-D.
+  \item \emph{The fit} is the same family fitted to the record by maximum likelihood, every parameter at once:
+  \[
+    \hat\theta = \arg\max_\theta \sum_{d=1}^n \log p_\theta\bigl(\xi^{(d)}\bigr),
+  \]
+  with $p_\theta$ the error density.
+  The Gaussian family has no $\nu$: fitting it assumes Gaussian errors.
+  \item \emph{A price statistic} $Q$ ($\E[\lambda_B]$, $P(\lambda_B > c)$, $\E(\lambda_B - c)^+$ or CVaR$_\alpha$) is a function $Q(\theta)$ of the parameters.
+  The fitted model reports $Q(\hat\theta)$, and the question is how far that is from $Q(\theta_0)$ over records.
+\end{itemize}
+Fitting uses only the error density, so it needs no OPF solves; the solves are in the gradient $g = \nabla_\theta Q(\theta_0)$, from Section~\ref{sec:levels}.
+
+\subsubsection{The standard-error formula and its carry-over to price statistics}
 
 \begin{definition}[estimation scale]
-For an error model fitted by maximum likelihood to $n$ independent days of errors, the reference size of parameter $j$ is its asymptotic standard error,
+Let $I = \E\bigl[s\,s^\top\bigr]$ be the Fisher information of one day's error, with $s = \nabla_\theta \log p_\theta(\xi)$ its score at $\theta_0$.
+For large $n$ the fitted parameters are approximately normal, $\hat\theta \sim N(\theta_0, I^{-1}/n)$, and the \emph{standard-error formula} gives the reference size of parameter $j$,
 \[
-  \Delta\theta_j = \sqrt{(I^{-1})_{jj}/n}, \qquad I = \E\bigl[s\,s^\top\bigr],
+  \Delta\theta_j = \sqrt{(I^{-1})_{jj}/n}.
 \]
-with $I$ the Fisher information of one day's error and $s$ its score.
-The \emph{contribution} of parameter $j$ to a quantity $Q$ with gradient $g$, and the estimation standard deviation of $Q$ from fitting all parameters together (the delta method), are
+To first order (the delta method) $Q(\hat\theta) - Q(\theta_0) \approx g^\top(\hat\theta - \theta_0)$.
+The \emph{contribution} of parameter $j$ to $Q$, the standard deviation of $Q$ from estimating a group of parameters $J$, and from estimating them all together are
 \[
-  |g_j|\,\Delta\theta_j \qquad\text{and}\qquad \mathrm{sd}(\hat Q) = \sqrt{g^\top I^{-1} g / n},
+  |g_j|\,\Delta\theta_j, \qquad \mathrm{sd}_J(\hat Q) = \sqrt{g_J^\top (I^{-1})_{JJ}\, g_J / n}, \qquad \mathrm{sd}(\hat Q) = \sqrt{g^\top I^{-1} g / n},
 \]
-both in the units of $Q$.
+all in the units of $Q$.
 \end{definition}
+In $\mathrm{sd}_J$ the other parameters are estimated too, not held fixed: $(I^{-1})_{JJ}$ is a block of the inverse, which includes the cost of not knowing them.
+The joint $\mathrm{sd}(\hat Q)$ is not a sum of the group values, because the estimation errors of different parameters are correlated (the off-diagonal entries of $I^{-1}$), and a correlation can make two errors reinforce or cancel in $Q$.
+Under the Student-$t$ copula a record with a few large errors can be explained by a wider spread or by a heavier tail, so the fitted $\log s$ and $\nu$ are strongly anticorrelated: a fit that overstates the spread tends to understate the tail weight.
+For CVaR$_{0.99}$, which rises with the spread and falls with $\nu$, the two errors push the same way, and the joint standard deviation (\$5.0/MWh under $\nu = 4$) is close to the sum of the spread and $\nu$ values (\$2.5 and \$2.6/MWh).
+
 A contribution is the change in $Q$ under a change in the model that $n$ days of data could barely detect.
 Estimation error is a floor: a systematic misspecification such as a persistent bias adds to it and does not shrink with $n$.
 As a marker of that, the figures also show the effect of a bias of 0.67 standard deviations at every bus, the size Hodge, Lew and Milligan report for NYISO day-ahead forecasts.
-$I$ is sampled from the model's own scores (no OPF solves), checked against the Gaussian closed form.
+$I$ is sampled from the model's own scores ($2^{18}$ samples, no OPF solves), checked against the Gaussian closed form.
 
-\paragraph{Results.}
+\subsubsection{Is the standard-error formula accurate at 90 days?}
+
+The formula is a large-sample approximation, so it is checked directly: for the 3-D Gaussian and Student-$t$ copula at $\rho = 0.5$, 200 records of $n = 30$, 90 and 365 days were drawn from the true model, each was fitted, and the spread of the 200 fitted values was compared with $\Delta\theta$ (Figure~\ref{fig:fitcheck}).
+The same was done for the linear propagation $g^\top(\hat\theta - \theta_0)$ against $\mathrm{sd}(\hat Q)$; this tests the parameter estimates, not the curvature of $Q$ in $\theta$.
+\begin{itemize}
+  \item \emph{Biases, spread and correlation: yes.} The spread of the fitted biases and $\rho$ matches $\Delta\theta$ within about 10\%, and that of the spread within 15\% from 90 days on.
+  \item \emph{Tail index: not at small $n$.} At 30 days the fitted $\nu$ spread 14 times wider than $\Delta\nu$, from 2.3 to 27 (5--95\%), and 6.5\% of fits are above 20, effectively Gaussian. At 90 days they spread 1.56 times wider, and at 365 days 1.21 times.
+  \item \emph{Tail quantities follow $\nu$.} Under the Student-$t$ copula at 90 days, $g^\top(\hat\theta - \theta_0)$ spreads 1.38 times wider than $\mathrm{sd}(\hat Q)$ for $P(\lambda_B > 35)$, the expected excess over \$35 and CVaR$_{0.99}$, against 1.01 for $\E[\lambda_B]$.
+\end{itemize}
+So the formula understates the uncertainty of the tail quantities at small $n$, and a relative error above 100\% means that $n$ days do not determine the quantity, rather than giving a precise value.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics{fig1_fit_check.pdf}
+  \caption{Accuracy of the standard-error formula: maximum-likelihood fits to records drawn from the 3-D Student-$t$ copula, $\rho = 0.5$, 200 records per $n$. Left: standard deviation of the fitted values over the formula $\sqrt{(I^{-1})_{jj}/n}$; 1 means the formula is right. (Gaussian: every ratio between 0.90 and 1.11.) Right: the fitted tail index $\nu$; box 25--75\%, whiskers 5--95\%, line at the median; dashed, the true $\nu = 4$; dotted, $\nu = 20$, close to Gaussian.}
+  \label{fig:fitcheck}
+\end{figure}
+
+\subsubsection{Which parameter matters depends on the threshold}
+
 Figure~\ref{fig:estthreshold} shows the relative estimation error of the tail quantities from 90 days, split by parameter, as the threshold moves from the centre of the distribution into the tail; Table~\ref{tab:estscale} gives values for the main quantities.
 \begin{itemize}
   \item \emph{Which parameter matters depends on how far into the tail one looks.} Below the forecast price (\$23.68) the bias dominates; above it the spread becomes as large, and leads under the Student-$t$ between \$28.18 and \$33.51; above \$33.51 the tail index $\nu$ dominates everything else.
@@ -953,51 +1007,6 @@ Figure~\ref{fig:estthreshold} shows the relative estimation error of the tail qu
   \item \emph{Deep in the tail it is the other way round.} Above \$28.18 the estimation error exceeds the bias marker for both families, and above \$33.51, under the Student-$t$, it exceeds the value itself: 90 days do not determine spike risk.
   \item \emph{The Gaussian reports zero spike risk with zero uncertainty}, the same blindness as in Section~\ref{sec:levels}.
 \end{itemize}
-
-\paragraph{Which statistic is sensitive to which parameter.}
-Figure~\ref{fig:matrix} collects the comparison for the statistics measured in \$/MWh, for the Gaussian and the Student-$t$ copula with $\nu = 4$, at $\rho = 0$.
-Each cell is the standard deviation of one statistic from estimating one group of parameters from 90 days: a change in the statistic that the data could not rule out.
-It is in \$/MWh, not relative to the value, because a relative change is large whenever the value is small, whether or not it matters.
-\begin{itemize}
-  \item \emph{The mean} is uncertain by \$0.32--0.39/MWh, almost all through the bias.
-  \item \emph{The expected excess} is uncertain by at most \$0.11/MWh, at $c = 25$, through bias and spread.
-  Over \$35 it is at most \$0.04/MWh, under $\nu = 4$, against a value of \$0.02/MWh: large relative to the value, small in money.
-  \item \emph{CVaR$_{0.99}$} is where the tail matters in money: under $\nu = 4$ its standard deviation is \$5.0/MWh, from the spread and $\nu$ about equally (\$2.5 and \$2.6/MWh).
-  Under the Gaussian it is \$33.51/MWh with zero sensitivity, its quantile on a price level with nothing above it (Section~\ref{sec:levels}).
-\end{itemize}
-
-\begin{figure}[htbp]
-  \centering
-  \includegraphics{fig2_sensitivity_matrix.pdf}
-  \caption{Which statistic of $\lambda_B$ is sensitive to which parameter, in \$/MWh: the standard deviation of each statistic from estimating one group of parameters $J$ from $n = 90$ days, $\sqrt{g_J^\top (I^{-1})_{JJ}\, g_J / n}$, 3-D, $\rho = 0$.
-  Columns: the statistic's value; $\mu$, the biases at B, C, D together; $s$, the spread; $\rho$; $\nu$ (``--'': none in the Gaussian); joint, all parameters estimated together, $\mathrm{sd}(\hat Q)$.
-  Within a group the other parameters are estimated too, not held fixed.
-  The Gaussian has no price level above \$33.51, so its excess over \$35, and its CVaR$_{0.99}$, whose quantile sits on that level, have zero sensitivity.
-  Probabilities are in Figure~\ref{fig:tailindex}.}
-  \label{fig:matrix}
-\end{figure}
-
-\paragraph{Tail weight.}
-Figure~\ref{fig:tailindex} shows the tail quantities against the tail index, spaced as $1/\nu$.
-On that scale the Gaussian is an ordinary point, $1/\nu = 0$: at each fixed error the Student-$t$ density (variance held fixed) is the Gaussian's times $1 + O(1/\nu)$.
-Excess kurtosis, $6/(\nu - 4)$, would be infinite at $\nu = 4$, and $\log\nu$ puts the Gaussian at infinity.
-\begin{itemize}
-  \item \emph{The body of the tail barely moves.} From the Gaussian to $\nu = 4$, $P(\lambda_B > 25)$ goes from 0.18 to 0.14 and $P(\lambda_B > 30)$ from 0.012 to 0.009.
-  \item \emph{The spike tail moves by orders of magnitude.} $P(\lambda_B > 35)$ is $3.2\times10^{-14}$, $2.8\times10^{-10}$, $2.8\times10^{-7}$, $2.6\times10^{-6}$ and $3.5\times10^{-5}$ for $\nu = 32$, 16, 8, 6, 4, and 0 for the Gaussian.
-  \item \emph{90 days cannot place a light tail.} The relative standard deviation of $P(\lambda_B > 35)$ is 23 at $\nu = 32$ and 9.8 at $\nu = 16$, falling to 1.7 at $\nu = 4$.
-  Near the Gaussian the tail index itself is barely learned: from 90 days its standard deviation is 13 at $\nu = 16$ and 52 at $\nu = 32$, so the data cannot tell it from one several times smaller, which changes spike risk by orders of magnitude.
-  \item \emph{In money it is small except through CVaR.} The expected excess over \$35 is at most \$0.021/MWh, at $\nu = 4$, below the \$0.32/MWh estimation standard deviation of the mean.
-\end{itemize}
-
-\begin{figure}[htbp]
-  \centering
-  \includegraphics{fig3_tail_index.pdf}
-  \caption{Tail quantities of $\lambda_B$ against the tail index, 3-D, $\rho = 0$: the Student-$t$ copula at $\nu = 32$, 16, 8, 6, 4 and the Gaussian ($\nu = \infty$), spaced as $1/\nu$.
-  Left: $P(\lambda_B > c)$; right: the expected excess $\E(\lambda_B - c)^+$.
-  Bars: $\pm 1$ estimation standard deviation from fitting every parameter to $n = 90$ days, to first order in $\log Q$, $Q \exp(\pm\mathrm{sd}(\hat Q)/Q)$; where $\mathrm{sd}(\hat Q)/Q$ exceeds 1 this is only indicative.
-  Triangles: zero (the Gaussian above \$33.51), which a log axis cannot show.}
-  \label{fig:tailindex}
-\end{figure}
 
 \begin{figure}[htbp]
   \centering
@@ -1025,20 +1034,69 @@ $t$ copula & CVaR$_{0.99}$ & 35.31 & 5.0 & $\nu$, 2.6 & 1.7 \\
 \label{tab:estscale}
 \end{table}
 
-\paragraph{Check by fitting synthetic data.}
-For the 3-D Gaussian and Student-$t$ copula at $\rho = 0.5$, 200 data sets of $n$ days were drawn from the model and fitted by maximum likelihood (Figure~\ref{fig:fitcheck}).
-The spread of the fitted biases and $\rho$ matches $\Delta\theta$ within about 10\%, and that of the spread within 15\% from 90 days on.
-For $\nu$ the formula fails at small $n$: at 30 days the fitted values spread 14 times wider than $\Delta\nu$, from 2.3 to 27 (5--95\%), and 6.5\% of fits are above 20, effectively Gaussian.
-So the delta method understates the uncertainty of the tail quantities at small $n$, and a relative error above 100\% means that $n$ days do not determine the quantity, rather than giving a precise value.
+\subsubsection{Which statistic is sensitive to which parameter}
+
+Figure~\ref{fig:matrix} collects the comparison for the statistics measured in \$/MWh, for the Gaussian and the Student-$t$ copula with $\nu = 4$, at $\rho = 0$.
+Each cell is the standard deviation of one statistic from estimating one group of parameters from 90 days: a change in the statistic that the data could not rule out.
+It is in \$/MWh, not relative to the value, because a relative change is large whenever the value is small, whether or not it matters.
+\begin{itemize}
+  \item \emph{The mean} is uncertain by \$0.32--0.39/MWh, almost all through the bias.
+  \item \emph{The expected excess} is uncertain by at most \$0.11/MWh, at $c = 25$, through bias and spread.
+  Over \$35 it is at most \$0.04/MWh, under $\nu = 4$, against a value of \$0.02/MWh: large relative to the value, small in money.
+  \item \emph{CVaR$_{0.99}$} is where the tail matters in money: under $\nu = 4$ its standard deviation is \$5.0/MWh, from the spread and $\nu$ about equally (\$2.5 and \$2.6/MWh).
+  Under the Gaussian it is \$33.51/MWh with zero sensitivity, its quantile on a price level with nothing above it (Section~\ref{sec:levels}).
+\end{itemize}
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics{fig1_fit_check.pdf}
-  \caption{Maximum-likelihood fits to synthetic data, 3-D Student-$t$ copula, $\rho = 0.5$, 200 data sets per $n$. Left: standard deviation of the fitted values over the formula $\sqrt{(I^{-1})_{jj}/n}$; 1 means the formula is right. (Gaussian: every ratio between 0.90 and 1.11.) Right: the fitted tail index $\nu$; box 25--75\%, whiskers 5--95\%, line at the median; dashed, the true $\nu = 4$; dotted, $\nu = 20$, close to Gaussian.}
-  \label{fig:fitcheck}
+  \includegraphics{fig2_sensitivity_matrix.pdf}
+  \caption{Which statistic of $\lambda_B$ is sensitive to which parameter, in \$/MWh: the standard deviation of each statistic from estimating one group of parameters $J$ from $n = 90$ days, $\sqrt{g_J^\top (I^{-1})_{JJ}\, g_J / n}$, 3-D, $\rho = 0$.
+  Columns: the statistic's value; $\mu$, the biases at B, C, D together; $s$, the spread; $\rho$; $\nu$ (``--'': none in the Gaussian); joint, all parameters estimated together, $\mathrm{sd}(\hat Q)$.
+  Within a group the other parameters are estimated too, not held fixed.
+  The Gaussian has no price level above \$33.51, so its excess over \$35, and its CVaR$_{0.99}$, whose quantile sits on that level, have zero sensitivity.
+  Probabilities are in Figure~\ref{fig:tailindex}.}
+  \label{fig:matrix}
 \end{figure}
 
-\paragraph{Open.}
+\subsubsection{Spike risk against tail weight}
+
+Figures~\ref{fig:tailbody} and~\ref{fig:tailindex} show the tail quantities against the tail index, spaced as $1/\nu$: the body of the tail ($c = 25$, 30) on linear axes, and the spike tail ($c = 35$) on log axes.
+On that scale the Gaussian is an ordinary point, $1/\nu = 0$: at each fixed error the Student-$t$ density (variance held fixed) is the Gaussian's times $1 + O(1/\nu)$.
+Excess kurtosis, $6/(\nu - 4)$, would be infinite at $\nu = 4$, and $\log\nu$ puts the Gaussian at infinity.
+\begin{itemize}
+  \item \emph{The body of the tail moves by about one estimation standard deviation.}
+  From the Gaussian to $\nu = 4$, $P(\lambda_B > 25)$ falls from 0.18 to 0.14 and $\E(\lambda_B - 25)^+$ from \$0.64 to \$0.53/MWh, against standard deviations from 90 days of 0.03 and \$0.11/MWh under the Gaussian.
+  At \$30 the change is smaller than that: $P(\lambda_B > 30)$ goes from 0.012 to 0.009, against 0.0046.
+  So 90 days of errors could barely tell a Gaussian from $\nu = 4$ by these quantities, and the choice of tail matters about as much as estimating either model.
+  \item \emph{The spike tail moves by orders of magnitude.} $P(\lambda_B > 35)$ is $3.2\times10^{-14}$, $2.8\times10^{-10}$, $2.8\times10^{-7}$, $2.6\times10^{-6}$ and $3.5\times10^{-5}$ for $\nu = 32$, 16, 8, 6, 4, and 0 for the Gaussian.
+  \item \emph{90 days cannot place a light tail.} The relative standard deviation of $P(\lambda_B > 35)$ is 23 at $\nu = 32$ and 9.8 at $\nu = 16$, falling to 1.7 at $\nu = 4$.
+  Near the Gaussian the tail index itself is barely learned: from 90 days its standard deviation is 13 at $\nu = 16$ and 52 at $\nu = 32$, so the data cannot tell it from one several times smaller, which changes spike risk by orders of magnitude.
+  \item \emph{In money it is small except through CVaR.} The expected excess over \$35 is at most \$0.021/MWh, at $\nu = 4$, below the \$0.32/MWh estimation standard deviation of the mean.
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics{fig4_tail_body.pdf}
+  \caption{The body of the tail of $\lambda_B$ against the tail index, 3-D, $\rho = 0$, on linear axes: the Student-$t$ copula at $\nu = 32$, 16, 8, 6, 4 and the Gaussian ($\nu = \infty$), spaced as $1/\nu$.
+  $P(\lambda_B > c)$ (top) and $\E(\lambda_B - c)^+$ (bottom) at $c = 25$ (left) and 30 (right).
+  Bars: $\pm 1$ estimation standard deviation from fitting every parameter to $n = 90$ days, $Q \pm \mathrm{sd}(\hat Q)$.
+  Shaded: the Gaussian's value $\pm 1$ standard deviation; its standard deviation has no $\nu$ term, because the Gaussian has no $\nu$.
+  $\E(\lambda_B - 30)^+$ rises again at $\nu = 4$, where price levels above \$35 enter.}
+  \label{fig:tailbody}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics{fig3_tail_index.pdf}
+  \caption{The spike tail of $\lambda_B$ against the tail index, 3-D, $\rho = 0$, for the models of Figure~\ref{fig:tailbody}.
+  Left: $P(\lambda_B > 35)$; right: the expected excess $\E(\lambda_B - 35)^+$.
+  Bars: $\pm 1$ estimation standard deviation from fitting every parameter to $n = 90$ days, to first order in $\log Q$, $Q \exp(\pm\mathrm{sd}(\hat Q)/Q)$; where $\mathrm{sd}(\hat Q)/Q$ exceeds 1 this is only indicative.
+  Triangles: zero (the Gaussian has no price level above \$33.51), which a log axis cannot show.}
+  \label{fig:tailindex}
+\end{figure}
+
+\subsubsection{Open}
+
 \begin{itemize}
   \item recompute the tail quantities at each fitted $\hat\theta$ (by reweighting the stored samples, without new solves) instead of extrapolating linearly;
   \item entropic (exponentially tilted) tail measures, smooth in $\theta$, linked to the KL band of Section~\ref{sec:band};
@@ -1050,7 +1108,6 @@ So the delta method understates the uncertainty of the tail quantities at small 
 \section{The 3-bus toy}
 \label{app:toy}
 
-\paragraph{Purpose.}
 This appendix checks, on a system where every answer is known exactly, which Monte Carlo methods can measure how a battery-relevant price quantity depends on the forecast-error model.
 It is a test harness for the methods of Section~\ref{sec:theory}, not yet a research finding; Section~\ref{sec:learned} says what it does and does not tell us.
 Code: \texttt{experiments/toy\_3bus.py}, \texttt{figures/toy\_3bus.py}; numbers from \texttt{results/toy\_3bus/summary.md}.
@@ -1134,12 +1191,13 @@ The alternative is central finite differences with common random numbers (FD + C
 
 \subsection{What was tested and what came out}
 
-\paragraph{Exact values.}
+\subsubsection{Exact values: the \texorpdfstring{\$920}{920 dollar} jump dominates}
 Gaussian: $\E[\lambda] = 68.4$, $P(\lambda = 1000) = 0.38\%$.
 Student-$t$ with the same variance: $\E[\lambda] = 77.0$ (+13\%), $P(\lambda = 1000) = 0.98\%$.
 The \$920 jump at 280\,MW dominates Eq.~\eqref{eq:flux} even though it is crossed with probability below 1\%.
 
-\paragraph{Estimators (Figure~\ref{fig:est}).}
+\subsubsection{Which estimators converge}
+Figure~\ref{fig:est} compares them.
 The pathwise estimate was exactly zero on 2000 LP solves; its error never decreases.
 The likelihood ratio converges to the exact value.
 Per OPF solve it matches FD + CRN for the Gaussian standard deviation, and needs about seven times fewer solves than FD for the tail index $\nu$.
@@ -1157,7 +1215,7 @@ Per OPF solve it matches FD + CRN for the Gaussian standard deviation, and needs
   \label{fig:est}
 \end{figure}
 
-\paragraph{Solve once, reweight many (Figure~\ref{fig:rw}).}
+\subsubsection{Can one set of solves serve many error models?}
 The reweighting estimator of Section~\ref{sec:sampling} uses a broad, heavy-tailed proposal $q$: Student-$t$, $\nu = 3$, scale 35\,MW.
 Figure~\ref{fig:rw} applies it to 38 error models, along two parameters: the Gaussian standard deviation from 10 to 60\,MW, and the Student-$t$ tail index from 2.5 to 50 at a fixed standard deviation of 30\,MW (large $\nu$ approaches the Gaussian).
 
@@ -1174,8 +1232,8 @@ $N = 20{,}000$ was chosen generously; Section~\ref{sec:smalln} asks how small $N
   \label{fig:rw}
 \end{figure}
 
-\paragraph{Robustness band (Figure~\ref{fig:kl}).}
-The KL band of Section~\ref{sec:band} is taken around the Gaussian error model $P$, and by Proposition~\ref{prop:kl} it needs only the four exact region probabilities.
+\subsubsection{Range over nearby error models}
+The KL band of Section~\ref{sec:band} is taken around the Gaussian error model $P$, and by Proposition~\ref{prop:kl} it needs only the four exact region probabilities (Figure~\ref{fig:kl}).
 At the KL distance of the Student-$t$ model (0.084) the range is $[53.7, 112.6]$ around 68.4. It is strongly lopsided upward because of VOLL, so the symmetric small-$\eta$ approximation $\pm\sqrt{2\eta\,\mathrm{Var}}$ is wrong.
 
 \begin{figure}[htbp]
@@ -1185,12 +1243,13 @@ At the KL distance of the Student-$t$ model (0.084) the range is $[53.7, 112.6]$
   \label{fig:kl}
 \end{figure}
 
-\paragraph{Parameter estimation vs.\ tail shape.}
+\subsubsection{Estimation error against the wrong tail shape}
 Fitting the Gaussian from 30, 90 or 365 historical errors leaves $\E[\lambda]$ uncertain by a standard deviation of 6.8, 3.6 or 1.6\,\$/MWh.
 Using the wrong tail shape (Gaussian instead of Student-$t$, same variance) shifts it by 8.6\,\$/MWh.
 
-\paragraph{How small can $N$ be? (Figures~\ref{fig:smalln-lr} and~\ref{fig:smalln-rw}.)}\label{sec:smalln}
+\subsubsection{How small can \texorpdfstring{$N$}{N} be?}\label{sec:smalln}
 Each estimate was repeated 1000 times for $n$ from 10 to 1000; the estimate at $n$ uses the first $n$ of 1000 saved draws, so every $n$ comes from one dataset (\texttt{experiments/toy\_3bus\_smalln.py}).
+Figures~\ref{fig:smalln-lr} and~\ref{fig:smalln-rw} show the results.
 Two measures of the error bar are used besides the RMSE.
 
 \emph{Coverage} comes from frequentist statistics. There a 95\% confidence interval is a rule for turning data into an interval, and the rule is valid if the interval contains the true value in 95\% of repeated experiments.
@@ -1226,8 +1285,8 @@ The toy agrees with it:
   \label{fig:smalln-rw}
 \end{figure}
 
-\paragraph{Light-tail check (Figure~\ref{fig:lighttail}).}\label{sec:lighttail}
-This paragraph is the only place a non-dominating proposal is used. The question is what happens if the model we sampled from turns out to have lighter tails than the one we want, and whether the usual diagnostics notice.
+\subsubsection{What if the proposal has lighter tails?}\label{sec:lighttail}
+This subsection (Figure~\ref{fig:lighttail}) is the only place a non-dominating proposal is used. The question is what happens if the model we sampled from turns out to have lighter tails than the one we want, and whether the usual diagnostics notice.
 The answer to the first part is known in advance: reweighting Gaussian samples to the Student-$t$ model has unbounded weights with infinite variance, $\chi^2(p\|q) = \infty$.
 In the toy, the $\pm 1.96$\,se intervals contain the exact value 43\% of the time at $n = 100$ and about 70\% at $n = 1000$; with $N = 20{,}000$ the error was 11 times that of the Student-$t_3$ proposal.
 Two standard diagnostics, both computed from the weights of the samples already drawn, miss it:
@@ -1245,14 +1304,16 @@ So under a lighter-tailed model the safe course is to resample from a heavier on
   \label{fig:lighttail}
 \end{figure}
 
-\subsection{Sensitivity facet by facet from the forecast region}
+\subsection{How much of the sensitivity do the nearest facets give?}
 \label{sec:facets}
 
 This section asks how much of $\partial_\theta\E$ the facets nearest the forecast determine, using the layers and facet masses of Definition~\ref{def:facets} and Proposition~\ref{prop:locscale} for the mean and standard deviation.
 For $\nu$ it uses the one-dimensional form of Proposition~\ref{prop:flux}, a flux $-\partial_\nu F_\theta(b_f)$ at each breakpoint.
 It is built up in steps; this is step 1, in one dimension. Code: \texttt{experiments/toy\_3bus\_facets.py}; numbers from \texttt{results/toy\_3bus\_facets/summary.md}.
 
-\paragraph{Step 1: the 1-D toy.} The forecast region is 180--280\,MW ($\lambda = 80$). Layer 1 is the facets at 180\,MW ($d = -20$\,MW, jump $+60$) and 280\,MW ($d = +80$\,MW, jump $+920$). Layer 2 is 50\,MW ($d = -150$\,MW, jump $+20$).
+The forecast region is 180--280\,MW ($\lambda = 80$).
+Layer 1 is the facets at 180\,MW ($d = -20$\,MW, jump $+60$) and 280\,MW ($d = +80$\,MW, jump $+920$).
+Layer 2 is 50\,MW ($d = -150$\,MW, jump $+20$).
 \begin{center}
 \begin{tabular}{llrrr}
 \toprule
@@ -1283,24 +1344,24 @@ Whether it carries over to several dimensions depends on conditions (a)--(c) of 
 \subsection{What we have learned, and what we have not}
 \label{sec:learned}
 
-\paragraph{Learned (methods).}
+\subsubsection{Learned about the methods}
 Sensitivity of LMP statistics lives on the boundaries where the price jumps, and must be computed from probability flux, not price gradients.
 The likelihood ratio does this correctly in 1-D, and reweighting can reuse solves if it always goes from heavier to lighter tails.
 
-\paragraph{Learned (toy-specific, to be tested at scale).}
+\subsubsection{Learned from the toy, to be tested at scale}
 The expected price depends on the error distribution only through the probability near three points, and mostly near one (the VOLL boundary).
 Tail shape mattered more than parameter-estimation error.
 
-\paragraph{Not new.}
+\subsubsection{Not new}
 A piecewise-constant price behaves like a portfolio of digital options on net load; estimating their sensitivities by likelihood ratios is standard in finance.
 
-\paragraph{Not yet answered.}
+\subsubsection{Not yet answered}
 \begin{itemize}
   \item With several uncertain inputs (load and wind at different buses, several hours) the boundaries are surfaces, errors can be correlated in space and time, and the likelihood-ratio variance grows with dimension.
   \item A battery's value depends on price \emph{spreads} across hours and on spike probabilities, not on one expected price.
 \end{itemize}
 
-\paragraph{The perspective this suggests.}
+\subsubsection{The perspective this suggests}
 Model-based price forecasting propagates an assumed error distribution through the OPF and treats it as correct.
 The boundary view says the price outcome depends on that distribution only near a few constraint transitions, weighted by their price jumps.
 This suggests (i) evaluating and fitting error models by a price-relevant score rather than global accuracy, (ii) attributing price risk to specific constraint transitions (a line congesting, scarcity starting), and (iii) bounding price outcomes over all error models near the fitted one.
