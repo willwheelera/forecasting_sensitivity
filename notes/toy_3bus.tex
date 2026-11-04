@@ -1,0 +1,357 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{calc}
+\usepackage{microtype}
+\usepackage[font=small]{caption}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{../results/toy_3bus/}{../results/toy_3bus_smalln/}}
+
+% Let figures share pages with text instead of sitting alone on float pages.
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.75}
+\setcounter{topnumber}{3}
+\setcounter{totalnumber}{4}
+\setlength{\emergencystretch}{2em}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\KL}{\mathrm{KL}}
+
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+\theoremstyle{plain}
+\newtheorem{proposition}{Proposition}
+
+\title{LMP sensitivity on a 3-bus toy: working notes}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+\vspace{-3em}
+
+\paragraph{Purpose.}
+These notes check, on a system where every answer is known exactly, which Monte Carlo methods can measure how a battery-relevant price quantity depends on the forecast-error model.
+The likelihood ratio and finite differences with common random numbers converge and the pathwise estimate does not; reweighting serves many error models from one set of solves if the proposal has the heavier tails; and at small sample sizes the reported error bars fail mainly because the samples miss the rare VOLL region.
+The toy is a test harness for the methods of the main notes (\emph{Distributional sensitivity of LMPs: working notes}, \texttt{notes/lmp\_sensitivity.tex}), which carry them to the PJM 5-bus network; it is not yet a research finding, and Section~\ref{sec:learned} says what it does and does not tell us.
+Code: \texttt{experiments/toy\_3bus.py}, \texttt{figures/toy\_3bus.py}; numbers from \texttt{results/toy\_3bus/summary.md}.
+
+\section{Setup}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    bus/.style={line width=3pt},
+    gen/.style={draw, thick, circle, minimum size=8mm, inner sep=0pt, font=\small},
+    lbl/.style={font=\small, align=center},
+  ]
+  \coordinate (b1) at (0,0);
+  \coordinate (b2) at (6,0);
+  \coordinate (b3) at (3,3.2);
+  % lines
+  \draw[thick] (b1) -- node[lbl, below] {unlimited} (b2);
+  \draw[thick, red!70!black] (b1) -- node[lbl, above left, text=red!70!black] {$|f_{13}| \le 120$\,MW} (b3);
+  \draw[thick] (b2) -- node[lbl, above right] {unlimited} (b3);
+  % buses
+  \foreach \b in {b1, b2, b3} {
+    \draw[bus] ($(\b)+(-0.7,0)$) -- ($(\b)+(0.7,0)$);
+  }
+  \node[lbl, left] at ($(b1)+(-0.75,0)$) {bus 1};
+  \node[lbl, right] at ($(b2)+(0.75,0)$) {bus 2};
+  \node[lbl, right] at ($(b3)+(0.75,0)$) {bus 3};
+  % bus 1: thermal and wind
+  \draw[thick] ($(b1)+(-0.45,0)$) -- ++(0,-0.6) node[gen, below] (g1) {$\sim$};
+  \node[lbl, below left] at (g1.south) {\$20/MWh\\400\,MW};
+  \draw[thick] ($(b1)+(0.45,0)$) -- ++(0,-0.6) node[gen, below] (w1) {W};
+  \node[lbl, below right] at (w1.south) {wind, \$0\\50\,MW};
+  % bus 2: thermal
+  \draw[thick] (b2) -- ++(0,-0.6) node[gen, below] (g2) {$\sim$};
+  \node[lbl, below] at (g2.south) {\$50/MWh\\200\,MW};
+  % bus 3: load
+  \draw[thick, -latex] (b3) -- ++(0,1.0) node[lbl, above] {load $D = 200 + \xi$\,MW\\(shed at VOLL \$1000/MWh)};
+\end{tikzpicture}
+\caption{Test system. All three lines have equal reactance; only line 1--3 has a limit. The only uncertain input is the bus-3 load error $\xi$, with standard deviation 30\,MW.}
+\label{fig:net}
+\end{figure}
+
+The LMP at bus 3, $\lambda$, is the cost of serving one more MW there.
+As load $D$ grows it takes four values (Figure~\ref{fig:map}):
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+$D$ (MW) & $\lambda$ (\$/MWh) & marginal unit \\
+\midrule
+$\le 50$ & 0 & wind \\
+50--180 & 20 & bus-1 generator \\
+180--280 & 80 & line 1--3 full: $+2$\,MW at bus 2, $-1$\,MW at bus 1, so $2 \cdot 50 - 20$ \\
+$> 280$ & 1000 & bus-2 generator at its limit, load shed \\
+\bottomrule
+\end{tabular}
+\end{center}
+Two error models with the same standard deviation are compared: Gaussian, and Student-$t$ with tail index $\nu=4$ (heavier tails).
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.72\linewidth]{fig1_price_map.pdf}
+  \caption{Bus-3 LMP against bus-3 load (top) and the two error models around the 200\,MW forecast (bottom).
+  At equal variance the Student-$t$ has the smaller scale, $30\sqrt{(\nu-2)/\nu}$\,MW, so it is higher at zero and in the tails and lower in between (about 1--2 standard deviations out).
+  As $\nu \to \infty$ its peak falls to the Gaussian's; at fixed \emph{scale} the peak would instead rise with $\nu$.}
+  \label{fig:map}
+\end{figure}
+
+\section{Exact values and estimators}
+
+Because the OPF is a linear program, $\lambda$ is constant on each \emph{price region}, here the four load intervals of the table, with prices $\lambda_r = 0, 20, 80, 1000$\,\$/MWh.
+The \emph{facets} between regions are the breakpoints $b_f = 50, 180, 280$\,MW of $D$, with price jumps $\Delta\lambda_f = 20, 60, 920$\,\$/MWh.
+The error model, with parameters $\theta$, decides only how much probability each region holds, so the derivative of the expected price is a sum over facets of price jump times the rate at which probability crosses the facet:
+\begin{equation}
+  \partial_\theta \E_\theta[\lambda] = \sum_f \Delta\lambda_f\,\partial_\theta P_\theta(D > b_f)
+  = 20\,\partial_\theta P_\theta(D>50) + 60\,\partial_\theta P_\theta(D>180) + 920\,\partial_\theta P_\theta(D>280).
+  \label{eq:flux}
+\end{equation}
+It is computed exactly from the CDF at three points and gives the ground truth.
+Since $\partial\lambda/\partial D = 0$ almost everywhere, the \emph{pathwise} estimate, the average derivative of the sampled prices, is zero.
+
+The sampling estimators tested are the likelihood ratio and central finite differences.
+The likelihood-ratio (LR, or score-function) estimator writes the derivative as an expectation over sampled prices,
+\begin{equation}
+  \partial_\theta \E_\theta[\lambda] = \E_\theta\!\left[\bigl(\lambda(\xi) - b\bigr)\,s(\xi)\right],
+  \qquad s = \partial_\theta \log p_\theta,
+  \label{eq:lr}
+\end{equation}
+the parametric distributional sensitivity of Narayan and Xiu \cite{narayan2011} written as an expectation.
+It needs one OPF solve per sample and gives every parameter from the same solves.
+The \emph{baseline} $b$ is any constant: since $\E_\theta[s] = 0$ it changes only the variance, which is smallest at $b^* = \E[\lambda s^2]/\E[s^2]$.
+For the likelihood ratio the choice of baseline matters little here.
+For the Gaussian standard deviation $b^* = 173$\,\$/MWh against $\E[\lambda] = 68$, yet the per-sample standard deviation of the estimator is 17.0 with no baseline, 15.7 with $b = \E[\lambda]$ and 14.9 with $b^*$ (for $\nu$: 20.0, 17.8, 17.7).
+The variance comes from the rare samples beyond the \$920 jump, which no constant removes.
+A baseline that varies with $\xi$ could, provided its own expectation is known in closed form (a control variate); a local approximation of $\lambda$ from the nearest facets is the natural candidate, not yet tested.
+The alternative is central finite differences with common random numbers (FD + CRN).
+It estimates $\E$ at $\theta + h$ and $\theta - h$ from the \emph{same} underlying random draws, so most sampling noise cancels in the difference.
+It costs two solves per sample per parameter.
+
+\section{Results}
+
+\subsection{Exact values}
+Gaussian: $\E[\lambda] = 68.4$, $P(\lambda = 1000) = 0.38\%$.
+Student-$t$ with the same variance: $\E[\lambda] = 77.0$ (+13\%), $P(\lambda = 1000) = 0.98\%$.
+The \$920 jump at 280\,MW dominates Eq.~\eqref{eq:flux} even though it is crossed with probability below 1\%.
+
+\subsection{Estimator convergence}
+Figure~\ref{fig:est} compares them: the likelihood ratio and FD + CRN converge, the pathwise estimate does not.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig2_estimators.pdf}
+  \caption{Accuracy of estimators of the sensitivity of $\E = \E_\theta[\lambda]$, the expected bus-3 LMP, to one parameter of the error model.
+  Left: the Gaussian standard deviation. Right: the Student-$t$ tail index $\nu$, with the standard deviation held at 30\,MW.
+  Vertical axis: relative RMSE, the root-mean-square difference from the exact value over 300 independent replications, divided by the exact value.
+  Horizontal axis: price evaluations spent on this one parameter. Evaluations use the tabulated price map, which matched the LP on 2000 solves.
+  LR: likelihood ratio, Eq.~\eqref{eq:lr}, with or without baseline $b$; one evaluation per sample, shared by all parameters.
+  FD + CRN: central finite difference with common random numbers (also called correlated sampling). The random numbers are the sampler's uniforms $u_i$: the same $u_i$ give $\xi_i = F_{\theta\pm h}^{-1}(u_i)$ at both parameter values, so a sample contributes to the difference only if its price changes between $\theta-h$ and $\theta+h$. Steps $h = 3$\,MW (std) and $0.2$ ($\nu$); two evaluations per sample.
+  Pathwise: the average derivative of each sampled price, which was exactly zero on 2000 LP solves, so its error never decreases.
+  The likelihood ratio converges to the exact value; per evaluation it matches FD + CRN for the Gaussian standard deviation, and needs about seven times fewer than FD for the tail index $\nu$.}
+  \label{fig:est}
+\end{figure}
+
+\subsection{Reweighting across error models}
+Reweighting draws errors $\xi_i$ once from a \emph{proposal} $q$, solves the OPF once for each, and evaluates any other error model $p$ without new solves as $\E_p[\lambda] \approx \frac1N\sum_i w_i\,\lambda(\xi_i)$, with weights $w_i = p(\xi_i)/q(\xi_i)$ \cite{narayan2011}.
+The \emph{effective sample size} $\mathrm{ESS} = (\sum_i w_i)^2 / \sum_i w_i^2$ measures how uneven the weights are, and says nothing about regions the proposal rarely visits.
+A proposal \emph{dominates} a family of error models if $M = \sup_p \sup_\xi p(\xi)/q(\xi) < \infty$; then every weight is at most $M$ and one reweighted term has finite variance.
+Here the proposal is broad and heavy-tailed: Student-$t$, $\nu = 3$, scale 35\,MW.
+Figure~\ref{fig:rw} applies it to 38 error models, along two parameters: the Gaussian standard deviation from 10 to 60\,MW, and the Student-$t$ tail index from 2.5 to 50 at a fixed standard deviation of 30\,MW (large $\nu$ approaches the Gaussian).
+
+This proposal dominates every model used here; the bound is $M = 2.53, 1.27, 1.38$ for Gaussians of std 15, 30, 45\,MW and $1.68$ for the Student-$t$ model ($\nu = 4$, std 30\,MW), set by the narrow centre of the Gaussians and the tails of the~Student-$t$.
+Everything below assumes a dominating proposal; Section~\ref{sec:lighttail} checks what happens without one.
+$N = 20{,}000$ was chosen generously; Section~\ref{sec:smalln} asks how small $N$ can be.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.85\linewidth]{fig3_reweighting.pdf}
+  \caption{Expected bus-3 LMP under each error model, exact (line) and reweighted from one set of 20{,}000 solves from the proposal $q$ ($\pm 2$\,se), with the effective sample size below.
+  Horizontal axes are parameters of the error model: left, the Gaussian standard deviation; right, the Student-$t$ tail index $\nu$ at a fixed standard deviation of 30\,MW.
+  Left: the expected price first falls as the error grows (more mass in the \$20 regime), then rises (more mass in the VOLL regime).}
+  \label{fig:rw}
+\end{figure}
+
+\subsection{KL band on the expected price}
+The KL band is the range of $\E_Q[\lambda]$ over every error distribution $Q$ within Kullback--Leibler divergence $\eta$ of the Gaussian error model $P$, $\KL(Q\|P) \le \eta$, with no parametric restriction.
+Its ends are attained by exponentially tilting the region probabilities, $Q(R_r) \propto P(R_r)\,e^{t\lambda_r}$ with $t$ set so that the divergence equals $\eta$, so it needs only the four exact region probabilities (Figure~\ref{fig:kl}).
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.65\linewidth]{fig4_kl_band.pdf}
+  \caption{Range of the expected bus-3 LMP (\$/MWh) over all error distributions $Q$ with $\KL(Q\|\text{Gaussian}) \le \eta$, computed exactly by exponential tilting of the four region probabilities.
+  The dashed curve is the small-$\eta$ approximation $\pm\sqrt{2\eta\,\mathrm{Var}}$.
+  At the KL distance of the Student-$t$ model (0.084) the range is $[53.7, 112.6]$ around 68.4.
+  It is strongly lopsided upward because of VOLL, so the symmetric approximation is wrong.}
+  \label{fig:kl}
+\end{figure}
+
+\subsection{Estimation error against the wrong tail shape}
+Fitting the Gaussian from 30, 90 or 365 historical errors leaves $\E[\lambda]$ uncertain by a standard deviation of 6.8, 3.6 or 1.6\,\$/MWh.
+Using the wrong tail shape (Gaussian instead of Student-$t$, same variance) shifts it by 8.6\,\$/MWh.
+
+\section{Small samples}\label{sec:smalln}
+At small $n$ the reported error bars cannot be trusted until the samples reach the region that sets the variance, here the VOLL region: sampling the Student-$t$ model directly reaches 90\% coverage only at $n = 447$, while reweighting from the heavier Student-$t_3$ proposal covers 93\% already at $n = 10$ (Figure~\ref{fig:smalln-rw}).
+The derivatives need far more samples than $\E$ itself (Figure~\ref{fig:smalln-lr}).
+A lighter-tailed proposal fails, and the usual diagnostics do not notice (Section~\ref{sec:lighttail}).
+
+\subsection{Two measures of the error bar}
+Each estimate was repeated 1000 times for $n$ from 10 to 1000; the estimate at $n$ uses the first $n$ of 1000 saved draws, so every $n$ comes from one dataset (\texttt{experiments/toy\_3bus\_smalln.py}).
+Two measures of the error bar are used besides the RMSE.
+
+\emph{Coverage} comes from frequentist statistics.
+There a 95\% confidence interval is a rule for turning data into an interval, and the rule is valid if the interval contains the true value in 95\% of repeated experiments.
+Here the rule is ``estimate $\pm 1.96$\,se'', and we test it directly: over the 1000 replications, the coverage is the fraction of intervals that contain the exact value.
+It should be 0.95; 1000 replications measure it to about $\pm 0.007$.
+Coverage answers a question the RMSE does not: whether the error bar reported by a \emph{single} run can be trusted.
+An estimator can have a small RMSE and still report error bars that are too narrow.
+Coverage needs the exact answer, so it can only be measured on a test case like this one.
+
+The \emph{normalised error bar} $\sqrt n\cdot\mathrm{se}$ can be checked in practice.
+For an average of $n$ independent terms, $\mathrm{se} \approx \sigma/\sqrt n$ with $\sigma$ the standard deviation of one term, so $\sqrt n\cdot\mathrm{se}$ should settle at $\sigma$ as samples are added.
+While it is still rising, the samples have not yet seen the regions that set $\sigma$, and the error bar is too small.
+Watching it level off is the same check as watching a running estimate equilibrate.
+Its blind spot is the same as the ESS's: before the first sample lands in a rare region it is flat too.
+
+\subsection{Missed regions}
+One mechanism explains most of the failures: a missed region.
+Let $R$ be a region on which $\lambda = \lambda_R$, here the VOLL region (load above 280\,MW), and $q$ the sampling distribution, with $n$ independent samples and target $p$ ($q = p$ for plain sampling).
+No sample lands in $R$ with probability $(1 - q(R))^n$, and given that event the estimate is biased by
+\[
+  \Delta_R = \E_p[\lambda] - \frac{\E_p[\lambda] - \lambda_R\, p(R)}{1 - q(R)},
+\]
+which the standard error computed from the same sample cannot show.
+So an interval ``estimate $\pm 1.96$\,se'' is valid only once $n\,q(R)$ is large enough that misses are rare, or when $\Delta_R$ is small next to the se.
+The toy agrees with it, for $\E$ under the Student-$t$ model (Figure~\ref{fig:smalln-rw}) and for its derivatives (Figure~\ref{fig:smalln-lr}).
+The same dominating proposal also fails for a Gaussian of std 45\,MW at small $n$ (coverage 0.31 at $n = 10$), because there $\Delta_R = 34.5$\,\$/MWh, 36\% of the answer; for the Gaussian of std 30, $\Delta_R = 0.2$, and a miss is harmless.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig1_sensitivity_smalln.pdf}
+  \caption{Small-$n$ behaviour of the sensitivity estimators of Figure~\ref{fig:est}: relative RMSE (top) and coverage of $\pm 1.96$\,se intervals (bottom) over 1000 replications, against price evaluations (FD uses two per sample).
+  Coverage below about 0.9 means the reported error bars cannot be trusted.
+  The derivatives need far more samples than $\E$ itself, because all of $\partial_\theta\E$ comes from samples near the price jumps, mostly the VOLL jump at 280\,MW.
+  With the likelihood ratio at $n = 1000$, the RMSE is 97\% of the true value for the Gaussian std derivative and 35\% for the $\nu$ derivative (against 4\% for $\E$ under the Student-$t$ model, Figure~\ref{fig:smalln-rw}), and coverage is 0.89 and 0.84.
+  At very small $n$ the baseline lowers coverage (0.21 vs 0.57 at $n = 10$) because it removes the spread that otherwise hides the missing region.}
+  \label{fig:smalln-lr}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig2_reweighting_smalln.pdf}
+  \caption{Expected bus-3 LMP under the Student-$t$ model ($\nu = 4$, std 30\,MW) from $n$ samples: sampled directly from the Student-$t$ model, or reweighted from the dominating Student-$t_3$ proposal (plain and self-normalised); 1000 replications per $n$.
+  Left: relative RMSE; middle: coverage of $\pm 1.96$\,se intervals; right: median over replications of the normalised error bar $\sqrt n\cdot\mathrm{se}$, divided by its exact population value, which reaches 1 once the error bar can be trusted.
+  Sampling the target directly ($q(R) = 0.0098$, $\Delta_R = 9.1$\,\$/MWh) covers only 58\% at $n = 30$ and reaches 90\% at $n = 447$, about 4 expected VOLL samples; its normalised error bar is 25\,\$/MWh at $n = 10$--$30$ against a population value of 95, and jumps up near $n = 70$, where half the runs have seen a VOLL sample ($1 - 0.99^{70} \approx 0.5$).
+  Reweighting from Student-$t_3$ ($q(R) = 0.053$) covers 93\% already at $n = 10$, its normalised error bar is already 92\% of its population value there, and it has half the RMSE of sampling the target at every $n$ (0.02 vs 0.04 relative at $n = 1000$): the proposal puts more samples where the price matters.}
+  \label{fig:smalln-rw}
+\end{figure}
+
+\subsection{Lighter-tailed proposals}\label{sec:lighttail}
+Reweighting from a proposal with lighter tails than the target fails, and the usual diagnostics do not warn: the ESS and the Pareto diagnostic $\hat k$ (defined below) miss the failure, and the normalised error bar catches it only late.
+So under a lighter-tailed model the safe course is to resample from a heavier one, not to reweight.
+This subsection is the only place a non-dominating proposal is used.
+
+The failure itself is known in advance: reweighting Gaussian samples to the Student-$t$ model has unbounded weights with infinite variance, $\chi^2(p\|q) = \infty$; with $N = 20{,}000$ the error was 11 times that of the Student-$t_3$ proposal.
+Figure~\ref{fig:lighttail} tests three diagnostics, all computed from the weights or estimates of the samples already drawn: the ESS, the normalised error bar, and Pareto $\hat k$.
+Pareto $\hat k$ comes from \emph{Pareto-smoothed importance sampling} (Vehtari, Simpson, Gelman, Yao and Gabry, JMLR 2024, arXiv:1507.02646).
+It fits a power law (a generalised Pareto distribution) to the largest 20\% or so of the weights.
+Its shape $k$ says how heavy the weight tail is: the weights have finite variance only if $k < 0.5$, and the authors advise not trusting the estimate above 0.7.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig4_lighttail_smalln.pdf}
+  \caption{Light-tail check: the Student-$t$ model reweighted from the dominating Student-$t_3$ proposal (weights $\le 1.68$) and from the lighter Gaussian of std 30\,MW (unbounded weights). Coverage, median $\sqrt n\cdot\mathrm{se}$ (dotted: population value for Student-$t_3$; infinite for the Gaussian), median ESS$/n$, and median Pareto $\hat k$ ($\hat k$ needs $n \ge 25$; dotted: thresholds 0.5 and 0.7); 1000 replications per $n$.
+  From the Gaussian, the $\pm 1.96$\,se intervals contain the exact value 43\% of the time at $n = 100$ and about 70\% at $n = 1000$.
+  The diagnostics do not warn: the median ESS$/n$ is 0.94 at every $n$, \emph{higher} than the dominating proposal's 0.80, although its population value $1/(1+\chi^2)$ is 0, and the median $\hat k$ stays below 0.5 until $n = 1000$ (0.54 there).
+  The normalised error bar does better but is not a guarantee: its median is flat near 35\,\$/MWh up to $n \approx 170$, then keeps rising (110 at $n = 1000$) without levelling off, as it must when $\sigma = \infty$.}
+  \label{fig:lighttail}
+\end{figure}
+
+\section{Nearest-facet contributions}
+\label{sec:facets}
+
+In one dimension the two facets of the forecast region give every sensitivity to within 0.6\%, and the terms partly cancel.
+The \emph{forecast region} is the region containing the mean load $\bar D$ (200\,MW plus the error mean $\mu$); its facets form \emph{layer 1}, the facets of the regions next to it form layer 2, and so on.
+Facet $f$ is at signed distance $d_f = b_f - \bar D$ from the mean, and its \emph{facet mass} is the density of $D$ there, $S_f = p_\theta(b_f)$.
+For a shift of the mean and for the standard deviation $\sigma$ (a scale), Eq.~\eqref{eq:flux} becomes
+\[
+  \partial_\mu\E[\lambda] = \sum_f \Delta\lambda_f\, S_f,
+  \qquad
+  \partial_\sigma\E[\lambda] = \frac1\sigma \sum_f \Delta\lambda_f\, d_f\, S_f,
+\]
+and for $\nu$ the term at each breakpoint is $-\Delta\lambda_f\,\partial_\nu F_\theta(b_f)$, with $F_\theta$ the CDF of $D$.
+The main notes do the same in two and three dimensions on the 5-bus network.
+
+{\raggedright Code: \texttt{experiments/toy\_3bus\_facets.py}; numbers from \texttt{results/toy\_3bus\_facets/summary.md}.\par}
+
+The forecast region is 180--280\,MW ($\lambda = 80$).
+Layer 1 is the facets at 180\,MW ($d = -20$\,MW, jump $+60$) and 280\,MW ($d = +80$\,MW, jump $+920$).
+Layer 2 is 50\,MW ($d = -150$\,MW, jump $+20$).
+\begin{center}
+\begin{tabular}{llrrr}
+\toprule
+error model & facets & $\partial_\mu\E$ & $\partial_{\mathrm{std}}\E$ & $\partial_\nu\E$ (fixed std) \\
+\midrule
+Gaussian & 180\,MW & $+0.639$ & $-0.426$ & -- \\
+         & 280\,MW & $+0.350$ & $+0.932$ & -- \\
+         & layer 1 total & $+0.988$ & $+0.506$ & -- \\
+         & exact & $+0.988$ & $+0.506$ & -- \\
+\midrule
+Student-$t$, $\nu = 4$ & 180\,MW & $+0.642$ & $-0.428$ & $-1.233$ \\
+               & 280\,MW & $+0.367$ & $+0.979$ & $-0.414$ \\
+               & layer 1 total & $+1.009$ & $+0.551$ & $-1.647$ \\
+               & exact & $+1.010$ & $+0.548$ & $-1.637$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+Units: \$/MWh per MW for $\mu$ and std, \$/MWh per unit $\nu$.
+Including layer 2 recovers the exact values; the script checks this to $10^{-6}$.
+\begin{itemize}
+  \item The 50\,MW facet, five standard deviations away, matters only for the Student-$t$ model, and only in the third digit.
+  \item For the standard deviation the VOLL facet adds $+0.93$ and the near facet subtracts $0.43$.
+  \item The VOLL facet does not always dominate. For $\nu$, three quarters of the sensitivity ($-1.23$ of $-1.64$) comes from the near facet with the \$60 jump, 20\,MW from the forecast. Changing $\nu$ at fixed variance moves mass between the centre and 1--2 standard deviations out (Figure~\ref{fig:map}), which is where that facet sits.
+\end{itemize}
+In one dimension none of this is new: it is Eq.~\eqref{eq:flux}, evaluated with facets found from the forecast.
+The main notes find that it carries over to two and three dimensions on the 5-bus network, where the regions and facets can be found from the forecast, one solve each, and the facet masses are cheap to integrate.
+
+\section{Lessons and open questions}
+\label{sec:learned}
+
+\subsection{Methods}
+Sensitivity of LMP statistics lives on the boundaries where the price jumps, and must be computed from probability flux, not price gradients.
+The likelihood ratio does this correctly in 1-D, and reweighting can reuse solves if it always goes from heavier to lighter tails.
+On the 5-bus network the facet sum and the likelihood ratio agree in 2-D and 3-D (main notes).
+
+\subsection{Toy findings on the 5-bus network}
+In the toy the expected price depends on the error distribution only through the probability near three points, and mostly near one (the VOLL boundary).
+On the 5-bus network the boundaries nearest the forecast carry most of it instead, and the load-shedding boundary adds little (main notes, boundary-term figure).
+In the toy, tail shape mattered more than parameter-estimation error.
+On the 5-bus network that holds for spike risk, but not for the mean, where estimating the bias dominates; in the body of the tail the two are about equal (main notes, tail-body figure).
+
+\subsection{Not new}
+A piecewise-constant price behaves like a portfolio of digital options on net load; estimating their sensitivities by likelihood ratios is standard in finance.
+
+\subsection{Open questions}
+\begin{itemize}
+  \item Beyond three uncertain loads (wind, several hours, larger networks) the regions multiply, errors can be correlated in space and time, and the likelihood-ratio variance grows with dimension.
+  \item A battery's value depends on price \emph{spreads} across hours, not on one price; spike probabilities are treated in the main notes.
+\end{itemize}
+
+\subsection{Implications}
+Model-based price forecasting propagates an assumed error distribution through the OPF and treats it as correct.
+The boundary view says the price outcome depends on that distribution only near a few constraint transitions, weighted by their price jumps.
+This suggests (i) evaluating and fitting error models by a price-relevant score rather than global accuracy, (ii) attributing price risk to specific constraint transitions (a line congesting, scarcity starting), and (iii) bounding price outcomes over all error models near the fitted one.
+The main notes carry this to the 5-bus network, where several loads are uncertain and the boundaries are lines and planes in the error space; their boundary-term figure is an example of (ii).
+
+\bibliographystyle{plain}
+\bibliography{../references}
+
+\end{document}

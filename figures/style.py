@@ -1,5 +1,6 @@
 """Shared matplotlib styling: reference palette (dataviz skill) and axis defaults."""
 
+import matplotlib.colors as mcolors
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -8,9 +9,13 @@ C1, C2, C3 = "#2a78d6", "#eb6834", "#1baf7a"
 INK, INK2, GRID, SURFACE = "#0b0b0b", "#52514e", "#e4e3df", "#fcfcfb"
 # one-hue sequential ramp (blue, light to dark) for magnitudes such as a price map
 SEQ_BLUE = ("#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b")
-# price levels as a fill behind other marks: light pastels, cool (cheap) to warm (expensive), so that
-# neighbouring levels differ in hue as well as lightness
-LEVEL_RAMP = ("#b9d3ee", "#bfe3d0", "#f3ecb4", "#f8cfa6", "#eeb3bd")
+# LMP as a fill behind other marks: a continuous rainbow (gist_rainbow, blue for cheap to red for expensive)
+# lightened 60% toward white, so that ink text stays readable. One fixed price range ($/MWh) for every figure, so
+# that a price always gets the same color; it spans the LMPs at B of the 5-bus case (10 to 33.51).
+PRICE_RANGE = (10.0, 34.0)
+PRICE_CMAP = mcolors.LinearSegmentedColormap.from_list(
+    "price", [mcolors.to_hex(0.4 * np.array(plt.get_cmap("gist_rainbow")(t)[:3]) + 0.6) for t in np.linspace(0.72, 0.0, 64)])
+PRICE_NORM = mcolors.Normalize(*PRICE_RANGE, clip=True)
 
 # pdf.fonttype 42 embeds TrueType fonts; journals and PDF checkers often reject the default Type 3
 plt.rcParams.update({"font.size": 10, "axes.titlesize": 11, "xtick.labelsize": 9, "ytick.labelsize": 9,

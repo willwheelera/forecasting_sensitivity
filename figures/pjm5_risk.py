@@ -62,33 +62,34 @@ def main(formats):
     paper_fonts()
     lm = level_means(DIM)
 
-    # 1. exceedance curves P(LMP_B > c): the three families at rho = 0, then each copula family over rho
-    fig, axes = new_fig(1, 3, figsize=(6.5, 2.6), sharey=True, layout="constrained")
+    # 1. the expected excess E(LMP_B - c)+ ($/MWh) against the threshold c, linear, in two rows because the scales
+    # differ ~100x: the body (c up to 28) and the tail above it; columns: tail index at rho = 0, then each copula
+    # family over rho
+    fig, axes = new_fig(2, 3, figsize=(6.5, 4.4), sharex="row", sharey="row", layout="constrained")
     panels = [({TAIL_MODELS[f]: (f, 0.0) for f in TAIL_MODELS}, {TAIL_MODELS[f]: TAIL_COLOR[f] for f in TAIL_MODELS},
-               "tail index, $t$ copula, $\\rho$ = 0")]
+               "$t$ copula, $\\rho$ = 0")]
     for fam in ("Gaussian", "t4"):
         keys = {f"$\\rho$ = {r:g}": (fam, r) for r in (0.0, 0.5, 0.9)}
         panels.append((keys, dict(zip(keys, SHADES[fam])), f"{FAMILY[fam]}, over $\\rho$"))
-    for ax, (keys, colors, title) in zip(axes, panels):
-        series = {}
-        for name, k in keys.items():
-            levels, _, X = lm[k]
-            y = tail(levels, X, C_GRID, "P")[:, 0]
-            series[name] = (C_GRID, np.where(y > 1e-14, y, np.nan))
-        plots.curves(ax, series, colors=colors, logx=False, logy=True, step=True)
-        ax.set_ylim(1e-12, 1.5)
-        ax.set_xlim(14, 40.5)
-        ax.set_yticks(10.0 ** np.arange(-12, 1, 2))
-        ax.yaxis.set_major_formatter(mticker.LogFormatterMathtext())
-        ax.set_title(title)
-        ax.set_xlabel("threshold c (\\$/MWh)")
-        ax.legend(loc="lower left")
+    edge = 28.0
+    for col, (keys, colors, title) in enumerate(panels):
+        series = {name: (C_GRID, tail(lm[k][0], lm[k][2], C_GRID, "excess")[:, 0]) for name, k in keys.items()}
+        for row, (lo, hi) in enumerate(((C_GRID[0], edge), (edge, C_GRID[-1]))):
+            ax = axes[row, col]
+            plots.curves(ax, {n: (C_GRID[(C_GRID >= lo) & (C_GRID <= hi)], y[(C_GRID >= lo) & (C_GRID <= hi)])
+                              for n, (_, y) in series.items()}, colors=colors, logx=False)
+            ax.set_xlim(lo, hi)
+            ax.set_ylim(0, 8 if row == 0 else 0.12)
+        axes[0, col].set_title(title)
+        axes[1, col].set_xlabel("threshold c (\\$/MWh)")
+        axes[0, col].legend(loc="upper right")
     levels, _, X = lm["Gaussian", 0.0]
     top = levels[X[:, 0] > 0].max()
-    for ax in axes[:2]:
-        ax.annotate(f"Gaussian: 0\nabove {top:.2f}", (top, 1e-3), xytext=(6, 0), textcoords="offset points",
+    for ax in axes[1, :2]:
+        ax.annotate(f"Gaussian: 0\nabove {top:.2f}", (top, 0), xytext=(8, 14), textcoords="offset points",
                     color=C1, va="center")
-    axes[0].set_ylabel("$P(\\lambda_B > c)$")
+    axes[0, 0].set_ylabel("$E(\\lambda_B - c)^+$ (\\$/MWh)")
+    axes[1, 0].set_ylabel("$E(\\lambda_B - c)^+$ (\\$/MWh)")
     for ext in formats:
         fig.savefig(OUT / f"fig1_exceedance.{ext}", dpi=160)
 
@@ -242,18 +243,83 @@ def main(formats):
     # 6. the body of the tail (c = 25, 30) against tail weight, linear: value +- 1 sd of estimation from N_MAIN days;
     # shaded, the Gaussian's value +- 1 sd, the range 90 days could not tell apart from it
     body = [c for c in pr.THRESHOLDS if c < max(pr.THRESHOLDS)]
-    fig, axes = new_fig(2, len(body), figsize=(6.5, 4.4), sharex=True, layout="constrained")
-    for col, c in enumerate(body):
-        for row, (q, ylabel) in enumerate(((f"P(>{c:g})", f"$P(\\lambda_B > {c:g})$"),
+    fig, axes = new_fig(len(body), 2, figsize=(6.5, 4.4), sharex=True, layout="constrained")
+    for row, c in enumerate(body):
+        for col, (q, ylabel) in enumerate(((f"P(>{c:g})", f"$P(\\lambda_B > {c:g})$"),
                                            (f"excess>{c:g}", f"$E(\\lambda_B - {c:g})^+$ (\\$/MWh)"))):
             ax = axes[row, col]
             y, sd = tail_series(q)
             ax.axhspan(y[0] - sd[0], y[0] + sd[0], color=tcolor[c], alpha=0.1, lw=0)
             plots.band_curves(ax, x, {q: (y, y - sd, y + sd)}, colors={q: tcolor[c]})
-            nu_axis(ax, xlabel=row == 1)
+            nu_axis(ax, xlabel=row == len(body) - 1)
             ax.set_ylabel(ylabel)
     for ext in formats:
         fig.savefig(ROOT / "pjm5_estimation" / f"fig4_tail_body.{ext}", dpi=160)
+    # 7. the price levels and the quantile: the staircase P(LMP_B > c) and the piecewise-linear E(LMP_B - c)+ against c,
+    # both models overlaid, with VaR and CVaR at alpha = 0.99 (3-D, rho = 0); VaR is a level, CVaR can fall between
+    alpha, cx = max(pr.ALPHAS), np.linspace(25.0, 40.0, 3001)
+    models = {"Gaussian": ("Gaussian", C1), "t4": ("$t_4$ copula", C2)}
+    fig, axes = new_fig(1, 2, figsize=(6.5, 3.0), sharex=True, layout="constrained")
+    # (VaR line height, CVaR line height) as axes fractions, and which side the labels go
+    heights = {"Gaussian": (0.72, 0.72), "t4": (0.72, 0.45)}
+    shown = set()
+    for fam, (name, color) in models.items():
+        levels, _, X = lm[fam, 0.0]
+        p = X[:, 0]
+        var = levels[min(np.searchsorted(np.cumsum(p), alpha), len(levels) - 1)]
+        cvar = var + np.maximum(levels - var, 0.0) @ p / (1 - alpha)
+        same = cvar - var <= 0.01
+        shown |= set(np.round(levels[(p > 1e-9) & (levels >= cx[0]) & (levels <= cx[-1])], 3))
+        for ax, kind in zip(axes, ("P", "excess")):
+            y = tail(levels, X, cx, kind)[:, 0]
+            (ax.step(cx, y, where="post", color=color, lw=2) if kind == "P" else ax.plot(cx, y, color=color, lw=2))
+            for x, h, ls, text, side in ((var, heights[fam][0], "--", "VaR" + (" = CVaR" if same else ""), 1),
+                                         (None if same else cvar, heights[fam][1], ":", "CVaR", 1)):
+                if x is None:
+                    continue
+                ax.axvline(x, ymin=0, ymax=h, color=color, lw=1.2, ls=ls)
+                ax.annotate(f"{text} {x:.2f}", (x, h), xycoords=("data", "axes fraction"), xytext=(4 * side, 2),
+                            textcoords="offset points", ha="left" if side > 0 else "right", va="bottom", color=color)
+    for v in sorted(shown):  # price levels (either model): ticks along the bottom edge
+        for ax in axes:
+            ax.plot(v, 0, marker="|", ms=9, mew=1.5, color=INK, transform=ax.get_xaxis_transform(), clip_on=False)
+    axes[0].axhline(1 - alpha, color=INK2, lw=0.8, ls=":")
+    axes[0].annotate(f"1 $-$ $\\alpha$ = {1 - alpha:g}", (cx[-1], 1 - alpha), xytext=(-2, 3),
+                     textcoords="offset points", ha="right", color=INK2)
+    axes[0].set_ylim(0, 0.04)
+    axes[1].set_ylim(0, 0.3)
+    for ax, ylabel, labs in zip(axes, ("$P(\\lambda_B > c)$", "$E(\\lambda_B - c)^+$ (\\$/MWh)"),
+                                (((31.0, 0.0125, "Gaussian", C1, "bottom"), (31.0, 0.0075, "$t_4$ copula", C2, "top")),
+                                 ((37.0, 0.004, "Gaussian", C1, "bottom"), (37.0, 0.04, "$t_4$ copula", C2, "bottom")))):
+        ax.set_xlabel("threshold c (\\$/MWh)")
+        ax.set_ylabel(ylabel)
+        ax.set_xlim(25, 40)
+        for x, y, t, c, va in labs:
+            ax.annotate(t, (x, y), color=c, ha="center", va=va)
+    for ext in formats:
+        fig.savefig(OUT / f"fig3_levels_quantile.{ext}", dpi=160)
+
+    # 8. the fitted spread against the fitted nu over the synthetic 90-day data sets (t4 copula; fitted at rho = 0.5,
+    # the accuracy check's model): the formula's 1-sd ellipse (inverse Fisher information / n) against the scatter
+    label = next(l for _, l in pe.FIT if l.startswith("t4"))
+    _, th0, names = pe.builder(DIM, label)
+    j = [names.index("log_s"), names.index("nu")]
+    T = np.array(fits[(fits.model == label) & (fits.n == N_MAIN)].theta.tolist())[:, j]
+    C = inverse_fisher(DIM, label, names)[np.ix_(j, j)] / N_MAIN
+    fig, ax = new_fig(1, 1, figsize=(4.2, 3.6), layout="constrained")
+    ax.scatter(T[:, 0], T[:, 1], s=14, color=C3, alpha=0.7, lw=0)
+    for cov, centre, color, ls, text in ((C, th0[j], INK, "-", "formula"), (np.cov(T.T), T.mean(0), INK2, "--", "sample")):
+        w, V = np.linalg.eigh(cov)
+        ax.add_patch(plots.Ellipse(tuple(centre), 2 * np.sqrt(w[1]), 2 * np.sqrt(w[0]),
+                                   angle=np.degrees(np.arctan2(V[1, 1], V[0, 1])), fill=False, ec=color, lw=1.3,
+                                   ls=ls, label=f"1-sd ellipse, {text}"))
+    ax.plot(*th0[j], marker="+", ms=10, mew=2, color=INK, ls="none", label="true value")
+    ax.set_xlabel("fitted $\\log s$")
+    ax.set_ylabel("fitted $\\nu$")
+    ax.legend(loc="upper right")
+    print(f"fit scatter: corr formula {C[0, 1] / np.sqrt(C[0, 0] * C[1, 1]):.2f}, sample {np.corrcoef(T.T)[0, 1]:.2f}")
+    for ext in formats:
+        fig.savefig(ROOT / "pjm5_estimation" / f"fig5_fit_scatter.{ext}", dpi=160)
     print(f"wrote figures to {OUT} and {ROOT / 'pjm5_estimation'}")
     plt.show()
 

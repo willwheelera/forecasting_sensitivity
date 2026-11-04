@@ -36,18 +36,17 @@ def main(formats):
 
     # 1. LMP at B over the (load B error, load D error) plane at each candidate operating point
     plevels = price_levels()
-    colors = plots.level_colors(plevels)
     fig, axes = new_fig(1, 3, figsize=(6.5, 2.55), sharey=True, layout="constrained")
     for ax, (name, d) in zip(axes, cm.groupby("point", sort=False)):
         x, y = np.unique(d.xi_B), np.unique(d.xi_D)
         price = d.set_index(["xi_B", "xi_D"]).lmp_B.unstack().loc[x, y].to_numpy()
         sb, sd = STD_FRAC * d.f_B.iloc[0], STD_FRAC * d.f_D.iloc[0]
-        plots.region_map(ax, x, y, price, plevels, colors, ellipses=[(sb, sd), (2 * sb, 2 * sd)])
+        plots.region_map(ax, x, y, price, ellipses=[(sb, sd), (2 * sb, 2 * sd)])
         f = d[["f_B", "f_C", "f_D"]].iloc[0]
         ax.set_title(f"B/C/D = {f.f_B:.0f}/{f.f_C:.0f}/{f.f_D:.0f} MW")
         ax.set_xlabel("load error at B (MW)")
     axes[0].set_ylabel("load error at D (MW)")
-    plots.level_colorbar(fig, axes, plevels, colors, shrink=0.85)
+    plots.price_colorbar(fig, axes, shrink=0.85)
     for ext in formats:
         fig.savefig(OUT / f"fig1_region_maps.{ext}", dpi=160)
 
@@ -105,7 +104,7 @@ def main(formats):
         np.add.at(probs[i], g.level.to_numpy(), g.prob.to_numpy())
         models[i] = (fam, rho, (g.prob * g.lmp_B).sum())
     fig, ax = new_fig(figsize=(5.6, 2.5), layout="constrained")
-    plots.level_bars(ax, [f"{FAMILY[f]}, $\\rho$ = {r:g}" for f, r, _ in models], probs, plevels, colors,
+    plots.level_bars(ax, [f"{FAMILY[f]}, $\\rho$ = {r:g}" for f, r, _ in models], probs, plevels,
                      notes=[f"E = {e:.2f}" for *_, e in models])
     for ext in formats:
         fig.savefig(OUT / f"fig3_levels.{ext}", dpi=160)

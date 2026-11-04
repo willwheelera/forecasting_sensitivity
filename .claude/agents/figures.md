@@ -8,6 +8,7 @@ autoCompactWindow: 200000
 You make and revise figures for this project. Follow CLAUDE.md: palette, one y-axis per chart, general plot types in `figures/plots.py`, and inline saving.
 
 - Only put series on the same axes if the reader is meant to compare them. A quantity on a very different scale gets its own panel.
+- Draw thin black lines on region boundaries in pastel region maps.
 - Show error bars where the question is whether data can resolve a change.
 - Run the script with `MPLBACKEND=Agg uv run python figures/<name>.py --png`. Look at the PNG before reporting.
 - Don't edit `notes/lmp_sensitivity.tex` unless the brief says to; return caption text instead.

@@ -155,6 +155,20 @@ def quantity(label, buses):
     return f"{kind} {bound} at {PJM5_BUSES[i]}"
 
 
+def event_label(sides):
+    """(inner region, label) from {region: (offset <= 0, facet label)} of the facets on one boundary.
+
+    The label names what changes when crossing outward: the inner facet's variable reaching its bound, except
+    that when the outer facet is 'shedding starts' (the same hyperplane seen from the shedding region) it is
+    that, since crossing outward is where shedding starts."""
+    inner = min(sides, key=lambda r: sides[r][0])
+    outer = [v[1] for r, v in sides.items() if r != inner]
+    if outer and (outer[0][0], outer[0][-1]) == ("shed", "lower") or (
+            outer and isinstance(outer[0], str) and outer[0].startswith("shedding starts")):
+        return inner, outer[0]
+    return inner, sides[inner][1]
+
+
 def boundaries(rm):
     """Group crossed facets by the pair of regions they separate.
 
@@ -172,11 +186,120 @@ def boundaries(rm):
                 layer = max(r.layer, rm.regions[s].layer, 1)
             else:
                 key, layer = (ri, -1), r.layer + 1
-            b = out.setdefault(key, dict(regions=key, layer=layer, label=None, members=[], inner=None))
+            b = out.setdefault(key, dict(regions=key, layer=layer, label=None, members=[], inner=None, sides={}))
             b["members"].append((ri, fi))
-            if b["inner"] is None or r.layer < rm.regions[b["inner"]].layer:
-                b["inner"], b["label"] = ri, fa.label
+            # inner = the side the forecast (origin) is on: the facet's offset is positive seen from that region
+            # (BFS layer is not reliable: a region one layer out can lie beyond its neighbour)
+            b["sides"][ri] = (fa.offset <= 0, fa.label)
+    for b in out.values():
+        b["inner"], b["label"] = event_label(b["sides"])
     return out
+
+
+TABLE_HEAD = "## Boundary terms in the arrow figure (2-D, rho 0)"
+EVENT = {"line A-B at +limit": "A–B congests", "shedding starts at B": "shedding at B"}
+
+
+def boundary_table(con):
+    """Markdown lines of the per-boundary terms of dE[LMP_B]/dtheta, 2-D at rho 0, Gaussian and t4 copula.
+
+    Same boundaries and grouping as the notes' figure of boundary terms (figures/pjm5_flux.py): those with a
+    term of at least 2% of the largest, then the rest summed into "all other boundaries"; the overlap
+    corrections are in the total only. Built from contributions.parquet alone, so it needs no OPF solves.
+    """
+    fams = ("Gaussian", f"t{NU:g}")
+    params = (("bias_B", "bias at B ($/MWh/MW)"), ("bias_D", "bias at D ($/MWh/MW)"), ("log_s", "spread s ($/MWh)"))
+    d = con[(con.dim == 2) & (con.rho == 0) & con.family.isin(fams)]
+    w = d.pivot_table(index=["boundary", "layer", "label", "lmp_from", "lmp_to"], columns=["param", "family"],
+                      values="value", aggfunc="sum").fillna(0.0)
+    big = (w.abs() >= 0.02 * w.abs().max()).any(axis=1) & (w.index.get_level_values("boundary") != "overlaps")
+    shown, rest = w[big].sort_index(level=["layer", "lmp_from"]), w[~big].sum()
+    out = [TABLE_HEAD, "",
+           "Each row is a boundary between two regions, named by the event at it, with the LMP at B inside (inner, "
+           "toward the forecast) and outside it. Entries are its contribution to dE[LMP_B]/dtheta for each model, "
+           "in the units of the column header. 'all other boundaries' sums those with every term below 2% of the "
+           "largest; the total includes the overlap corrections.", "",
+           "| layer | boundary | LMP_B inner → outer ($/MWh) | " + " | ".join(
+               f"{lab}: {f}" for _, lab in params for f in fams) + " |",
+           "|---|---|---|" + "---|" * (len(params) * len(fams))]
+    cell = lambda v: " | ".join(f"{v[p, f]:+.4f}" for p, _ in params for f in fams)  # noqa: E731
+    for (_, layer, lab, a, b), v in shown.iterrows():
+        out.append(f"| {layer} | {EVENT.get(lab, lab)} | {a:.2f} → {b:.2f} | {cell(v)} |")
+    out.append(f"| | all other boundaries | | {cell(rest)} |")
+    out.append(f"| | total | | {cell(w.sum())} |")
+    return out
+
+
+def layer_section(con):
+    """Markdown lines of the per-layer boundary tables (from contributions.parquet alone)."""
+    out = []
+    out.append("## Which boundaries carry the sensitivity\n")
+    out.append("Each boundary's term is (price jump) x (flux). Layer = how many regions out from the forecast "
+           "region (its own facets are layer 1). Boundaries whose terms are all below 1% of the largest "
+           "are omitted.\n")
+    for dim in DIMS:
+        for fam, rho in ((f"Gaussian", 0.0), (f"t{NU:g}", 0.0), ("Gaussian", 0.9)):
+            d = con[(con.dim == dim) & (con.family == fam) & (con.rho == rho)]
+            w = d.pivot_table(index=["boundary", "layer", "label", "lmp_from", "lmp_to"], columns="param",
+                              values="value", sort=False).reset_index()
+            pcols = [c for c in w.columns if c.startswith("bias") or c == "log_s"]
+            big = (w[pcols].abs() > 0.01 * w[pcols].abs().max()).any(axis=1)
+            w = w[big].sort_values("layer")
+            out.append(f"### {dim}-D, {fam}, rho {rho:g}\n")
+            out.append("| layer | boundary (from the inner region) | LMP_B from → to | " + " | ".join(pcols) + " |")
+            out.append("|---|---|---|" + "---|" * len(pcols))
+            for r_ in w.itertuples():
+                vals = " | ".join(f"{getattr(r_, c):+.4f}" for c in pcols)
+                out.append(f"| {r_.layer} | {r_.label} | {r_.lmp_from:.2f} → {r_.lmp_to:.2f} | {vals} |")
+            cum = d.groupby(["param", "layer"]).value.sum().groupby(level=0).cumsum().unstack(0)[pcols]
+            out.append("\nCumulative over layers: " + "; ".join(
+                f"≤ {L}: " + ", ".join(f"{c} {cum.loc[L, c]:+.4f}" for c in pcols) for L in cum.index[:4]) + "\n")
+
+    return out
+
+
+def fix_inner(con):
+    """Re-orient lmp_from/lmp_to and label of saved contributions so 'from' is the side toward the forecast
+    (smaller layer, ties broken by the sign of the facet offset), from facets.parquet and regions.parquet only."""
+    fac = pd.read_parquet(OUT / "facets.parquet")
+    reg = pd.read_parquet(OUT / "regions.parquet").set_index(["dim", "region"])
+    sides = {}  # (dim, key) -> {region: (offset <= 0, label)}
+    for f in fac.itertuples():
+        if not f.crossed or len(f.neighbors) != 1:
+            continue
+        a, b = f.region, int(f.neighbors[0])
+        sides.setdefault((f.dim, str((min(a, b), max(a, b)))), {})[a] = (f.offset <= 0, f.label)
+    con = con.copy()
+    for (dim, key), sd in sides.items():
+        a, lab = event_label(sd)
+        b = next((r for r in sd if r != a), None)
+        if b is None:  # one side was not crossed; take the neighbour from the key
+            b = next(r for r in eval(key) if r != a)
+        m = (con.dim == dim) & (con.boundary == key)
+        con.loc[m, ["lmp_from", "lmp_to", "label"]] = [reg.lmp_B[dim, a], reg.lmp_B[dim, b], lab]
+    return con
+
+
+def patch_summary():
+    """Insert or replace the boundary table in the existing summary.md, from contributions.parquet only
+    (no OPF solves): `python -m experiments.pjm5_flux --table`. The rest of the file is left unchanged."""
+    path = OUT / "summary.md"
+    text = path.read_text()
+    con = fix_inner(pd.read_parquet(OUT / "contributions.parquet"))
+    con.to_parquet(OUT / "contributions.parquet")
+    sec = "## Which boundaries carry the sensitivity"
+    i, j = text.index(sec), text.index(TABLE_HEAD) if TABLE_HEAD in text else text.index(f"Seed {SEED}.")
+    text = text[:i].rstrip("\n") + "\n\n" + "\n".join(layer_section(con)) + "\n" + text[j:]
+    block = "\n".join(boundary_table(con)) + "\n\n"
+    if TABLE_HEAD in text:
+        i = text.index(TABLE_HEAD)
+        j = text.find("\n## ", i + 1)
+        j = j + 1 if j >= 0 else text.index(f"Seed {SEED}.")
+        text = text[:i] + block + text[j:]
+    else:
+        i = text.index(f"Seed {SEED}.")
+        text = text[:i] + block + text[i:]
+    path.write_text(text)
 
 
 def main():
@@ -378,32 +501,17 @@ def main():
             report(f"| {dim}-D | {fam} | {rho:g} | {p} | {nf} | {lr.se * np.sqrt(lr.n / nf):.3f} | "
                    f"{lr.n * (lr.se / (0.01 * abs(m.value[ref]))) ** 2:,.0f} |")
 
-    report("\n## Which boundaries carry the sensitivity\n")
-    report("Each boundary's term is (price jump) x (flux). Layer = how many regions out from the forecast "
-           "region (its own facets are layer 1). Boundaries whose terms are all below 1% of the largest "
-           "are omitted.\n")
-    for dim in DIMS:
-        for fam, rho in ((f"Gaussian", 0.0), (f"t{NU:g}", 0.0), ("Gaussian", 0.9)):
-            d = con[(con.dim == dim) & (con.family == fam) & (con.rho == rho)]
-            w = d.pivot_table(index=["boundary", "layer", "label", "lmp_from", "lmp_to"], columns="param",
-                              values="value", sort=False).reset_index()
-            pcols = [c for c in w.columns if c.startswith("bias") or c == "log_s"]
-            big = (w[pcols].abs() > 0.01 * w[pcols].abs().max()).any(axis=1)
-            w = w[big].sort_values("layer")
-            report(f"### {dim}-D, {fam}, rho {rho:g}\n")
-            report("| layer | boundary (from the inner region) | LMP_B from → to | " + " | ".join(pcols) + " |")
-            report("|---|---|---|" + "---|" * len(pcols))
-            for r_ in w.itertuples():
-                vals = " | ".join(f"{getattr(r_, c):+.4f}" for c in pcols)
-                report(f"| {r_.layer} | {r_.label} | {r_.lmp_from:.2f} → {r_.lmp_to:.2f} | {vals} |")
-            cum = d.groupby(["param", "layer"]).value.sum().groupby(level=0).cumsum().unstack(0)[pcols]
-            report("\nCumulative over layers: " + "; ".join(
-                f"≤ {L}: " + ", ".join(f"{c} {cum.loc[L, c]:+.4f}" for c in pcols) for L in cum.index[:4]) + "\n")
-
+    for line in layer_section(con):
+        report(line)
+    for line in boundary_table(con):
+        report(line)
+    report()
     report(f"Seed {SEED}.")
     (OUT / "summary.md").write_text("\n".join(lines) + "\n")
     print(f"\nwrote {OUT}")
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+
+    patch_summary() if "--table" in sys.argv else main()

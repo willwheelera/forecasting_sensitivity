@@ -8,10 +8,9 @@ order unless the caller passes them, so an entity keeps its color across plots.
 
 import matplotlib.ticker as mticker
 import numpy as np
-from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.patches import Ellipse
 
-from figures.style import C1, C2, C3, INK, INK2, LEVEL_RAMP, SEQ_BLUE, SURFACE
+from figures.style import C1, C2, C3, INK, INK2, PRICE_CMAP, PRICE_NORM, SEQ_BLUE, SURFACE
 
 SERIES = (C1, C2, C3, INK2)
 
@@ -41,30 +40,27 @@ def price_map(ax, x, price, breakpoints=(), notes=(), color=C1, symlog=True):
     return ax
 
 
-def level_colors(levels, ramp=LEVEL_RAMP):
-    """(L, 4) fill colors for sorted price levels (L,), evenly spaced along `ramp` by rank.
+def price_colors(price):
+    """(..., 4) fill colors for LMPs `price` ($/MWh, any shape), from the fixed PRICE_CMAP / PRICE_NORM of style.py."""
+    return PRICE_CMAP(PRICE_NORM(np.asarray(price, float)))
 
-    An ordinal scale: neighbouring prices such as 21.74 and 23.68 stay as distinct as 15 and 21.74.
+
+def price_colorbar(fig, axes, label="LMP at B ($/MWh)", **kw):
+    """One colorbar of the fixed price colormap, shared by `axes` (an axes or an array of them) in `fig`.
+
+    Pass kw such as shrink=0.85 or location="right" on to fig.colorbar.
     """
-    return LinearSegmentedColormap.from_list("levels", ramp)(np.linspace(0, 1, len(levels)))
+    from matplotlib.cm import ScalarMappable
+
+    cb = fig.colorbar(ScalarMappable(PRICE_NORM, PRICE_CMAP), ax=axes, label=label, **kw)
+    cb.ax.tick_params(labelsize="small", colors=INK2)
+    cb.outline.set_visible(False)
+    return cb
 
 
 def level_index(price, levels):
     """Index into sorted `levels` (L,) of each price (any shape), to 0.01 $/MWh; prices outside clip to the ends."""
     return np.clip(np.searchsorted(np.round(levels, 2), np.round(price, 2)), 0, len(levels) - 1)
-
-
-def level_colorbar(fig, ax, levels, colors, label="LMP at B ($/MWh)", **kw):
-    """Colorbar of discrete price levels: one equal block per level, labelled with its price."""
-    from matplotlib.cm import ScalarMappable
-    from matplotlib.colors import BoundaryNorm, ListedColormap
-
-    sm = ScalarMappable(BoundaryNorm(np.arange(len(levels) + 1) - 0.5, len(levels)), ListedColormap(colors))
-    cb = fig.colorbar(sm, ax=ax, ticks=np.arange(len(levels)), label=label, **kw)
-    cb.set_ticklabels([f"{v:.2f}" for v in levels])
-    cb.ax.tick_params(length=0, labelsize="small", colors=INK2)
-    cb.outline.set_visible(False)
-    return cb
 
 
 def sd_ellipses(ax, ellipses):
@@ -73,30 +69,121 @@ def sd_ellipses(ax, ellipses):
     ellipses: (rx, ry) half-axes, e.g. 1 and 2 standard deviations (named in the caption, not on the plot).
     """
     for rx, ry in ellipses:
-        ax.add_patch(Ellipse((0, 0), 2 * rx, 2 * ry, fill=False, ec=INK, lw=1.0, ls=(0, (4, 2.5))))
+        ax.add_patch(Ellipse((0, 0), 2 * rx, 2 * ry, fill=False, ec=INK, lw=0.6, ls=(0, (4, 2.5))))
     ax.plot(0, 0, "+", color=INK, ms=7, mew=1.2)
 
 
-def region_map(ax, x, y, price, levels, colors, ellipses=()):
+def region_map(ax, x, y, price, ellipses=()):
     """Piecewise-constant LMP over a plane of two load errors.
 
     x: (nx,), y: (ny,) grids (MW); price: (nx, ny) LMP ($/MWh), price[i, j] at (x[i], y[j]).
-    Each region is filled with the color of its price level (levels (L,), colors (L, 4) from
-    level_colors; read through level_colorbar), boundaries are thin lines. ellipses: (rx, ry)
+    Each region is filled with the color of its price (price_colors; read through price_colorbar),
+    boundaries are thin lines. ellipses: (rx, ry)
     half-axes of error-density contours centred on the forecast (0, 0), e.g. 1 and 2 sd.
     """
-    from matplotlib.colors import BoundaryNorm, ListedColormap
-
     Z = np.round(price, 2).T  # (ny, nx), as pcolormesh expects
-    ax.pcolormesh(x, y, level_index(Z, levels), cmap=ListedColormap(colors),
-                  norm=BoundaryNorm(np.arange(len(levels) + 1) - 0.5, len(levels)), shading="nearest", rasterized=True)
+    ax.pcolormesh(x, y, Z, cmap=PRICE_CMAP, norm=PRICE_NORM, shading="nearest", rasterized=True)
     present = np.unique(Z)
     if len(present) > 1:
-        ax.contour(x, y, Z, levels=0.5 * (present[:-1] + present[1:]), colors=INK2, linewidths=0.6)
+        ax.contour(x, y, Z, levels=0.5 * (present[:-1] + present[1:]), colors=INK, linewidths=0.5)
     sd_ellipses(ax, ellipses)
     ax.set_aspect("equal")
     ax.grid(False)
     return ax
+
+
+def region_polygons(ax, polygons, prices, window):
+    """Fill convex polygons of a 2-D error plane by price level, clipped to window = (xlo, xhi, ylo, yhi) (MW).
+
+    polygons: list of (V, 2) vertex arrays (MW); prices: (len(polygons),) $/MWh, colored by price_colors.
+    Polygons have thin ink outlines and are clipped by the axes limits, set to the window.
+    """
+    from matplotlib.patches import Polygon
+
+    for poly, price in zip(polygons, prices):
+        c = poly.mean(0)
+        poly = poly[np.argsort(np.arctan2(*(poly - c).T[::-1]))]  # counterclockwise about the centroid
+        ax.add_patch(Polygon(poly, closed=True, fc=price_colors(price), ec=INK, lw=0.5, clip_on=True))
+    ax.set_xlim(*window[:2]), ax.set_ylim(*window[2:])
+    ax.set_aspect("equal")
+    ax.grid(False)
+    return ax
+
+
+def clip_segment(p, q, window):
+    """Part of the segment p -> q (2,) inside window = (xlo, xhi, ylo, yhi), or None if it misses it (Liang-Barsky)."""
+    p, q = np.asarray(p, float), np.asarray(q, float)
+    d, t0, t1 = q - p, 0.0, 1.0
+    for k, (lo, hi) in enumerate((window[:2], window[2:])):
+        if abs(d[k]) < 1e-12:
+            if not lo <= p[k] <= hi:
+                return None
+            continue
+        ta, tb = sorted(((lo - p[k]) / d[k], (hi - p[k]) / d[k]))
+        t0, t1 = max(t0, ta), min(t1, tb)
+    return None if t0 >= t1 else (p + t0 * d, p + t1 * d)
+
+
+def boundary_arrows(ax, segments, directions, counts, colors, window, areas):
+    """Arrowheads along region boundaries, pointing in the direction probability moves across each.
+
+    segments: (K, 2, 2) endpoints (MW); directions: (K, 2) unit vectors across each segment; counts: (K,)
+    integer number of arrowheads on each (evenly spaced along the part of the segment inside window);
+    colors: (K,) colors; areas: (K,) combined area of each boundary's heads (MW^2), shared equally, so a head
+    on boundary k has area areas[k] / counts[k]. A head is an isosceles triangle with width 0.8 x length
+    (area 0.4 x length^2); the axes are equal-aspect, so data units are drawn units.
+    The caller picks the area one unit of contribution buys.
+    Returns the heads as (centre (2,), unit direction (2,)) pairs, in data (= display) space, for checking.
+    """
+    from matplotlib.patches import Polygon
+
+    heads = []
+    for (p, q), d, n, c, area in zip(segments, directions, counts, colors, areas):
+        clipped = clip_segment(p, q, window)
+        if clipped is None or n < 1:
+            continue
+        a, b = clipped
+        d = np.asarray(d, float)
+        size = np.sqrt(area / n / 0.4)  # head length
+        perp = np.array([-d[1], d[0]])
+        for t in (np.arange(n) + 0.5) / n:
+            m = a + t * (b - a)
+            tri = np.array([m + 0.5 * size * d, m - 0.5 * size * d + 0.4 * size * perp,
+                            m - 0.5 * size * d - 0.4 * size * perp])
+            ax.add_patch(Polygon(tri, closed=True, fc=c, ec=SURFACE, lw=0.15, clip_on=True, zorder=3))
+            heads.append((m, d))
+    return heads
+
+
+def velocity_field(ax, points, velocities, scale=1.0, color=INK2):
+    """Light field of thin arrows: the velocity of a sample at each point.
+
+    points, velocities: (K, 2) in the plane's units (MW per unit of the parameter); each arrow is drawn
+    from its point with length `scale` x velocity (the axes are equal-aspect, so also its drawn length).
+    """
+    points, v = np.asarray(points, float), scale * np.asarray(velocities, float)
+    ax.quiver(points[:, 0], points[:, 1], v[:, 0], v[:, 1], angles="xy", scale_units="xy", scale=1, color=color,
+              alpha=0.7, width=0.0035, headwidth=4, headlength=4.5, headaxislength=4, pivot="tail", zorder=2)
+
+
+def crossing_marks(ax, points, directions, colors, length=14.0):
+    """Mark the way probability crosses a boundary: a short bold arrow through each boundary point
+    `points` (K, 2) (MW) along the unit direction `directions` (K, 2), starting a quarter of its length
+    behind the boundary; colors (K,). A thin surface-coloured halo keeps it apart from fills and field arrows.
+    """
+    import matplotlib.patheffects as pe
+
+    for m, d, c in zip(np.asarray(points, float), np.asarray(directions, float), colors):
+        ax.annotate("", xy=m + length * d, xytext=m - 0.25 * length * d, zorder=5,
+                    arrowprops=dict(arrowstyle="-|>", color=c, lw=1.6, shrinkA=0, shrinkB=0, mutation_scale=9,
+                                    path_effects=[pe.Stroke(linewidth=3.2, foreground=SURFACE), pe.Normal()]))
+
+
+def mass_contours(ax, x, y, dens, levels, color=INK):
+    """Dashed contours of a 2-D error density dens (len(x), len(y)) on the grid x, y (MW) at density
+    `levels` (increasing), e.g. those enclosing 90% and 50% of the probability; the forecast (0, 0) marked +."""
+    ax.contour(x, y, dens.T, levels=levels, colors=color, linewidths=0.9, linestyles=[(0, (4, 2.5))])
+    ax.plot(0, 0, "+", color=color, ms=7, mew=1.2)
 
 
 def densities(ax, x, dists, center=0.0, colors=SERIES):
@@ -263,13 +350,14 @@ def ray_terms_by_angle(ax, angle, series, samples=(), colors=None):
     return ax
 
 
-def level_bars(ax, labels, probs, levels, colors, notes=(), label_min=0.07):
+def level_bars(ax, labels, probs, levels, notes=(), label_min=0.07):
     """Distribution of a discrete price as one stacked horizontal bar per model, top to bottom.
 
     labels: (M,) model names; probs: (M, L) level probabilities, columns in the order of levels
-    (L,), filled with colors (L, 4) (level_colors); a segment of probability >= label_min is labelled
+    (L,), filled by price_colors(levels); a segment of probability >= label_min is labelled
     with its price. notes: (M,) texts written to the right of each bar (e.g. its expected price).
     """
+    colors = price_colors(levels)
     y = np.arange(len(labels))[::-1]
     left = np.zeros(len(labels))
     for j in range(probs.shape[1]):
