@@ -63,7 +63,7 @@ from scipy.stats import qmc
 from experiments import default_workers
 from experiments import pjm5_flux as fx
 from experiments import pjm5_sampling as ps
-from experiments.pjm5_models import FORECAST, PRICE_BUS
+from experiments.pjm5_models import FORECAST, NU, PRICE_BUS
 from lmpsens import regions
 from lmpsens.dcopf import pjm5bus
 from lmpsens.exact1d import find_breakpoints
@@ -78,6 +78,9 @@ BLOCK, BATCH = 256, 16  # replicates per block (one pool task), replicates per s
 N_BLOCKS = 16  # default of --blocks
 THRESHOLDS = (25.0, 30.0, 35.0)  # $/MWh, P(LMP_B > c); 35 is above A-B congestion (33.51): scarcity
 ALPHAS = (0.9, 0.99)
+# further tail indices (t copula, rho = 0): with NU, 4 to 32 in steps of about one octave, roughly even steps in log tail
+# prob; kept in the order added, since the 3-D references draw each model's directions in turn from one stream
+NU_EXTRA = (8.0, 16.0, 6.0, 32.0)
 LEVEL_TOL = 1e-6  # $/MWh: LMPs closer than this are one level
 MIN_LEVEL_P = 1e-6  # levels checked one by one against the references: reference p_v at least this
 SETTINGS = ["version", "seed", "dim", "family", "rho", "n_dir", "n_rad", "tail", "block_size", "batch_size"]
@@ -92,7 +95,10 @@ def report(s=""):
 
 
 def model_list(dim):
-    """[(label, family, rho, dist, tangents, names)] at theta_0; 1-D: Gaussian and t4 only, no rho."""
+    """[(label, family, rho, dist, tangents, names)] at theta_0; 1-D: Gaussian and t copulas only, no rho.
+
+    The pjm5_flux models, then the Student-t copula at rho = 0 with each tail index in NU_EXTRA (appended
+    last, so the earlier models' reference streams are unchanged)."""
     P, std, _ = fx.setup(dim)
     out = []
     for fam, rho, build, th0, names, _ in fx.models(dim, std):
@@ -103,6 +109,11 @@ def model_list(dim):
             keep = [j for j, n in enumerate(names) if n != "rho"]
             names, tan = [names[j] for j in keep], [tan[j] for j in keep]
         out.append((f"{fam}, rho {rho:g}", fam, rho, build(th0), tan, names))
+        if fam == f"t{NU:g}" and rho == 0:
+            t_copula = build, th0, names, tan
+    build, th0, names, tan = t_copula
+    for nu in NU_EXTRA:
+        out.append((f"t{nu:g}, rho 0", f"t{nu:g}", 0.0, build(np.r_[th0[:-1], nu]), tan, names))
     return out
 
 
@@ -180,7 +191,7 @@ def run(n_blocks, workers):
 # ------------------------------------------------------------------ references
 
 
-def refs_1d(net):
+def refs_1d(net, skip=()):
     P, std, _ = fx.setup(1)
     sd = std[0]
     pc = find_breakpoints(lambda x: net.solve(FORECAST + P[:, 0] * x).lmp[PRICE_BUS], -fx.BOX_SD * sd,
@@ -188,6 +199,9 @@ def refs_1d(net):
     edges, lev = np.r_[-fx.BOX_SD, pc.breakpoints / sd, fx.BOX_SD], pc.levels.ravel()
     rows = []
     for label, fam, rho, d, tan, names in model_list(1):
+        if (1, fam, rho) in skip:
+            continue
+
         def f(w):
             logp, sc = d.scores(sd * w[:, None], tan)
             return np.exp(logp)[:, None] * np.column_stack([np.ones(len(w)), sc]) * sd
@@ -208,10 +222,12 @@ def explored(net, dim):
     return ext, sign, np.array([r.lmp[PRICE_BUS] for r in ext.regions]), std
 
 
-def refs_2d(net):
+def refs_2d(net, skip=()):
     ext, sign, lam, _ = explored(net, 2)
     rows = []
     for label, fam, rho, d, tan, names in model_list(2):
+        if (2, fam, rho) in skip:
+            continue
         M = sign[:, None] * np.array([regions.region_moments(d, tan, r.vertices, np.zeros(2), d.cov)
                                       for r in ext.regions])
         rows += [dict(dim=2, family=fam, rho=rho, rep=0, level=v, p=M[j, 0],
@@ -219,13 +235,15 @@ def refs_2d(net):
     return rows
 
 
-def refs_3d(net):
+def refs_3d(net, skip=()):
     ext, sign, lam, std = explored(net, 3)
     levels = np.unique(lam)
     rng, rows = np.random.default_rng([SEED, 3]), []
     for label, fam, rho, d, tan, names in model_list(3):
         for rep in range(fx.RAY_REPS):
             z = stats.norm.ppf(qmc.Sobol(3, scramble=True, seed=rng).random_base2(fx.RAY_LOG2N))
+            if (3, fam, rho) in skip:  # drawn anyway, so every model's directions match a full run
+                continue
             u = z / np.linalg.norm(z, axis=1, keepdims=True)
             r_stop = regions.ray_stop(d, tan, u, fx.REF_TOL, fx.VOLL, np.r_[std, np.ones(len(tan) - 3)])
             G = np.array([regions.ray_integrals(ext, sign * (lam == v), d, tan, u, fx.REF_NODES, r_stop).mean(0)
@@ -236,16 +254,21 @@ def refs_3d(net):
             G[i0] = np.r_[1.0, np.zeros(len(tan))] - np.delete(G, i0, 0).sum(0)
             rows += [dict(dim=3, family=fam, rho=rho, rep=rep, level=v, p=g[0],
                           **{"d_" + n: g[1 + i] for i, n in enumerate(names)}) for v, g in zip(levels, G)]
-        print(f"3-D reference {label} done")
+        if (3, fam, rho) not in skip:
+            print(f"3-D reference {label} done")
     return rows
 
 
 def references(refresh=False):
+    """Reference level probabilities; only models missing from refs.parquet are computed (all with refresh)."""
     path = OUT / "refs.parquet"
-    if path.exists() and not refresh:
-        return pd.read_parquet(path)
+    old = pd.DataFrame() if refresh or not path.exists() else pd.read_parquet(path)
+    skip = set() if old.empty else set(old[["dim", "family", "rho"]].itertuples(index=False, name=None))
+    if all((d, fam, rho) in skip for d in DIMS for _, fam, rho, *_ in model_list(d)):
+        return old
     net = pjm5bus()
-    df = pd.DataFrame(refs_1d(net) + refs_2d(net) + refs_3d(net))
+    df = pd.concat([old, pd.DataFrame(refs_1d(net, skip) + refs_2d(net, skip) + refs_3d(net, skip))],
+                   ignore_index=True)
     df.to_parquet(path, index=False)
     return df
 

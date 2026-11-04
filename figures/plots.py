@@ -309,6 +309,50 @@ def grouped_hbars(ax, labels, series, colors=None, rules=()):
     return ax
 
 
+def heat_table(ax, Z, rows, cols, norm, cmap, fmt, rules=(), blank="–", text=None):
+    """A small matrix of values as shaded cells, each also written as text; NaN cells left blank.
+
+    Z: (R, C) values; rows, cols: labels (rows top to bottom); norm, cmap: the shading (e.g. a
+    BoundaryNorm with a few steps of a one-hue ramp); fmt: value -> text. Text is white on dark
+    cells. rules: row indices above which a separator is drawn between groups of rows. text: (R, C)
+    strings written in place of fmt where not None, also on NaN (unshaded) cells, e.g. a column of
+    the quantities' own values beside their shaded errors.
+    """
+    masked = np.ma.masked_invalid(Z)
+    im = ax.imshow(masked, cmap=cmap, norm=norm, aspect="auto")
+    for (i, j), v in np.ndenumerate(Z):
+        r, g, b, _ = im.to_rgba(v) if np.isfinite(v) else (1, 1, 1, 1)
+        dark = 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.5  # relative luminance
+        s_ = text[i][j] if text is not None and text[i][j] is not None else fmt(v) if np.isfinite(v) else blank
+        ax.text(j, i, s_, ha="center", va="center", fontsize="small", color=SURFACE if dark else INK)
+    for r in rules:
+        ax.axhline(r - 0.5, color=SURFACE, lw=2.5)
+    ax.set_xticks(np.arange(len(cols)), cols)
+    ax.set_yticks(np.arange(len(rows)), rows)
+    ax.xaxis.tick_top()
+    ax.tick_params(length=0)
+    ax.grid(False)
+    for side in ax.spines.values():
+        side.set_visible(False)
+    return im
+
+
+def band_curves(ax, x, series, colors=None, logy=False):
+    """Values at a few model settings, joined by a line, each with an error bar (e.g. +-1 sd of estimation error).
+
+    x: (m,) positions of the settings; series: {label: (y (m,), lo (m,), hi (m,))}. On a log axis,
+    points with y <= 0 are left out (the caller can mark them).
+    """
+    colors = colors or dict(zip(series, SERIES))
+    for label, (y, lo, hi) in series.items():
+        ok = y > 0 if logy else np.isfinite(y)
+        ax.vlines(x[ok], lo[ok], hi[ok], color=colors[label], lw=5, alpha=0.3)
+        ax.plot(x[ok], y[ok], color=colors[label], lw=2, marker="o", ms=5.5, mew=1.5, label=label)
+    if logy:
+        ax.set_yscale("log")
+    return ax
+
+
 def quantile_boxes(ax, x, samples, color=C1, width=0.25, logx=False):
     """Spread of samples at each position: box 25-75%, whiskers 5-95%, line at the median.
 

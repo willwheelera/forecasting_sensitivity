@@ -11,21 +11,24 @@ import argparse
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+import matplotlib.ticker as mticker
 import numpy as np
 import pandas as pd
+from matplotlib.colors import BoundaryNorm, ListedColormap
 
 from experiments import pjm5_flux as fx
 from experiments import pjm5_risk as pr
 from experiments import pjm5_estimation as pe
 from experiments.pjm5_estimation import BIAS_SD, N_MAIN
 from figures import plots
-from figures.style import C1, C2, C3, INK, INK2, SEQ_BLUE, new_fig, paper_fonts
+from figures.style import C1, C2, C3, INK, INK2, SEQ_BLUE, SURFACE, new_fig, paper_fonts
 
 ROOT = Path(__file__).resolve().parents[1] / "results"
 OUT = ROOT / "pjm5_risk"
 DIM = 3
 FAMILY = {"Gaussian": "Gaussian", "t4": "$t_4$ copula", "t4 elliptical": "elliptical $t_4$"}
-FAMILY_COLOR = {"Gaussian": C1, "t4": C2, "t4 elliptical": C3}
+TAIL_MODELS = {"Gaussian": "Gaussian", "t16": "$\\nu$ = 16", "t8": "$\\nu$ = 8", "t4": "$\\nu$ = 4"}  # rho = 0
+TAIL_COLOR = {"Gaussian": C1, "t16": "#8fd9bb", "t8": C3, "t4": "#0d6e4b"}  # t copula: darker = heavier tail
 SHADES = {"Gaussian": (SEQ_BLUE[1], C1, SEQ_BLUE[5]), "t4": ("#f6b38c", C2, "#a8431b")}  # rho 0, 0.5, 0.9
 C_GRID = np.linspace(15.0, 40.0, 2001)  # thresholds ($/MWh)
 GROUPS = {"bias (B, C, D)": ("bias_B", "bias_C", "bias_D"), "spread $s$": ("log_s",), "$\\nu$": ("nu",),
@@ -61,8 +64,8 @@ def main(formats):
 
     # 1. exceedance curves P(LMP_B > c): the three families at rho = 0, then each copula family over rho
     fig, axes = new_fig(1, 3, figsize=(6.5, 2.6), sharey=True, layout="constrained")
-    panels = [({FAMILY[f]: (f, 0.0) for f in FAMILY}, {FAMILY[f]: FAMILY_COLOR[f] for f in FAMILY},
-               "the three families, $\\rho$ = 0")]
+    panels = [({TAIL_MODELS[f]: (f, 0.0) for f in TAIL_MODELS}, {TAIL_MODELS[f]: TAIL_COLOR[f] for f in TAIL_MODELS},
+               "tail index, $t$ copula, $\\rho$ = 0")]
     for fam in ("Gaussian", "t4"):
         keys = {f"$\\rho$ = {r:g}": (fam, r) for r in (0.0, 0.5, 0.9)}
         panels.append((keys, dict(zip(keys, SHADES[fam])), f"{FAMILY[fam]}, over $\\rho$"))
@@ -76,6 +79,7 @@ def main(formats):
         ax.set_ylim(1e-12, 1.5)
         ax.set_xlim(14, 40.5)
         ax.set_yticks(10.0 ** np.arange(-12, 1, 2))
+        ax.yaxis.set_major_formatter(mticker.LogFormatterMathtext())
         ax.set_title(title)
         ax.set_xlabel("threshold c (\\$/MWh)")
         ax.legend(loc="lower left")
@@ -84,7 +88,7 @@ def main(formats):
     for ax in axes[:2]:
         ax.annotate(f"Gaussian: 0\nabove {top:.2f}", (top, 1e-3), xytext=(6, 0), textcoords="offset points",
                     color=C1, va="center")
-    axes[0].set_ylabel("P(LMP at B > c)")
+    axes[0].set_ylabel("$P(\\lambda_B > c)$")
     for ext in formats:
         fig.savefig(OUT / f"fig1_exceedance.{ext}", dpi=160)
 
@@ -163,6 +167,70 @@ def main(formats):
     axes[1].set_ylabel("fitted $\\nu$")
     for ext in formats:
         fig.savefig(ROOT / "pjm5_estimation" / f"fig1_fit_check.{ext}", dpi=160)
+    # 4. which statistic is sensitive to which parameter, in $/MWh: the sd of each statistic from the estimation
+    # error of one parameter group from N_MAIN days (pjm5_estimation), rho = 0, Gaussian and t4
+    groups = pd.read_parquet(ROOT / "pjm5_estimation" / "groups.parquet")
+    groups = groups[(groups.dim == pe.TAIL_DIM) & (groups.n == N_MAIN)]
+    rows = [("E", "$E\\lambda_B$")] + [(f"excess>{c:g}", f"$E(\\lambda_B - {c:g})^+$") for c in pr.THRESHOLDS]
+    rows += [(f"CVaR{a:g}", f"CVaR$_{{{a:g}}}$") for a in pr.ALPHAS]
+    cols = {"bias": "bias\n$\\mu$", "log_s": "spread\n$s$", "rho": "corr.\n$\\rho$", "nu": "tail\n$\\nu$",
+            "all": "joint"}
+    bins = [0.0, 0.01, 0.1, 1.0, np.inf]  # $/MWh
+    cmap = ListedColormap([SEQ_BLUE[0], SEQ_BLUE[2], SEQ_BLUE[4], SEQ_BLUE[6]])
+    norm = BoundaryNorm(bins[:-1] + [1e3], cmap.N)
+    usd = lambda v: "0" if v == 0 else "<0.01" if v < 0.01 else f"{v:.2f}" if v < 0.995 else f"{v:.1f}"  # noqa: E731
+    fig, axes = new_fig(1, 2, figsize=(6.5, 2.9), sharey=True, layout="constrained")
+    for ax, fam in zip(axes, ("Gaussian", "t4")):
+        g = groups[groups.model == f"{fam}, rho 0"]
+        sd = g.pivot(index="quantity", columns="group", values="sd")
+        value = g.groupby("quantity").value.first()
+        Z = np.column_stack([np.full(len(rows), np.nan)] + [
+            sd.reindex(columns=list(cols)).loc[[q for q, _ in rows], k].to_numpy() for k in cols])
+        text = [["0" if value[q] == 0 else f"{value[q]:.2f}"] + [None] * len(cols) for q, _ in rows]
+        im = plots.heat_table(ax, Z, [r for _, r in rows], ["value"] + list(cols.values()), norm, cmap, usd,
+                              rules=(1, 1 + len(pr.THRESHOLDS)), text=text)
+        ax.axvline(0.5, color=SURFACE, lw=2.5)
+        ax.axvline(len(cols) - 0.5, color=SURFACE, lw=2.5)
+        ax.set_title(TAIL_MODELS[fam] if fam == "Gaussian" else "$t$ copula, $\\nu$ = 4")
+    cb = fig.colorbar(im, ax=axes, orientation="horizontal", location="bottom", shrink=0.5, aspect=40, pad=0.02,
+                      label="sd from estimating the parameters, 90 days (\\$/MWh)")
+    cb.set_ticks([(lo + hi) / 2 for lo, hi in zip(norm.boundaries[:-1], norm.boundaries[1:])],
+                 labels=["below 0.01", "0.01–0.1", "0.1–1", "above 1"])
+    cb.ax.tick_params(length=0)
+    cb.outline.set_visible(False)
+    for ext in formats:
+        fig.savefig(ROOT / "pjm5_estimation" / f"fig2_sensitivity_matrix.{ext}", dpi=160)
+
+    # 5. the tail quantities against tail weight 1/nu (Gaussian at 0), each with its +-1 sd band from estimating
+    # every parameter from N_MAIN days, to first order in log: value x exp(+-sd / value)
+    tm = pe.tail_models()
+    x = np.array([1 / nu for _, nu in tm])
+    tcolor = dict(zip(pr.THRESHOLDS, (C1, C2, C3)))
+    fig, axes = new_fig(1, 2, figsize=(6.5, 2.8), sharex=True, layout="constrained")
+    for ax, (kind, ylabel) in zip(axes, (("P", "$P(\\lambda_B > c)$"), ("excess", "$E(\\lambda_B - c)^+$ (\\$/MWh)"))):
+        series = {}
+        for c in pr.THRESHOLDS:
+            q = f"P(>{c:g})" if kind == "P" else f"excess>{c:g}"
+            g = groups[(groups.quantity == q) & (groups.group == "all")].set_index("model").loc[[m for m, _ in tm]]
+            y, rel = g.value.to_numpy(), g.sd.to_numpy() / np.where(g.value > 0, g.value, 1)
+            series[f"c = {c:g}"] = (y, y * np.exp(-rel), y * np.exp(rel))
+            for xi in x[y <= 0]:  # zero (the Gaussian above $33.51): marked on the lower edge
+                ax.plot(xi, 0, marker="v", ms=6, color=tcolor[c], transform=ax.get_xaxis_transform(), clip_on=False)
+                ax.annotate("0", (xi, 0), xycoords=("data", "axes fraction"), xytext=(6, 4), textcoords="offset points",
+                            color=tcolor[c], va="bottom")
+        plots.band_curves(ax, x, series, colors={f"c = {c:g}": tcolor[c] for c in pr.THRESHOLDS}, logy=True)
+        ax.set_ylim(1e-15, 3)
+        ax.set_yticks(10.0 ** np.arange(-15, 1, 3))
+        ax.yaxis.set_major_formatter(mticker.LogFormatterMathtext())
+        ax.yaxis.set_minor_locator(mticker.NullLocator())
+        ax.set_xticks(x, ["$\\infty$" if nu == np.inf else f"{nu:g}" for _, nu in tm])
+        ax.set_xlim(-0.01, 0.26)
+        ax.set_xlabel("tail index $\\nu$ (spaced as $1/\\nu$)")
+        ax.set_ylabel(ylabel)
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, [f"{l} \\$/MWh" for l in labels], loc="outside lower center", ncol=3)
+    for ext in formats:
+        fig.savefig(ROOT / "pjm5_estimation" / f"fig3_tail_index.{ext}", dpi=160)
     print(f"wrote figures to {OUT} and {ROOT / 'pjm5_estimation'}")
     plt.show()
 

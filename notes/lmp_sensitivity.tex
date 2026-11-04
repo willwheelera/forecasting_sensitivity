@@ -783,7 +783,8 @@ Open:
 \end{itemize}
 Probabilistic LMPs from critical regions are in \cite{bo2009,ji2015,ji2017}.
 The surface-integral form of a probability's derivative is Uryas'ev's \cite{uryasev1994}; the Gaussian polyhedral case and the spherical-radial method are Henrion and M\"oller \cite{henrion2012} and van Ackooij and Henrion \cite{vanackooij2014}.
-We have not found the derivative of the expected LMP with respect to the error model, with boundaries weighted by price jumps, in prior work.
+The mathematics is in these references: the derivative of a probability or expectation over polyhedral regions as a sum of surface integrals over their boundaries.
+What we have not found is its application to prices: the sensitivity of an LMP statistic to the forecast-error model, with each region boundary weighted by its price jump.
 
 \clearpage
 \section{Sampling estimators, price risk and estimation error}
@@ -883,21 +884,25 @@ The two are a Legendre pair,
 with the threshold $c$ conjugate to the tail probability $\beta$ and the discrete price levels playing the role of first-order phase transitions (\texttt{notes/literature.md}).
 
 \paragraph{Checks.}
-For all 16 models, 1-D to 3-D, every quantity, derivative and level with $p_v \ge 10^{-6}$ is compared with exact values (1-D: interval integrals between the breakpoints; 2-D: region integrals) or the spherical-radial reference (3-D).
-The largest deviation is 3.2 standard errors over about 50 comparisons per model, as expected for the largest of that many.
+For all 28 models, 1-D to 3-D (those of Section~\ref{sec:errormodels}, and the Student-$t$ copula at $\rho = 0$ with $\nu = 6$, 8, 16 and 32), every quantity, derivative and level with $p_v \ge 10^{-6}$ is compared with exact values (1-D: interval integrals between the breakpoints; 2-D: region integrals) or the spherical-radial reference (3-D).
+The largest deviation is 3.2 standard errors over about 50 comparisons per model, as expected for the largest of that many, with one exception.
+At $\nu = 32$ the derivatives of CVaR$_{0.99}$ with respect to $\log s$ and $\rho$, of size $10^{-11}$ to $10^{-9}$, are off by 6.5 (2-D) and 8.1 (3-D) standard errors.
+Values that small are beyond what the check resolves: the batch standard errors miss contributions that rare, and the 3-D reference truncates each ray where it could add at most $10^{-6}$ to $\E[\lambda_B]$.
+The spike probability at $\nu = 32$, about $10^{-14}$, is in the same range; in 2-D the estimate $1.8\times10^{-14}$ is within 10\% of the exact $2.0\times10^{-14}$.
 
 \paragraph{Results.}
 Figure~\ref{fig:exceedance} shows the whole tail, $P(\lambda_B > c)$ against $c$, and Table~\ref{tab:risk} how the main quantities respond to a wider error.
 \begin{itemize}
   \item \emph{The mean hardly responds to the error model; the tails do.} A 10\% wider error changes $\E[\lambda_B]$ by 0.2--0.3\% and $P(\lambda_B > 30)$ by 29--49\%.
-  \item \emph{The Gaussian cannot see spikes.} Above \$33.51 its exceedance probability is zero, with every derivative zero, so a local sensitivity at the Gaussian says spike risk does not depend on the error model (Figure~\ref{fig:exceedance}, left). Under the Student-$t$ copula $P(\lambda_B > 35) = 3.5\times10^{-5}$ and the expected excess over \$35 is \$0.021/MWh. The family is a discrete choice, to be compared separately from the parameters.
+  \item \emph{The Gaussian cannot see spikes.} Above \$33.51 its exceedance probability is zero, with every derivative zero, so a local sensitivity at the Gaussian says spike risk does not depend on the error model. Under the Student-$t$ copula $P(\lambda_B > 35) = 3.5\times10^{-5}$ and the expected excess over \$35 is \$0.021/MWh. The family is a discrete choice, to be compared separately from the parameters.
+  \item \emph{Spike risk is set by the tail index} (Figure~\ref{fig:exceedance}, left). Below \$33.51 the curves for $\nu = 4$, 8, 16 and the Gaussian nearly coincide; above it $P(\lambda_B > 35)$ is $3.5\times10^{-5}$, $2.8\times10^{-7}$ and $2.8\times10^{-10}$, falling two to three orders of magnitude each time $\nu$ doubles.
   \item \emph{Correlation and tails interact} (Figure~\ref{fig:exceedance}, middle and right). Congestion on A--B needs a split between the buses, which correlated errors move less, so the Gaussian $P(\lambda_B > 30)$ falls by nine orders of magnitude from $\rho = 0$ to 0.9. Under the Student-$t$ copula, $P(\lambda_B > 35)$ instead rises about fourfold: large common swings in total load reach scarcity.
 \end{itemize}
 
 \begin{figure}[htbp]
   \centering
   \includegraphics{fig1_exceedance.pdf}
-  \caption{Exceedance probability of the LMP at bus B, 3-D: $P(\lambda_B > c)$ against the threshold $c$. Left: the three families at $\rho = 0$. Middle and right: the Gaussian and the Student-$t$ copula at $\rho = 0$, 0.5, 0.9 (darker for larger $\rho$). The curves step down at each price level; the Gaussian has no level above \$33.51. Latent Burr estimator, 32 blocks of 256 replicates per model; standard errors are below 2\% of each value shown, except about 24\% for the Gaussian at $\rho = 0.9$ above \$28.43, where the probability is $10^{-11}$.}
+  \caption{Exceedance probability of the LMP at bus B, 3-D: $P(\lambda_B > c)$ against the threshold $c$. Left: the Student-$t$ copula at $\rho = 0$ with tail index $\nu = 4$, 8, 16 (darker for heavier tails), and the Gaussian, the limit $\nu \to \infty$. Middle and right: the Gaussian and the Student-$t$ copula at $\rho = 0$, 0.5, 0.9 (darker for larger $\rho$). The curves step down at each price level; the Gaussian has no level above \$33.51. Latent Burr estimator, 32 blocks of 256 replicates per model; standard errors are below 2\% of each value shown, except about 24\% for the Gaussian at $\rho = 0.9$ above \$28.43, where the probability is $10^{-11}$.}
   \label{fig:exceedance}
 \end{figure}
 
@@ -948,6 +953,51 @@ Figure~\ref{fig:estthreshold} shows the relative estimation error of the tail qu
   \item \emph{Deep in the tail it is the other way round.} Above \$28.18 the estimation error exceeds the bias marker for both families, and above \$33.51, under the Student-$t$, it exceeds the value itself: 90 days do not determine spike risk.
   \item \emph{The Gaussian reports zero spike risk with zero uncertainty}, the same blindness as in Section~\ref{sec:levels}.
 \end{itemize}
+
+\paragraph{Which statistic is sensitive to which parameter.}
+Figure~\ref{fig:matrix} collects the comparison for the statistics measured in \$/MWh, for the Gaussian and the Student-$t$ copula with $\nu = 4$, at $\rho = 0$.
+Each cell is the standard deviation of one statistic from estimating one group of parameters from 90 days: a change in the statistic that the data could not rule out.
+It is in \$/MWh, not relative to the value, because a relative change is large whenever the value is small, whether or not it matters.
+\begin{itemize}
+  \item \emph{The mean} is uncertain by \$0.32--0.39/MWh, almost all through the bias.
+  \item \emph{The expected excess} is uncertain by at most \$0.11/MWh, at $c = 25$, through bias and spread.
+  Over \$35 it is at most \$0.04/MWh, under $\nu = 4$, against a value of \$0.02/MWh: large relative to the value, small in money.
+  \item \emph{CVaR$_{0.99}$} is where the tail matters in money: under $\nu = 4$ its standard deviation is \$5.0/MWh, from the spread and $\nu$ about equally (\$2.5 and \$2.6/MWh).
+  Under the Gaussian it is \$33.51/MWh with zero sensitivity, its quantile on a price level with nothing above it (Section~\ref{sec:levels}).
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics{fig2_sensitivity_matrix.pdf}
+  \caption{Which statistic of $\lambda_B$ is sensitive to which parameter, in \$/MWh: the standard deviation of each statistic from estimating one group of parameters $J$ from $n = 90$ days, $\sqrt{g_J^\top (I^{-1})_{JJ}\, g_J / n}$, 3-D, $\rho = 0$.
+  Columns: the statistic's value; $\mu$, the biases at B, C, D together; $s$, the spread; $\rho$; $\nu$ (``--'': none in the Gaussian); joint, all parameters estimated together, $\mathrm{sd}(\hat Q)$.
+  Within a group the other parameters are estimated too, not held fixed.
+  The Gaussian has no price level above \$33.51, so its excess over \$35, and its CVaR$_{0.99}$, whose quantile sits on that level, have zero sensitivity.
+  Probabilities are in Figure~\ref{fig:tailindex}.}
+  \label{fig:matrix}
+\end{figure}
+
+\paragraph{Tail weight.}
+Figure~\ref{fig:tailindex} shows the tail quantities against the tail index, spaced as $1/\nu$.
+On that scale the Gaussian is an ordinary point, $1/\nu = 0$: at each fixed error the Student-$t$ density (variance held fixed) is the Gaussian's times $1 + O(1/\nu)$.
+Excess kurtosis, $6/(\nu - 4)$, would be infinite at $\nu = 4$, and $\log\nu$ puts the Gaussian at infinity.
+\begin{itemize}
+  \item \emph{The body of the tail barely moves.} From the Gaussian to $\nu = 4$, $P(\lambda_B > 25)$ goes from 0.18 to 0.14 and $P(\lambda_B > 30)$ from 0.012 to 0.009.
+  \item \emph{The spike tail moves by orders of magnitude.} $P(\lambda_B > 35)$ is $3.2\times10^{-14}$, $2.8\times10^{-10}$, $2.8\times10^{-7}$, $2.6\times10^{-6}$ and $3.5\times10^{-5}$ for $\nu = 32$, 16, 8, 6, 4, and 0 for the Gaussian.
+  \item \emph{90 days cannot place a light tail.} The relative standard deviation of $P(\lambda_B > 35)$ is 23 at $\nu = 32$ and 9.8 at $\nu = 16$, falling to 1.7 at $\nu = 4$.
+  Near the Gaussian the tail index itself is barely learned: from 90 days its standard deviation is 13 at $\nu = 16$ and 52 at $\nu = 32$, so the data cannot tell it from one several times smaller, which changes spike risk by orders of magnitude.
+  \item \emph{In money it is small except through CVaR.} The expected excess over \$35 is at most \$0.021/MWh, at $\nu = 4$, below the \$0.32/MWh estimation standard deviation of the mean.
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics{fig3_tail_index.pdf}
+  \caption{Tail quantities of $\lambda_B$ against the tail index, 3-D, $\rho = 0$: the Student-$t$ copula at $\nu = 32$, 16, 8, 6, 4 and the Gaussian ($\nu = \infty$), spaced as $1/\nu$.
+  Left: $P(\lambda_B > c)$; right: the expected excess $\E(\lambda_B - c)^+$.
+  Bars: $\pm 1$ estimation standard deviation from fitting every parameter to $n = 90$ days, to first order in $\log Q$, $Q \exp(\pm\mathrm{sd}(\hat Q)/Q)$; where $\mathrm{sd}(\hat Q)/Q$ exceeds 1 this is only indicative.
+  Triangles: zero (the Gaussian above \$33.51), which a log axis cannot show.}
+  \label{fig:tailindex}
+\end{figure}
 
 \begin{figure}[htbp]
   \centering

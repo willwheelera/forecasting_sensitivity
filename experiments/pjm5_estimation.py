@@ -20,6 +20,8 @@ above (a linear propagation, testing the parameter estimates, not the curvature 
 Run experiments/pjm5_risk.py first. Writes results/pjm5_estimation/:
   fisher.parquet   one row per (dim, model, i, j): I_ij and its se
   scale.parquet    one row per (dim, model, quantity, n, param): |g_j| Delta theta_j, and 'total'
+  groups.parquet   one row per (dim, model, quantity, n, group): Q, and the sd of Q from estimating a group of
+                   parameters, sqrt(g_J (I^-1)_JJ g_J / n) (the other parameters estimated too, not held fixed)
   fits.parquet     one row per (model, n, rep): fitted theta
   summary.md
 
@@ -56,6 +58,9 @@ N_FIT = 200  # fits per model and n
 BOUNDS = {"log_s": (-3.0, 3.0), "rho": (-0.45, 0.99), "nu": (2.1, 200.0)}  # bias: unbounded
 QUANTITIES_CHECKED = ("E", "P(>35)", "excess>35", "CVaR0.99")
 NU_GAUSS = 20.0  # fitted nu above this: effectively Gaussian
+GROUPS = {"bias": ("bias_B", "bias_C", "bias_D"), "log_s": ("log_s",), "rho": ("rho",), "nu": ("nu",),
+          "all": tuple(pr.PARAMS)}  # parameter groups of the sensitivity matrix
+TAIL_DIM = 3  # the tail-index sweep (rho = 0) is reported in this dimension
 
 lines = []
 
@@ -92,6 +97,24 @@ def fishers():
             rows += [dict(dim=d, model=label, i=a, j=b, value=I[i, j], se=se[i, j])
                      for i, a in enumerate(names) for j, b in enumerate(names)]
     return out, pd.DataFrame(rows)
+
+
+def group_sd(g, Ii, names, n):
+    """{group: sqrt(g_J (I^-1)_JJ g_J / n)} over GROUPS present in names: the sd of a quantity with gradient
+    g (P,) from the estimation error of the group's parameters J, Ii (P, P) the inverse Fisher information."""
+    out = {}
+    for grp, ps in GROUPS.items():
+        j = [names.index(p) for p in ps if p in names]
+        if j:
+            out[grp] = np.sqrt(max(g[j] @ Ii[np.ix_(j, j)] @ g[j], 0.0) / n)
+    return out
+
+
+def tail_models():
+    """Labels of the rho = 0 Gaussian and t copula models in TAIL_DIM, from light to heavy tails, with nu (inf: Gaussian)."""
+    out = [(label, np.inf if fam == "Gaussian" else float(fam[1:])) for label, fam, rho, *_ in pr.model_list(TAIL_DIM)
+           if rho == 0 and "elliptical" not in fam]
+    return sorted(out, key=lambda m: -m[1])
 
 
 def main():
@@ -159,6 +182,33 @@ def main():
                        + f" | {names[int(np.argmax(c_main))] if tot_main > 0 else ''} | {bias:.2g} |")
         report("")
     pd.DataFrame(rows).to_parquet(OUT / "scale.parquet", index=False)
+
+    rows = []
+    for d in pr.DIMS:
+        for label, *_, names in pr.model_list(d):
+            Ii = np.linalg.inv(fis[d, label])
+            for q, (m_, _) in est[d, label][1].items():
+                rows += [dict(dim=d, model=label, quantity=q, n=n, group=grp, value=m_[0], sd=v)
+                         for n in N_DAYS for grp, v in group_sd(m_[1:], Ii, names, n).items()]
+    groups = pd.DataFrame(rows)
+    groups.to_parquet(OUT / "groups.parquet", index=False)
+    report(f"## Which statistic is sensitive to which parameter: {TAIL_DIM}-D, rho = 0, n = {N_MAIN}\n")
+    report("The sd of each quantity from the estimation error of one group of parameters, sqrt(g_J (I^-1)_JJ g_J / n): "
+           "**bias** the three biases together, **log_s**, **rho**, **nu** alone, **all** every parameter (= total "
+           "above). The other parameters are estimated too (marginalised, not held fixed). In the units of the "
+           "quantity: $/MWh for E, excess and CVaR, probability for P(>c). Models from light to heavy tails; "
+           "**rel**: all / value.\n")
+    report("| model | quantity | value | " + " | ".join(GROUPS) + " | rel |")
+    report("|---" * (4 + len(GROUPS)) + "|")
+    for label, _ in tail_models():
+        g = groups[(groups.dim == TAIL_DIM) & (groups.model == label) & (groups.n == N_MAIN)]
+        for q, gq in g.groupby("quantity", sort=False):
+            sd = gq.set_index("group").sd
+            value = gq.value.iloc[0]
+            rel = f"{sd['all'] / value:.2g}" if value > 0 else ""
+            report(f"| {label} | {q} | {value:.4g} | " + " | ".join(f"{sd[k]:.2g}" if k in sd else "" for k in GROUPS)
+                   + f" | {rel} |")
+    report("")
 
     # ---- simulation check: maximum-likelihood fits to synthetic days
     todo = [(d, label, n, r) for d, label in FIT for n in N_DAYS for r in range(N_FIT)]
