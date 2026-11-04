@@ -175,12 +175,13 @@ This step is a test harness for the methods, not a research finding:
 - `experiments/pjm5_flux.py`: boundary-flux sensitivities in 2-D and 3-D, checked against exact (2-D), spherical-radial (3-D) and likelihood-ratio values (~10 min); writes `regions.parquet`, `facets.parquet`, `sensitivities.parquet`, `contributions.parquet` and `masses.parquet` to `results/pjm5_flux/`.
 - `experiments/pjm5_risk.py`: price risk at bus B in 1-D to 3-D (E, P(LMP > c), CVaR) and its sensitivity to every error-model parameter, from level probabilities P(LMP_B = v) by the latent Burr estimator, checked against exact (1-D, 2-D) and spherical-radial (3-D) references (~5 s per 16 blocks); saved blocks accumulate in `results/pjm5_risk/runs/`, and `--blocks N` computes only the missing ones.
 - `experiments/pjm5_estimation.py`: puts pjm5_risk's sensitivities on a common scale, each parameter's maximum-likelihood standard error from n days of errors (Fisher information), with a misspecification marker (bias 0.67 sd) and a check by fitting synthetic data (~20 s); run pjm5_risk first.
-- `figures/plots.py`: reusable plot types (price map, 2-D region map, region map with boundary terms, 2-D density contours, error densities, estimator convergence, reweighting sweep, KL robustness band).
-- `figures/style.py`: shared palette and axis style.
+- `figures/plots.py`: reusable plot types (price map, 2-D region map with pastel price-level colors, grouped signed bars, stacked level-probability bars, 2-D density contours, error densities, estimator convergence, curves and step curves, quantile boxes, reweighting sweep, KL robustness band).
+- `figures/style.py`: shared palette and axis style; `paper_fonts()` for figures drawn at the notes' 6.5 in text width, included without scaling.
 - `figures/toy_3bus.py`: step 1 figures, built from `results/toy_3bus/data.npz` with the functions in `figures/plots.py`.
 - `figures/toy_3bus_smalln.py`: step 1b figures from `estimates.parquet`; `--n-max` limits the plotted range.
-- `figures/pjm5_models.py`: step 2 region maps at the candidate operating points, and an illustration of the Gaussian copula.
-- `figures/pjm5_flux.py`: boundary terms on the 2-D region map, and accuracy against OPF solves.
+- `figures/pjm5_models.py`: step 2 region maps at the candidate operating points, an illustration of the Gaussian copula, and the level probabilities of LMP_B under each 3-D model.
+- `figures/pjm5_flux.py`: each boundary's contribution to the 2-D sensitivities, by layer, accuracy against OPF solves, and the sensitivities of E[LMP_B] against the error correlation.
+- `figures/pjm5_risk.py`: exceedance curves P(LMP_B > c), the estimation error of the tail quantities by parameter against the threshold (results/pjm5_risk/), and the synthetic-fit check (results/pjm5_estimation/). Run after `experiments/pjm5_risk.py` and `experiments/pjm5_estimation.py`.
 - `notes/lmp_sensitivity.tex`: working notes. Section 1 sets out the methods, Section 2 the 5-bus system, Section 3 the boundary-flux sensitivities, Section 4 the sampling estimator, price risk and estimation error; Appendix A is the step 1 write-up of the 3-bus toy. Build with `latexmk -pdf lmp_sensitivity.tex` in `notes/`.
 - `tests/`: `uv run pytest`. Includes a check that the LP's LMPs match Egret's `solve_dcopf`.
 

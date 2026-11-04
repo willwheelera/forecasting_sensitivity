@@ -10,9 +10,8 @@ import matplotlib.ticker as mticker
 import numpy as np
 from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.patches import Ellipse
-from scipy.ndimage import distance_transform_edt
 
-from figures.style import C1, C2, C3, INK, INK2, SEQ_BLUE, SURFACE
+from figures.style import C1, C2, C3, INK, INK2, LEVEL_RAMP, SEQ_BLUE, SURFACE
 
 SERIES = (C1, C2, C3, INK2)
 
@@ -42,37 +41,62 @@ def price_map(ax, x, price, breakpoints=(), notes=(), color=C1, symlog=True):
     return ax
 
 
-def region_map(ax, x, y, price, vmin, vmax, ellipses=(), min_label_frac=0.01):
-    """Piecewise-constant LMP over a plane of two load errors, with each region labelled.
+def level_colors(levels, ramp=LEVEL_RAMP):
+    """(L, 4) fill colors for sorted price levels (L,), evenly spaced along `ramp` by rank.
+
+    An ordinal scale: neighbouring prices such as 21.74 and 23.68 stay as distinct as 15 and 21.74.
+    """
+    return LinearSegmentedColormap.from_list("levels", ramp)(np.linspace(0, 1, len(levels)))
+
+
+def level_index(price, levels):
+    """Index into sorted `levels` (L,) of each price (any shape), to 0.01 $/MWh; prices outside clip to the ends."""
+    return np.clip(np.searchsorted(np.round(levels, 2), np.round(price, 2)), 0, len(levels) - 1)
+
+
+def level_colorbar(fig, ax, levels, colors, label="LMP at B ($/MWh)", **kw):
+    """Colorbar of discrete price levels: one equal block per level, labelled with its price."""
+    from matplotlib.cm import ScalarMappable
+    from matplotlib.colors import BoundaryNorm, ListedColormap
+
+    sm = ScalarMappable(BoundaryNorm(np.arange(len(levels) + 1) - 0.5, len(levels)), ListedColormap(colors))
+    cb = fig.colorbar(sm, ax=ax, ticks=np.arange(len(levels)), label=label, **kw)
+    cb.set_ticklabels([f"{v:.2f}" for v in levels])
+    cb.ax.tick_params(length=0, labelsize="small", colors=INK2)
+    cb.outline.set_visible(False)
+    return cb
+
+
+def sd_ellipses(ax, ellipses):
+    """Dashed contours of the error density centred on the forecast (0, 0), marked +.
+
+    ellipses: (rx, ry) half-axes, e.g. 1 and 2 standard deviations (named in the caption, not on the plot).
+    """
+    for rx, ry in ellipses:
+        ax.add_patch(Ellipse((0, 0), 2 * rx, 2 * ry, fill=False, ec=INK, lw=1.0, ls=(0, (4, 2.5))))
+    ax.plot(0, 0, "+", color=INK, ms=7, mew=1.2)
+
+
+def region_map(ax, x, y, price, levels, colors, ellipses=()):
+    """Piecewise-constant LMP over a plane of two load errors.
 
     x: (nx,), y: (ny,) grids (MW); price: (nx, ny) LMP ($/MWh), price[i, j] at (x[i], y[j]).
-    Fill is a one-hue sequential ramp clipped to [vmin, vmax]; region boundaries are thin
-    lines; a region covering at least min_label_frac of the plane gets its price written at
-    its most interior point. ellipses: (rx, ry) half-axes of contours of the error density
-    centred on the forecast (0, 0), e.g. 1 and 2 standard deviations.
-    Returns the image, for a colorbar.
+    Each region is filled with the color of its price level (levels (L,), colors (L, 4) from
+    level_colors; read through level_colorbar), boundaries are thin lines. ellipses: (rx, ry)
+    half-axes of error-density contours centred on the forecast (0, 0), e.g. 1 and 2 sd.
     """
-    cmap = LinearSegmentedColormap.from_list("seq", SEQ_BLUE)
+    from matplotlib.colors import BoundaryNorm, ListedColormap
+
     Z = np.round(price, 2).T  # (ny, nx), as pcolormesh expects
-    im = ax.pcolormesh(x, y, np.clip(Z, vmin, vmax), cmap=cmap, vmin=vmin, vmax=vmax, shading="nearest",
-                       rasterized=True)
-    levels = np.unique(Z)
-    if len(levels) > 1:
-        ax.contour(x, y, Z, levels=0.5 * (levels[:-1] + levels[1:]), colors=INK2, linewidths=0.6)
-    for v in levels:
-        mask = Z == v
-        if mask.mean() < min_label_frac:
-            continue
-        depth = distance_transform_edt(np.pad(mask, 1))[1:-1, 1:-1]
-        j, i = np.unravel_index(depth.argmax(), depth.shape)
-        dark = (min(v, vmax) - vmin) / (vmax - vmin) > 0.55
-        ax.text(x[i], y[j], f"{v:g}", ha="center", va="center", fontsize=9, color=SURFACE if dark else INK)
-    for rx, ry in ellipses:
-        ax.add_patch(Ellipse((0, 0), 2 * rx, 2 * ry, fill=False, ec=INK, lw=1, ls="--"))
-    ax.plot(0, 0, "+", color=INK, ms=8)
+    ax.pcolormesh(x, y, level_index(Z, levels), cmap=ListedColormap(colors),
+                  norm=BoundaryNorm(np.arange(len(levels) + 1) - 0.5, len(levels)), shading="nearest", rasterized=True)
+    present = np.unique(Z)
+    if len(present) > 1:
+        ax.contour(x, y, Z, levels=0.5 * (present[:-1] + present[1:]), colors=INK2, linewidths=0.6)
+    sd_ellipses(ax, ellipses)
     ax.set_aspect("equal")
     ax.grid(False)
-    return im
+    return ax
 
 
 def densities(ax, x, dists, center=0.0, colors=SERIES):
@@ -104,15 +128,22 @@ def convergence(ax, series, colors=None, dashed=()):
     return ax
 
 
-def curves(ax, series, colors=None, refs=(), logx=True, logy=False):
-    """Several metrics-vs-budget curves on one axis, e.g. coverage or a diagnostic against n.
+def curves(ax, series, colors=None, refs=(), logx=True, logy=False, step=False, dashed=(), markers=False):
+    """Several curves on one axis, e.g. coverage or a diagnostic against n, or a quantity against a threshold.
 
     series: {label: (x (m,), y (m,))}; refs: (y, text) horizontal reference lines,
-    labelled at the right edge (e.g. nominal coverage, k-hat thresholds).
+    labelled at the right edge (e.g. nominal coverage, k-hat thresholds). step: piecewise-constant
+    curves, y[i] holding from x[i] to x[i + 1]; labels in `dashed` are drawn dashed (with hollow markers);
+    markers: mark the points.
     """
     colors = colors or dict(zip(series, SERIES))
     for label, (x, y) in series.items():
-        ax.plot(x, y, color=colors[label], lw=2, label=label)
+        kw = dict(color=colors[label], lw=2, label=label, ls="--" if label in dashed else "-")
+        if step:
+            ax.step(x, y, where="post", **kw)
+        else:
+            ax.plot(x, y, marker="o" if markers else None, ms=5.5, mew=1.5,
+                    mfc=SURFACE if label in dashed else colors[label], **kw)
     for y, text in refs:
         ax.axhline(y, color=INK2, lw=0.8, ls=":")
         ax.annotate(text, (1, y), xycoords=("axes fraction", "data"), xytext=(-2, 2), textcoords="offset points",
@@ -179,99 +210,10 @@ def density_contours(ax, x, y, dens, levels, note=None, fmt="{:g}".format):
     ax.set_ylim(y[0], y[-1])
     ax.set_aspect("equal")
     if note:
-        ax.text(0.03, 0.97, note, transform=ax.transAxes, va="top", color=INK2, fontsize=8,
+        ax.text(0.03, 0.97, note, transform=ax.transAxes, va="top", color=INK2, fontsize="small",
                 bbox=dict(facecolor=SURFACE, edgecolor="none", pad=1))
     return ax
 
-
-def boundary_map(ax, polygons, prices, segments, terms, vmin, vmax, ellipses=(), n_label=3, fmt="{:+.3f}".format,
-                 min_label_area=0.03):
-    """Price regions as polygons, with each region boundary drawn by its term in a sensitivity.
-
-    polygons: list of (V, 2) vertex arrays (convex, any order); prices: (R,) $/MWh, filled with
-    the one-hue sequential ramp clipped to [vmin, vmax] and written in regions covering at least
-    min_label_area of the view. segments: list of (2, 2) end points; terms: (S,) signed
-    contributions, drawn C2 if positive and INK if negative, line width proportional to |term|.
-    The n_label largest |terms| are written at their segment midpoints. ellipses: (rx, ry)
-    half-axes of error-density contours centred on the forecast (0, 0). Set the view (xlim,
-    ylim) before calling; labels are placed inside it.
-    Returns the polygon collection, for a colorbar.
-    """
-    from matplotlib.collections import LineCollection, PolyCollection
-
-    cmap = LinearSegmentedColormap.from_list("seq", SEQ_BLUE)
-    ordered = [p[np.argsort(np.arctan2(*(p - p.mean(0)).T[::-1]))] for p in polygons]
-    pc = PolyCollection(ordered, array=np.clip(prices, vmin, vmax), cmap=cmap, edgecolors="none")
-    pc.set_clim(vmin, vmax)
-    ax.add_collection(pc)
-    xl, yl = ax.get_xlim(), ax.get_ylim()
-    lo, hi = np.array([xl[0], yl[0]]), np.array([xl[1], yl[1]])
-    view = np.prod(hi - lo)
-    for poly, v in zip(ordered, prices):
-        c = _clip_polygon(poly, lo, hi)
-        if len(c) < 3:
-            continue
-        area = 0.5 * abs(np.dot(c[:, 0], np.roll(c[:, 1], 1)) - np.dot(c[:, 1], np.roll(c[:, 0], 1)))
-        if area / view >= min_label_area:
-            dark = (min(v, vmax) - vmin) / (vmax - vmin) > 0.55
-            ax.text(*c.mean(0), f"{v:.2f}", ha="center", va="center", fontsize=8, color=SURFACE if dark else INK2)
-    terms = np.asarray(terms)
-    scale = np.abs(terms).max()
-    width = 0.6 + 4.5 * np.abs(terms) / scale
-    ax.add_collection(LineCollection([np.asarray(s_) for s_ in segments], colors=[C2 if t > 0 else INK for t in terms],
-                                     linewidths=width, capstyle="round"))
-    shown = [(i, _clip_segment(np.asarray(segments[i]), lo, hi)) for i in np.argsort(-np.abs(terms))]
-    for i, seg in [(i, s_) for i, s_ in shown if s_ is not None][:n_label]:
-        ax.text(*seg.mean(0), fmt(terms[i]), fontsize=8, ha="center", va="center", color=INK,
-                bbox=dict(boxstyle="round,pad=0.15", fc=SURFACE, ec="none", alpha=0.85))
-    for rx, ry in ellipses:
-        ax.add_patch(Ellipse((0, 0), 2 * rx, 2 * ry, fill=False, ec=INK2, lw=0.8, ls="--"))
-    ax.plot(0, 0, "+", color=INK, ms=8)
-    ax.set_xlim(xl)
-    ax.set_ylim(yl)
-    ax.set_aspect("equal")
-    ax.grid(False)
-    return pc
-
-
-def _clip_polygon(poly, lo, hi):
-    """Convex polygon (V, 2), vertices in order, clipped to the box [lo, hi] (Sutherland-Hodgman)."""
-    out = np.asarray(poly, dtype=float)
-    for axis in (0, 1):
-        for bound, sign in ((lo[axis], 1.0), (hi[axis], -1.0)):
-            if len(out) == 0:
-                return out
-            inside = sign * (out[:, axis] - bound) >= 0
-            new = []
-            for k in range(len(out)):
-                a, b = out[k], out[(k + 1) % len(out)]
-                ia, ib = inside[k], inside[(k + 1) % len(out)]
-                if ia:
-                    new.append(a)
-                if ia != ib:
-                    t = (bound - a[axis]) / (b[axis] - a[axis])
-                    new.append(a + t * (b - a))
-            out = np.array(new)
-    return out
-
-
-def _clip_segment(seg, lo, hi):
-    """(2, 2) segment clipped to the box [lo, hi] (Liang-Barsky), or None if outside."""
-    p, d = seg[0], seg[1] - seg[0]
-    t0, t1 = 0.0, 1.0
-    for axis in (0, 1):
-        for q, sign in ((p[axis] - lo[axis], -1.0), (hi[axis] - p[axis], 1.0)):
-            r = sign * d[axis]
-            if r == 0:
-                if q < 0:
-                    return None
-                continue
-            t = q / r
-            if r < 0:
-                t0 = max(t0, t)
-            else:
-                t1 = min(t1, t)
-    return None if t0 >= t1 else np.array([p + t0 * d, p + t1 * d])
 
 
 def ray_fan(ax, segments, angles, radius, colors=None, labels=None, circles=(1, 2)):
@@ -318,4 +260,65 @@ def ray_terms_by_angle(ax, angle, series, samples=(), colors=None):
         if len(samples):
             ax.plot(samples, np.interp(samples, angle, y), "o", color=colors[label], ms=6, mec=SURFACE, mew=1.5)
     ax.set_xlabel("ray direction (degrees)")
+    return ax
+
+
+def level_bars(ax, labels, probs, levels, colors, notes=(), label_min=0.07):
+    """Distribution of a discrete price as one stacked horizontal bar per model, top to bottom.
+
+    labels: (M,) model names; probs: (M, L) level probabilities, columns in the order of levels
+    (L,), filled with colors (L, 4) (level_colors); a segment of probability >= label_min is labelled
+    with its price. notes: (M,) texts written to the right of each bar (e.g. its expected price).
+    """
+    y = np.arange(len(labels))[::-1]
+    left = np.zeros(len(labels))
+    for j in range(probs.shape[1]):
+        ax.barh(y, probs[:, j], left=left, height=0.7, color=colors[j], edgecolor=SURFACE, linewidth=1.0)
+        for yi, l0, w in zip(y, left, probs[:, j]):
+            if w >= label_min:
+                ax.text(l0 + w / 2, yi, f"{levels[j]:.2f}", ha="center", va="center", fontsize="small", color=INK)
+        left += probs[:, j]
+    for yi, text in zip(y, notes):
+        ax.text(1.01, yi, text, va="center", ha="left", fontsize="small", color=INK2)
+    ax.set_yticks(y, labels)
+    ax.set_xlim(0, 1)
+    ax.set_xlabel("probability")
+    ax.grid(False)
+    ax.tick_params(axis="y", length=0)
+    return ax
+
+
+def grouped_hbars(ax, labels, series, colors=None, rules=()):
+    """Signed values per row for several series, as side-by-side horizontal bars, rows top to bottom.
+
+    labels: (M,) row names; series: {name: (M,) values}; rules: row indices above which a thin
+    separator is drawn (e.g. between groups of rows, or before a total).
+    """
+    colors = colors or dict(zip(series, SERIES))
+    y, k = np.arange(len(labels))[::-1], len(series)
+    h = 0.8 / k
+    for i, (name, v) in enumerate(series.items()):
+        ax.barh(y + (k - 1) / 2 * h - i * h, v, height=0.9 * h, color=colors[name], label=name)
+    ax.axvline(0, color=INK2, lw=0.8)
+    for r in rules:
+        ax.axhline(y[r] + 0.5, color=INK2, lw=0.5)
+    ax.set_yticks(y, labels)
+    ax.set_ylim(-0.6, len(labels) - 0.4)
+    ax.tick_params(axis="y", length=0)
+    ax.grid(axis="y", visible=False)
+    return ax
+
+
+def quantile_boxes(ax, x, samples, color=C1, width=0.25, logx=False):
+    """Spread of samples at each position: box 25-75%, whiskers 5-95%, line at the median.
+
+    x: (m,) positions; samples: list of m arrays. With logx the box width is a factor (10**width) on a log axis.
+    """
+    for xi, s_ in zip(x, samples):
+        q05, q25, q50, q75, q95 = np.quantile(s_, [0.05, 0.25, 0.5, 0.75, 0.95])
+        lo, hi = (xi / 10 ** (width / 2), xi * 10 ** (width / 2)) if logx else (xi - width / 2, xi + width / 2)
+        ax.fill_between([lo, hi], q25, q75, color=color, alpha=0.25, lw=0)
+        ax.plot([lo, hi], [q50, q50], color=color, lw=2)
+        ax.plot([xi, xi], [q05, q25], color=color, lw=1.2)
+        ax.plot([xi, xi], [q75, q95], color=color, lw=1.2)
     return ax
