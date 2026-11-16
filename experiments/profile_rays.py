@@ -8,7 +8,7 @@ experiments/pjm5_rays.py, in three passes on one shared RayMap:
   profile  a warm pass under cProfile, written to results/profile_rays/rays.prof
 Stage times are wall-clock (perf_counter) from the first two passes, outside the profiler.
 The warm cost per ray times the number of rays estimates a long run on one core. BLAS is limited to
-one thread, as in the workers of experiments/pjm5_rays.py, whose settings (GRID, TOL, VOLL, N_RAD) are used.
+one thread, as in the workers of experiments/pjm5_rays.py, whose settings (GRID, TOL, PRICE_SPAN, N_RAD) are used.
 
 View the profile:  uv run --with snakeviz snakeviz results/profile_rays/rays.prof
 Sampling profiler, low overhead, no install:  uv run --with pyinstrument pyinstrument experiments/profile_rays.py
@@ -33,8 +33,8 @@ import numpy as np
 
 from experiments.pjm5_flux import models, setup, tangents
 from experiments.pjm5_models import FORECAST, PRICE_BUS
-from experiments.pjm5_rays import GRID, N_RAD, TOL, VOLL
-from lmpsens.dcopf import pjm5bus
+from experiments.pjm5_rays import GRID, N_RAD, PRICE_SPAN, TOL
+from experiments import pjm5_models as pm
 from lmpsens.regions import RayMap, direction_grids, ray_stop, ray_terms
 
 OUT = Path(__file__).resolve().parents[1] / "results" / "profile_rays"
@@ -57,7 +57,7 @@ def run(rmap, dim, std, n_rot, rng):
         t0 = time.perf_counter()
         u = direction_grids(dim, GRID[dim], n_rot, rng).reshape(-1, dim)
         t1 = time.perf_counter()
-        r_stop = ray_stop(dist, tan, u, TOL, VOLL, weights)
+        r_stop = ray_stop(dist, tan, u, TOL, PRICE_SPAN, weights)
         t2 = time.perf_counter()
         _, _, n_cross = ray_terms(rmap, PRICE_BUS, dist, tan, u, r_stop, N_RAD)
         t3 = time.perf_counter()
@@ -75,7 +75,7 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(SEED)
     P, std, _ = setup(args.dim)
-    rmap = RayMap(pjm5bus(), FORECAST, P)
+    rmap = RayMap(pm.network(), FORECAST, P)
 
     passes = {"cold": run(rmap, args.dim, std, args.n_rot, rng), "warm": run(rmap, args.dim, std, args.n_rot, rng)}
     prof = cProfile.Profile()

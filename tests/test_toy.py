@@ -19,9 +19,10 @@ def price_map():
 
 
 def test_three_bus_regions(price_map):
-    # hand-derived: wind covers D <= 50, line 1-3 binds at 2D/3 = 120, gen 2 maxes at D = 280
-    np.testing.assert_allclose(200.0 + price_map.breakpoints, [50.0, 180.0, 280.0], atol=1e-6)
-    np.testing.assert_allclose(price_map.levels[:, 2], [0.0, 20.0, 80.0, 1000.0], atol=1e-6)
+    # hand-derived: spill at -1000 $/MWh below D = 0, wind covers D <= 50, line 1-3 binds at 2D/3 = 120,
+    # gen 2 maxes at D = 280
+    np.testing.assert_allclose(200.0 + price_map.breakpoints, [0.0, 50.0, 180.0, 280.0], atol=1e-6)
+    np.testing.assert_allclose(price_map.levels[:, 2], [-1000.0, 0.0, 20.0, 80.0, 1000.0], atol=1e-6)
 
 
 def test_breakpoints_found_within_one_grid_cell():

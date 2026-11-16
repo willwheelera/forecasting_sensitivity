@@ -44,10 +44,11 @@ import scipy.optimize
 
 from experiments import default_workers
 from experiments import pjm5_flux as fx
+from experiments import pjm5_models as pm
 from experiments import pjm5_risk as pr
 from lmpsens.estimators import fisher_information
 
-OUT = Path(__file__).resolve().parents[1] / "results" / "pjm5_estimation"
+OUT = pm.results_dir("pjm5_estimation")
 SEED = 202611031
 N_FISHER = 2**18  # samples per Fisher information
 N_DAYS = (30, 90, 365)
@@ -56,7 +57,7 @@ BIAS_SD = 0.67  # misspecification marker: bias in sds at every uncertain bus
 FIT = [(3, "Gaussian, rho 0.5"), (3, "t4, rho 0.5")]
 N_FIT = 200  # fits per model and n
 BOUNDS = {"log_s": (-3.0, 3.0), "rho": (-0.45, 0.99), "nu": (2.1, 200.0)}  # bias: unbounded
-QUANTITIES_CHECKED = ("E", "P(>35)", "excess>35", "CVaR0.99")
+QUANTITIES_CHECKED = ("E", f"P(>{max(pr.THRESHOLDS):g})", f"excess>{max(pr.THRESHOLDS):g}", "CVaR0.99")
 NU_GAUSS = 20.0  # fitted nu above this: effectively Gaussian
 GROUPS = {"bias": ("bias_B", "bias_C", "bias_D"), "log_s": ("log_s",), "rho": ("rho",), "nu": ("nu",),
           "all": tuple(pr.PARAMS)}  # parameter groups of the sensitivity matrix
@@ -208,6 +209,28 @@ def main():
             rel = f"{sd['all'] / value:.2g}" if value > 0 else ""
             report(f"| {label} | {q} | {value:.4g} | " + " | ".join(f"{sd[k]:.2g}" if k in sd else "" for k in GROUPS)
                    + f" | {rel} |")
+    report("")
+
+    report(f"## Relative sd of the tail quantities by parameter group: {TAIL_DIM}-D, rho = 0, n = {N_MAIN}\n")
+    report("sd from each group's estimation error divided by the quantity's value (the figure's y-axis), at the three "
+           f"thresholds c = {', '.join(f'{c:g}' for c in pr.THRESHOLDS)} $/MWh. **bias {BIAS_SD} sd**: the change from a "
+           f"bias of {BIAS_SD} sd at every bus, over the value.\n")
+    report("| model | quantity | " + " | ".join(GROUPS) + f" | bias {BIAS_SD} sd |")
+    report("|---" * (3 + len(GROUPS)) + "|")
+    _, std_t, _ = fx.setup(TAIL_DIM)
+    for label in (l for l, nu in tail_models() if nu in (np.inf, 4.0)):
+        names = next(m[5] for m in pr.model_list(TAIL_DIM) if m[0] == label)
+        nb = sum(p.startswith("bias") for p in names)
+        g = groups[(groups.dim == TAIL_DIM) & (groups.model == label) & (groups.n == N_MAIN)]
+        for kind in ("P(>{c:g})", "excess>{c:g}"):
+            for c in pr.THRESHOLDS:
+                q = kind.format(c=c)
+                sd = g[g.quantity == q].set_index("group").sd
+                value = g[g.quantity == q].value.iloc[0]
+                grad = est[TAIL_DIM, label][1][q][0][1:]
+                bias = abs(grad[:nb] @ (BIAS_SD * std_t))
+                report(f"| {label} | {q} | " + " | ".join(f"{sd[k] / value:.3g}" if k in sd else "" for k in GROUPS)
+                       + f" | {bias / value:.3g} |")
     report("")
 
     # ---- simulation check: maximum-likelihood fits to synthetic days

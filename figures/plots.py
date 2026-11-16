@@ -10,7 +10,7 @@ import matplotlib.ticker as mticker
 import numpy as np
 from matplotlib.patches import Ellipse
 
-from figures.style import C1, C2, C3, INK, INK2, PRICE_CMAP, PRICE_NORM, SEQ_BLUE, SURFACE
+from figures.style import C1, C2, C3, GRID, INK, INK2, PRICE_CMAP, PRICE_NORM, SEQ_BLUE, SURFACE
 
 SERIES = (C1, C2, C3, INK2)
 
@@ -40,19 +40,40 @@ def price_map(ax, x, price, breakpoints=(), notes=(), color=C1, symlog=True):
     return ax
 
 
-def price_colors(price):
-    """(..., 4) fill colors for LMPs `price` ($/MWh, any shape), from the fixed PRICE_CMAP / PRICE_NORM of style.py."""
-    return PRICE_CMAP(PRICE_NORM(np.asarray(price, float)))
+def price_colors(price, lighten=0.0, deepen=False):
+    """(..., 4) fill colors for LMPs `price` ($/MWh, any shape), from the fixed PRICE_CMAP / PRICE_NORM of style.py.
+
+    lighten in [0, 1] blends the color toward the surface color (0 = plain price color).
+    deepen=True then returns a darker, more saturated version of that (for dots sitting on a lightened region).
+    """
+    from matplotlib.colors import hex2color, rgb_to_hsv, hsv_to_rgb
+
+    c = np.array(PRICE_CMAP(PRICE_NORM(np.asarray(price, float))))
+    c[..., :3] = (1 - lighten) * c[..., :3] + lighten * np.array(hex2color("#fcfcfb"))
+    if deepen:
+        h = rgb_to_hsv(c[..., :3])
+        h[..., 1] = np.clip(h[..., 1] * 1.3 + 0.03, 0, 1)
+        h[..., 2] = h[..., 2] * 0.96
+        c[..., :3] = hsv_to_rgb(h)
+    return c
 
 
-def price_colorbar(fig, axes, label="LMP at B ($/MWh)", **kw):
+def price_colorbar(fig, axes, label="LMP at B ($/MWh)", lighten=0.0, **kw):
     """One colorbar of the fixed price colormap, shared by `axes` (an axes or an array of them) in `fig`.
 
     Pass kw such as shrink=0.85 or location="right" on to fig.colorbar.
     """
     from matplotlib.cm import ScalarMappable
+    from matplotlib.colors import ListedColormap, Normalize
 
-    cb = fig.colorbar(ScalarMappable(PRICE_NORM, PRICE_CMAP), ax=axes, label=label, **kw)
+    cmap = ListedColormap(price_colors(PRICE_NORM.inverse(np.linspace(0, 1, 256)), lighten))
+    if hasattr(PRICE_NORM, "prices"):  # piecewise scale: draw the bar in color position, label ticks with prices
+        cb = fig.colorbar(ScalarMappable(Normalize(0, 1), cmap), ax=axes, label=label, **kw)
+        ticks = np.array([10, 15, 20, 30, 50, 84, 120.0])
+        cb.set_ticks(PRICE_NORM(ticks), labels=[f"{v:g}" for v in ticks])
+        cb.ax.minorticks_off()
+    else:
+        cb = fig.colorbar(ScalarMappable(PRICE_NORM, cmap), ax=axes, label=label, **kw)
     cb.ax.tick_params(labelsize="small", colors=INK2)
     cb.outline.set_visible(False)
     return cb
@@ -92,18 +113,18 @@ def region_map(ax, x, y, price, ellipses=()):
     return ax
 
 
-def region_polygons(ax, polygons, prices, window):
+def region_polygons(ax, polygons, prices, window, lighten=0.0, edges=True):
     """Fill convex polygons of a 2-D error plane by price level, clipped to window = (xlo, xhi, ylo, yhi) (MW).
 
-    polygons: list of (V, 2) vertex arrays (MW); prices: (len(polygons),) $/MWh, colored by price_colors.
-    Polygons have thin ink outlines and are clipped by the axes limits, set to the window.
+    polygons: list of (V, 2) vertex arrays (MW); prices: (len(polygons),) $/MWh, colored by price_colors(lighten).
+    Polygons have thin ink outlines (unless edges=False) and are clipped by the axes limits, set to the window.
     """
     from matplotlib.patches import Polygon
 
     for poly, price in zip(polygons, prices):
         c = poly.mean(0)
         poly = poly[np.argsort(np.arctan2(*(poly - c).T[::-1]))]  # counterclockwise about the centroid
-        ax.add_patch(Polygon(poly, closed=True, fc=price_colors(price), ec=INK, lw=0.5, clip_on=True))
+        ax.add_patch(Polygon(poly, closed=True, fc=price_colors(price, lighten), ec=INK if edges else "none", lw=0.5, clip_on=True))
     ax.set_xlim(*window[:2]), ax.set_ylim(*window[2:])
     ax.set_aspect("equal")
     ax.grid(False)
@@ -166,17 +187,18 @@ def velocity_field(ax, points, velocities, scale=1.0, color=INK2):
               alpha=0.7, width=0.0035, headwidth=4, headlength=4.5, headaxislength=4, pivot="tail", zorder=2)
 
 
-def crossing_marks(ax, points, directions, colors, length=14.0):
+def crossing_marks(ax, points, directions, colors, length=14.0, halo=True, lw=1.6, head=9):
     """Mark the way probability crosses a boundary: a short bold arrow through each boundary point
     `points` (K, 2) (MW) along the unit direction `directions` (K, 2), starting a quarter of its length
-    behind the boundary; colors (K,). A thin surface-coloured halo keeps it apart from fills and field arrows.
+    behind the boundary; colors (K,). With halo, a thin surface-coloured outline keeps it apart from fills and
+    field arrows; length is in data units, lw and head (mutation scale) in points.
     """
     import matplotlib.patheffects as pe
 
     for m, d, c in zip(np.asarray(points, float), np.asarray(directions, float), colors):
         ax.annotate("", xy=m + length * d, xytext=m - 0.25 * length * d, zorder=5,
-                    arrowprops=dict(arrowstyle="-|>", color=c, lw=1.6, shrinkA=0, shrinkB=0, mutation_scale=9,
-                                    path_effects=[pe.Stroke(linewidth=3.2, foreground=SURFACE), pe.Normal()]))
+                    arrowprops=dict(arrowstyle="-|>", color=c, lw=lw, shrinkA=0, shrinkB=0, mutation_scale=head,
+                                    path_effects=[pe.Stroke(linewidth=2 * lw, foreground=SURFACE), pe.Normal()] if halo else []))
 
 
 def mass_contours(ax, x, y, dens, levels, color=INK):
@@ -209,7 +231,8 @@ def convergence(ax, series, colors=None, dashed=()):
         ax.plot(cost, err, color=colors[label], lw=2, marker="o", ms=5, label=label,
                 ls="--" if label in dashed else "-")
     ax.set_xscale("log")
-    ax.set_yscale("log")
+    if logy:
+        ax.set_yscale("log")
     ax.set_xlabel("OPF solves")
     ax.set_ylabel("relative RMSE")
     return ax
@@ -287,12 +310,12 @@ def robustness_band(ax, eta, lower, upper, center, var=None, points=()):
 
 
 
-def density_contours(ax, x, y, dens, levels, note=None, fmt="{:g}".format):
+def density_contours(ax, x, y, dens, levels, note=None, fmt="{:g}".format, clabel_size=7):
     """Contours of a 2-D density dens (len(x), len(y)) on the grid x, y, one line per level
     (increasing), darker for higher density, each labelled with fmt(level); `note` goes top left."""
     colors = [SEQ_BLUE[k] for k in np.linspace(1, len(SEQ_BLUE) - 1, len(levels)).round().astype(int)]
     cs = ax.contour(x, y, dens.T, levels=levels, colors=colors, linewidths=1.3)
-    ax.clabel(cs, fmt=fmt, fontsize=7, inline_spacing=2)
+    ax.clabel(cs, fmt=fmt, fontsize=clabel_size, inline_spacing=2)
     ax.set_xlim(x[0], x[-1])
     ax.set_ylim(y[0], y[-1])
     ax.set_aspect("equal")
@@ -376,17 +399,26 @@ def level_bars(ax, labels, probs, levels, notes=(), label_min=0.07):
     return ax
 
 
-def grouped_hbars(ax, labels, series, colors=None, rules=()):
+def grouped_hbars(ax, labels, series, colors=None, rules=(), errors=None, notes=None, fontsize=7):
     """Signed values per row for several series, as side-by-side horizontal bars, rows top to bottom.
 
     labels: (M,) row names; series: {name: (M,) values}; rules: row indices above which a thin
-    separator is drawn (e.g. between groups of rows, or before a total).
+    separator is drawn (e.g. between groups of rows, or before a total); errors: {name: (M,) half-widths}
+    drawn as error bars (e.g. ±1 se); notes: {name: (M,) strings} written just right of each bar and its error bar (of 0 for a negative bar).
     """
     colors = colors or dict(zip(series, SERIES))
     y, k = np.arange(len(labels))[::-1], len(series)
     h = 0.8 / k
+    span = max(np.abs(np.asarray(v, float)).max() for v in series.values()) or 1.0
     for i, (name, v) in enumerate(series.items()):
-        ax.barh(y + (k - 1) / 2 * h - i * h, v, height=0.9 * h, color=colors[name], label=name)
+        yi = y + (k - 1) / 2 * h - i * h
+        ax.barh(yi, v, height=0.9 * h, color=colors[name], label=name)
+        if errors is not None and name in errors:
+            ax.errorbar(v, yi, xerr=errors[name], fmt="none", ecolor=INK, elinewidth=0.8, capsize=1.5, zorder=3)
+        if notes is not None and name in notes:
+            err = errors[name] if errors is not None and name in errors else np.zeros(len(v))
+            for yy, vv, ee, t in zip(yi, v, err, notes[name]):
+                ax.text(max(vv + ee, 0.0) + 0.03 * span, yy, t, va="center", ha="left", fontsize=fontsize, color=INK2)
     ax.axvline(0, color=INK2, lw=0.8)
     for r in rules:
         ax.axhline(y[r] + 0.5, color=INK2, lw=0.5)
@@ -454,3 +486,442 @@ def quantile_boxes(ax, x, samples, color=C1, width=0.25, logx=False):
         ax.plot([xi, xi], [q05, q25], color=color, lw=1.2)
         ax.plot([xi, xi], [q75, q95], color=color, lw=1.2)
     return ax
+
+
+def price_rays(ax, starts, ends, prices, lw=2.6):
+    """Ray segments coloured by the price along them, each with a thin ink outline.
+
+    starts, ends: (K, 2) end points (MW); prices: (K,) $/MWh, coloured by price_colors.
+    """
+    import matplotlib.patheffects as pe
+
+    for a, b, price in zip(np.asarray(starts, float), np.asarray(ends, float), prices):
+        ax.plot([a[0], b[0]], [a[1], b[1]], color=price_colors(price), lw=lw, solid_capstyle="butt", zorder=3,
+                path_effects=[pe.Stroke(linewidth=lw + 1.2, foreground=INK), pe.Normal()])
+
+
+def crossing_dots(ax, points, values, colors, area_per_unit):
+    """Dots at the points (K, 2) where rays cross region boundaries, with area proportional to |values| (K,)
+    (area_per_unit points^2 per unit) and colors (K,); a surface-coloured ring separates them from the map."""
+    ax.scatter(*np.asarray(points, float).T, s=area_per_unit * np.abs(values), c=colors, ec=SURFACE, lw=0.8,
+               zorder=4)
+
+
+def point_errorbars(ax, labels, value, se, k=1.0, ref=None, color=C1):
+    """value (n,) at x = 0..n-1 with ±k*se (n,) error bars; optional horizontal reference line at `ref`."""
+    if ref is not None:
+        ax.axhline(ref, color=INK2, lw=0.8, ls="--", zorder=1)
+    ax.errorbar(np.arange(len(labels)), value, yerr=k * np.asarray(se), fmt="o", ms=3, color=color, ecolor=color,
+                elinewidth=1.1, capsize=2, zorder=3)
+    ax.set_xticks(np.arange(len(labels)), labels, rotation=90)
+
+
+def band_series(ax, x, value, se, k=1.0, ref=None, color=C1):
+    """Line of value (n,) over x (n,) with a ±k*se (n,) band; optional horizontal reference line at `ref`."""
+    value, se = np.asarray(value), k * np.asarray(se)
+    if ref is not None:
+        ax.axhline(ref, color=INK2, lw=0.8, ls="--", zorder=1)
+    ax.fill_between(x, value - se, value + se, color=color, alpha=0.25, lw=0, zorder=2)
+    ax.plot(x, value, color=color, lw=1.2, marker="o", ms=2.5, zorder=3)
+
+
+def corr_heatmap(fig, ax, R, labels, fmt="{:.2f}"):
+    """Annotated heatmap of a correlation matrix R (n, n) on a diverging map centred at 0 (C2 negative, C1 positive)."""
+    from matplotlib.colors import LinearSegmentedColormap
+    cmap = LinearSegmentedColormap.from_list("div", [C2, "#fcfcfb", C1])
+    im = ax.imshow(R, cmap=cmap, vmin=-1, vmax=1)
+    n = len(labels)
+    ax.set_xticks(range(n), labels, rotation=90)
+    ax.set_yticks(range(n), labels)
+    ax.grid(False)
+    for i in range(n):
+        for j in range(n):
+            ax.text(j, i, fmt.format(R[i, j]), ha="center", va="center", fontsize=6,
+                    color=INK if abs(R[i, j]) < 0.75 else "white")
+    fig.colorbar(im, ax=ax, shrink=0.8, label="correlation")
+
+
+def climatology(ax, x, by_year, ref=None, color=C1):
+    """by_year (Y, n) values over x (n,), NaN where missing: one thin light line per year, and their mean over years bold."""
+    by_year = np.asarray(by_year, float)
+    if ref is not None:
+        ax.axhline(ref, color=INK2, lw=0.8, ls="--", zorder=1)
+    for row in by_year:
+        ax.plot(x, row, color=color, lw=0.7, alpha=0.3, zorder=2)
+    ax.plot(x, np.nanmean(by_year, axis=0), color=color, lw=2.0, marker="o", ms=3, zorder=3)
+
+
+def lines_with_bands(ax, x, series, colors=None, ref=None):
+    """series: list of (label, center (n,), halfwidth (n,)); a line at center with a ± halfwidth band, one color each.
+    Direct labels are the caller's job (legend)."""
+    colors = colors or SERIES
+    if ref is not None:
+        ax.axhline(ref, color=INK2, lw=0.8, ls="--", zorder=1)
+    for (label, c, w), col in zip(series, colors):
+        c, w = np.asarray(c, float), np.asarray(w, float)
+        ax.fill_between(x, c - w, c + w, color=col, alpha=0.15, lw=0, zorder=2)
+        ax.plot(x, c, color=col, lw=1.4, marker="o", ms=3, label=label, zorder=3)
+
+
+def time_lines(ax, t, series, colors=None, loc="upper right", fontsize=7):
+    """series: list of (label, y (n,)) drawn against t (n,), one color each, direct-labelled by a legend."""
+    colors = colors or SERIES
+    for (label, y), col in zip(series, colors):
+        ax.plot(t, y, color=col, lw=1.2, label=label)
+    ax.legend(frameon=False, fontsize=fontsize, loc=loc)
+
+
+def log_histogram(ax, x, curves, bins=np.linspace(-8, 8, 81), colors=None, loc="upper left", fontsize=7):
+    """Density histogram of x (n,) on a log y-axis (grey bars, empty bins skipped) with reference curves:
+    list of (label, f) where f maps an array of x to a density."""
+    colors = colors or SERIES
+    dens, edges = np.histogram(x, bins=bins, density=True)
+    mid = 0.5 * (edges[1:] + edges[:-1])
+    ok = dens > 0
+    ax.bar(mid[ok], dens[ok], width=np.diff(edges)[ok], color=GRID, ec=INK2, lw=0.3, label="data", zorder=2)
+    g = np.linspace(bins[0], bins[-1], 400)
+    for (label, f), col in zip(curves, colors):
+        ax.plot(g, f(g), color=col, lw=1.4, label=label, zorder=3)
+    ax.set_yscale("log")
+    ax.set_ylim(dens[ok].min() / 3, dens.max() * 30)
+    ax.legend(frameon=False, fontsize=fontsize, loc=loc)
+
+
+def qq_panel(ax, prob, empirical, nu=None, lim=8.5):
+    """Q-Q plot against the standard Gaussian: empirical quantiles (m,) at probabilities prob (m,), the y = x
+    reference, and, if nu is given, the unit-variance Student-t quantile curve (scale sqrt((nu - 2) / nu))."""
+    import scipy.stats
+    x = scipy.stats.norm.ppf(prob)
+    ax.plot([-lim, lim], [-lim, lim], color=INK2, lw=0.8, ls="--", zorder=1)
+    if nu is not None:
+        ax.plot(x, scipy.stats.t.ppf(prob, nu) * np.sqrt((nu - 2) / nu), color=C2, lw=1.2, zorder=2)
+    ax.plot(x, empirical, color=C1, lw=1.4, zorder=3)
+    ax.set_xlim(-4.7, 4.7)
+    ax.set_ylim(-lim, lim)
+
+
+def qq_fitted(ax, series, colors=None, lim=None):
+    """Q-Q plot against fitted models: series is a list of (label, fitted quantiles (m,), empirical quantiles (m,)) at
+    the same probabilities, x = fitted, y = empirical, one color each, with the y = x line. lim: symmetric axis limit
+    (default: the largest |quantile|)."""
+    colors = colors or SERIES
+    lim = lim or 1.05 * max(np.nanmax(np.abs(np.r_[f, e])) for _, f, e in series)
+    ax.plot([-lim, lim], [-lim, lim], color=INK2, lw=0.8, ls="--", zorder=1)
+    for (label, f, e), col in zip(series, colors):
+        ax.plot(f, e, color=col, lw=1.2, label=label, zorder=3)
+    ax.set_xlim(-lim, lim)
+    ax.set_ylim(-lim, lim)
+
+
+def quantile_deviation(ax, prob, series, se=None, k=2.0, colors=None, marks=(1e-3, 1 - 1e-3)):
+    """Empirical minus fitted quantile against probability on a logit axis, which spreads out both tails.
+    series: list of (label, deviation (m,)) at prob (m,), one color each; se (m,): sampling se of the empirical
+    quantile, drawn as a grey ± k se band around 0 (deviations inside it are within the noise); marks: probabilities
+    marked by dotted verticals."""
+    colors = colors or SERIES
+    ax.axhline(0, color=INK2, lw=0.8, zorder=1)
+    if se is not None:
+        ax.fill_between(prob, -k * np.asarray(se), k * np.asarray(se), color=GRID, lw=0, zorder=1)
+    for p in marks:
+        ax.axvline(p, color=INK2, lw=0.6, ls=":", zorder=1)
+    for (label, d), col in zip(series, colors):
+        ax.plot(prob, d, color=col, lw=1.2, label=label, zorder=3)
+    ax.set_xscale("logit")
+    ax.set_xlim(prob.min(), prob.max())
+    ax.set_xticks([1e-4, 0.01, 0.5, 0.99, 1 - 1e-4], ["$10^{-4}$", "", "0.5", "", "$1-10^{-4}$"])
+    ax.xaxis.set_minor_locator(mticker.NullLocator())
+
+
+def grouped_dots(ax, labels, series, colors=None, width=0.6):
+    """Dot plot over categories: series is a list of (label, value (n,), se (n,) or None); the series are offset
+    side by side within each category, with ±se bars where given (pass se already multiplied by k)."""
+    colors = colors or SERIES
+    n = len(series)
+    for i, ((label, v, se), col) in enumerate(zip(series, colors)):
+        off = (i - (n - 1) / 2) * width / max(n, 1)
+        ax.errorbar(np.arange(len(labels)) + off, v, yerr=se, fmt="o", ms=3, color=col, ecolor=col, elinewidth=1.0,
+                    capsize=1.5, label=label, zorder=3)
+    ax.set_xticks(np.arange(len(labels)), labels, rotation=90)
+
+
+def acf_panel(ax, lag, r, window, label, color=C1):
+    """Autocorrelation r (m,) at lags lag (m,) as stems, with the summation window marked by a dashed vertical line at
+    `window` and `label` written beside it."""
+    ax.axhline(0, color=INK2, lw=0.8)
+    ax.vlines(lag, 0, r, color=color, lw=1.2)
+    ax.plot(lag, r, "o", color=color, ms=2.5)
+    ax.axvline(window, color=INK2, lw=0.9, ls="--")
+    ax.text(window + 0.6, 0.97, label, transform=ax.get_xaxis_transform(), ha="left", va="top", fontsize=7, color=INK)
+
+
+def seasonal_curve_panel(ax, month, year, value, curve, curve_se, steps=None, color=C1, color_steps=C2):
+    """Month-year estimates (n,) as dots at x = month (12 values per year, jittered by year), a smooth curve (12,) over
+    months 1..12 with a ± curve_se (12,) band, and optionally step means `steps` ((x0, x1, level) tuples) for
+    comparison."""
+    ax.plot(month + 0.18 * (np.asarray(year) - np.mean(year)) / np.ptp(year), value, "o", color=INK2, ms=2, alpha=0.5,
+            lw=0, zorder=2)
+    m = np.arange(1, 13)
+    ax.fill_between(m, curve - curve_se, curve + curve_se, color=color, alpha=0.25, lw=0, zorder=3)
+    ax.plot(m, curve, color=color, lw=1.8, zorder=4)
+    for x0, x1, level in steps or ():
+        ax.plot([x0, x1], [level, level], color=color_steps, lw=1.8, ls="--", zorder=4)
+
+
+def network_diagram(ax, pos, lines, gens, loads, limits=None, fontsize=9):
+    """Schematic of a power network: buses as circles, lines as segments, generators and loads as labels.
+
+    pos: {bus: (x, y)}; lines: list of (bus, bus); gens: {bus: (text, (dx, dy))} generator label placed at the
+    offset from the bus (axes units); loads: {bus: (text, (dx, dy))} load label with an arrow into the bus;
+    limits: {(bus, bus): text or (text, (dx, dy))} flow limits written at the line's midpoint, or offset from it so
+    the label does not cover the line. No data units: the axes are hidden.
+    """
+    for i, j in lines:
+        (x0, y0), (x1, y1) = pos[i], pos[j]
+        ax.plot([x0, x1], [y0, y1], color=INK2, lw=1.8, zorder=1)
+        if limits and (i, j) in limits:
+            text, (dx, dy) = limits[(i, j)] if isinstance(limits[(i, j)], tuple) else (limits[(i, j)], (0.0, 0.0))
+            ax.text((x0 + x1) / 2 + dx, (y0 + y1) / 2 + dy, text, fontsize=fontsize - 1, color=C2, ha="center",
+                    va="center", bbox=dict(facecolor=SURFACE, edgecolor="none", pad=0.8), zorder=2)
+    for b, (text, off) in gens.items():
+        x, y = pos[b]
+        ax.annotate(text, xy=(x, y), xytext=(x + off[0], y + off[1]), fontsize=fontsize, color=C3, ha="center",
+                    va="center", arrowprops=dict(arrowstyle="-", color=C3, lw=1.0, shrinkB=9), zorder=2)
+    for b, (text, off) in loads.items():
+        x, y = pos[b]
+        ax.annotate(text, xy=(x, y), xytext=(x + off[0], y + off[1]), fontsize=fontsize, color=C1, ha="center",
+                    va="center", arrowprops=dict(arrowstyle="-|>", color=C1, lw=1.2, shrinkB=9), zorder=2)
+    for b, (x, y) in pos.items():
+        ax.scatter([x], [y], s=330, color=INK, zorder=4)
+        ax.text(x, y, b, color=SURFACE, ha="center", va="center", fontsize=fontsize + 1, fontweight="bold", zorder=5)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    return ax
+
+
+def qq_band(ax, normal, empirical, se, k=2.0, color=C1, lim=None):
+    """Q-Q plot against the standard Gaussian with a sampling band: empirical quantiles (m,) at Gaussian quantiles
+    normal (m,), a ± k se (m,) band around them, and the y = x reference (dashed). lim: symmetric axis limit."""
+    lim = lim or 1.05 * np.nanmax(np.abs(np.r_[normal, empirical + k * se, empirical - k * se]))
+    ax.plot([-lim, lim], [-lim, lim], color=INK2, lw=0.8, ls="--", zorder=1)
+    ax.fill_between(normal, empirical - k * se, empirical + k * se, color=color, alpha=0.2, lw=0, zorder=2)
+    ax.plot(normal, empirical, color=color, lw=1.4, zorder=3)
+    ax.set_xlim(-lim, lim)
+    ax.set_ylim(-lim, lim)
+    ax.set_aspect("equal")
+
+
+def lag_scatter(ax, prev, curr, color=C1, highlight=None, color_highlight=C2):
+    """Value in one period against the previous one: prev, curr (n,) as dots, y = x dashed, axes equal.
+    highlight: boolean mask (n,) of points drawn in color_highlight (e.g. one unit that stands apart)."""
+    prev, curr = np.asarray(prev), np.asarray(curr)
+    h = np.zeros(len(prev), bool) if highlight is None else np.asarray(highlight)
+    lim = 1.08 * np.nanmax(np.abs(np.r_[prev, curr]))
+    ax.axhline(0, color=GRID, lw=0.8, zorder=1)
+    ax.axvline(0, color=GRID, lw=0.8, zorder=1)
+    ax.plot([-lim, lim], [-lim, lim], color=INK2, lw=0.8, ls="--", zorder=1)
+    ax.plot(prev[~h], curr[~h], "o", color=color, ms=3, alpha=0.7, lw=0, zorder=3)
+    if h.any():
+        ax.plot(prev[h], curr[h], "o", color=color_highlight, ms=3.5, lw=0, zorder=4)
+    ax.set_xlim(-lim, lim)
+    ax.set_ylim(-lim, lim)
+    ax.set_aspect("equal")
+
+
+def corr_dots(ax, labels, value, lo, hi, colors=None, rules=()):
+    """Correlations as horizontal dots with intervals, rows top to bottom: value, lo, hi (n,), each row its color
+    (colors (n,), default C1); a line at 0; rules: row indices above which a thin separator is drawn."""
+    n = len(labels)
+    y = np.arange(n)[::-1]
+    colors = colors or [C1] * n
+    ax.axvline(0, color=INK2, lw=0.8, zorder=1)
+    for yi, v, a, b, c in zip(y, value, lo, hi, colors):
+        ax.plot([a, b], [yi, yi], color=c, lw=1.4, zorder=2)
+        ax.plot([v], [yi], "o", color=c, ms=4, zorder=3)
+    for r in rules:
+        ax.axhline(y[r] + 0.5, color=INK2, lw=0.5)
+    ax.set_yticks(y, labels)
+    ax.set_ylim(-0.6, n - 0.4)
+    ax.set_xlim(-1, 1)
+    ax.tick_params(axis="y", length=0)
+    ax.grid(axis="y", visible=False)
+
+
+def value_hbars(ax, labels, values, color=C1, fmt="{:.0f}", fontsize=7, labelled=True):
+    """One series of non-negative values (n,) as horizontal bars, rows top to bottom, each bar labelled with its value
+    at the end (fmt); with labelled=False the row names are left off (for panels sharing the first panel's rows)."""
+    n = len(labels)
+    y = np.arange(n)[::-1]
+    values = np.asarray(values, float)
+    ax.barh(y, values, height=0.7, color=color, zorder=2)
+    pad = 0.02 * values.max()
+    for yi, v in zip(y, values):
+        ax.text(v + pad, yi, fmt.format(v), va="center", ha="left", fontsize=fontsize, color=INK2)
+    ax.set_yticks(y, labels if labelled else [""] * n)
+    ax.set_ylim(-0.6, n - 0.4)
+    ax.set_xlim(0, 1.25 * values.max())
+    ax.tick_params(axis="y", length=0)
+    ax.grid(axis="y", visible=False)
+
+
+def hbars_with_table(ax, labels, values, err, columns, color=C1, x0=1.04, dx=0.2, fontsize=9):
+    """Horizontal bars of values (n,), rows top to bottom, with ±err (n,) error bars, and a text table to the right of
+    the axes aligned with the bars: columns is a list of (header, strings (n,)), column i at axes x = x0 + i dx.
+    The caller leaves room on the right (e.g. tight_layout(rect=...))."""
+    import matplotlib.transforms as mtransforms
+    n = len(labels)
+    y = np.arange(n)[::-1]
+    ax.barh(y, values, height=0.7, color=color, zorder=2)
+    ax.errorbar(values, y, xerr=err, fmt="none", ecolor=INK, elinewidth=1.0, capsize=2, zorder=3)
+    tr = mtransforms.blended_transform_factory(ax.transAxes, ax.transData)
+    for i, (head, cells) in enumerate(columns):
+        x = x0 + i * dx
+        ax.text(x, n - 0.4, head, transform=tr, ha="right", va="bottom", fontsize=fontsize, color=INK)
+        for yi, c in zip(y, cells):
+            ax.text(x, yi, c, transform=tr, ha="right", va="center", fontsize=fontsize, color=INK2)
+    ax.set_yticks(y, labels)
+    ax.set_ylim(-0.6, n - 0.4)
+    ax.tick_params(axis="y", length=0)
+    ax.grid(axis="y", visible=False)
+
+
+def smoothed_series(ax, t, y, smooth, color=C1, raw_label="daily", smooth_label="smoothed", ref=0.0):
+    """A long noisy series y (n,) over t (n,) as a thin light line, with a smoothed version smooth (n,) bold on top;
+    optional horizontal reference line at ref."""
+    if ref is not None:
+        ax.axhline(ref, color=INK2, lw=0.8, zorder=1)
+    ax.plot(t, y, color=color, lw=0.4, alpha=0.35, zorder=2, label=raw_label)
+    ax.plot(t, smooth, color=color, lw=1.6, zorder=3, label=smooth_label)
+
+
+def median_band(ax, x, by_unit, color=C1, label=None, ref=None, units=False, marker="o"):
+    """Median over units of by_unit (U, n) against x (n,), with the interquartile range across units as a band;
+    units=True also draws each unit as a thin grey line behind. Optional horizontal reference line at ref."""
+    by_unit = np.asarray(by_unit, float)
+    if ref is not None:
+        ax.axhline(ref, color=INK2, lw=0.8, zorder=1)
+    if units:
+        for row in by_unit:
+            ax.plot(x, row, color=GRID, lw=0.7, zorder=1.5)
+    q1, med, q3 = np.nanpercentile(by_unit, [25, 50, 75], axis=0)
+    ax.fill_between(x, q1, q3, color=color, alpha=0.2, lw=0, zorder=2)
+    ax.plot(x, med, color=color, lw=1.6, marker=marker, ms=3, zorder=3, label=label)
+
+
+def level_dots(ax, labels, value, se, pooled=None, band=None, color=C1, band_label=None, rotation=90, ms=3.5):
+    """One dot ± se per level (value, se (n,)) at x = 0..n-1; pooled: a horizontal line across the levels; band (n,):
+    a grey band from 0 up to band per level (e.g. the sampling se of one period), drawn behind."""
+    x = np.arange(len(labels))
+    if band is not None:
+        ax.bar(x, band, width=0.8, color=GRID, zorder=1, label=band_label)
+    if pooled is not None:
+        ax.axhline(pooled, color=INK2, lw=1.0, ls="--", zorder=2)
+    ax.errorbar(x, value, yerr=se, fmt="o", ms=ms, color=color, ecolor=color, elinewidth=1.1, capsize=1.5, zorder=3)
+    ax.set_xticks(x, labels, rotation=rotation)
+    ax.set_xlim(-0.6, len(labels) - 0.4)
+
+
+def qq_deviation_lines(ax, normal, series, color=C1, lw=0.8):
+    """Empirical minus Gaussian quantile against the Gaussian quantile, one thin line per level (series: list of
+    (label, empirical (n,))), all one color (levels are compared as a group); zero line for the Gaussian."""
+    ax.axhline(0, color=INK2, lw=0.8, zorder=1)
+    for _, q in series:
+        ax.plot(normal, np.asarray(q) - normal, color=color, lw=lw, alpha=0.6, zorder=2)
+
+
+def scatter_fit(ax, x, y, se=None, curves=(), color=C1, label=None, marker="o", filled=True, notes=(), ms=3.5):
+    """Points y (n,) against x (n,) with optional ±se (n,) bars, and fitted curves in the same color.
+    curves: (xgrid, ygrid, linestyle) tuples; notes: (x, y, text, (dx, dy)) direct labels offset dx, dy points."""
+    ok = np.isfinite(y)
+    face = color if filled else SURFACE
+    if se is not None:
+        ax.errorbar(x[ok], y[ok], yerr=np.asarray(se)[ok], fmt="none", ecolor=color, elinewidth=0.8, alpha=0.6,
+                    zorder=2)
+    ax.plot(x[ok], y[ok], marker, ms=ms, mfc=face, mec=color, mew=0.9, ls="none", label=label, zorder=3)
+    for xg, yg, ls in curves:
+        ax.plot(xg, yg, color=color, lw=1.4, ls=ls, zorder=4)
+    for nx, ny, text, off in notes:
+        ax.annotate(text, (nx, ny), xytext=off, textcoords="offset points", fontsize=6.5, color=INK2, zorder=5)
+
+
+def curve_with_marks(ax, x, y, lo=None, hi=None, marks=(), rug=(), color=C1, logx=True):
+    """Curve y (m,) over x (m,) with an optional band [lo, hi] (m,); marks: (x, y, text) labelled points on the curve;
+    rug: values (k,) drawn as ticks along the bottom edge (e.g. where a second population sits on the x axis)."""
+    if lo is not None:
+        ax.fill_between(x, lo, hi, color=color, alpha=0.2, lw=0, zorder=2)
+    ax.plot(x, y, color=color, lw=1.6, zorder=3)
+    for mx, my, text in marks:
+        ax.plot([mx], [my], "o", ms=3.5, color=color, zorder=4)
+        ax.annotate(text, (mx, my), xytext=(3, -8), textcoords="offset points", fontsize=6, color=INK2, zorder=5)
+    if len(rug):
+        ax.plot(rug, np.zeros(len(rug)), "|", ms=8, color=INK2, transform=ax.get_xaxis_transform(), zorder=4)
+    if logx:
+        ax.set_xscale("log")
+        ax.xaxis.set_major_formatter(mticker.FuncFormatter(lambda v, _: f"{v:g}"))
+
+
+def lines_styled(ax, x, series, ref=None, ms=2.5):
+    """series: list of (label, y (n,), se (n,) or None, color, linestyle); a line per series, with a ±1 se band where
+    se is given. Direct labels are the caller's job (legend)."""
+    if ref is not None:
+        ax.axhline(ref, color=INK2, lw=0.8, ls="--", zorder=1)
+    for label, y, se, col, ls in series:
+        y = np.asarray(y, float)
+        if se is not None:
+            se = np.asarray(se, float)
+            ax.fill_between(x, y - se, y + se, color=col, alpha=0.15, lw=0, zorder=2)
+        ax.plot(x, y, color=col, lw=1.3, ls=ls, marker="o", ms=ms, label=label, zorder=3)
+
+
+def row_dots(ax, labels, series, errors=None, rules=(), ref=None, ms=4.5, offsets=None):
+    """One row per label, top to bottom, with a dot per series on each row. series: {name: (values (M,), color,
+    marker)}, NaN values skipped; errors: {name: (M,) half-widths}; rules: row indices above which a thin separator is
+    drawn; ref: x of a dashed vertical line; offsets: {name: dy} vertical shift of a series within its row, in row
+    units, to separate overlapping dots. Direct labels are the caller's job (legend)."""
+    y = np.arange(len(labels))[::-1]
+    if ref is not None:
+        ax.axvline(ref, color=INK2, lw=0.8, ls="--", zorder=1)
+    for r in rules:
+        ax.axhline(y[r] + 0.5, color=INK2, lw=0.5)
+    for name, (v, col, marker) in series.items():
+        v = np.asarray(v, float)
+        yy = y + (offsets or {}).get(name, 0.0)
+        if errors is not None and name in errors:
+            ax.errorbar(v, yy, xerr=errors[name], fmt="none", ecolor=col, elinewidth=0.9, capsize=1.5, zorder=3)
+        ax.plot(v, yy, ls="none", marker=marker, color=col, ms=ms, label=name, zorder=4,
+                markeredgecolor=SURFACE, markeredgewidth=0.4)
+    ax.set_yticks(y, labels)
+    ax.set_ylim(-0.6, len(labels) - 0.4)
+    ax.tick_params(axis="y", length=0)
+    ax.grid(axis="y", visible=False)
+
+
+def rank_curves(ax, series, floor=None, logy=True):
+    """Probability against rank on log-log axes. series: list of (label, probs, color, ls); each is sorted decreasing
+    on its own. floor draws a dotted line at that probability (one sample in N for a plain estimate)."""
+    for label, p, color, ls in series:
+        p = np.sort(p[p > 0])[::-1]
+        ax.plot(np.arange(1, len(p) + 1), p, ls, color=color, lw=1.2, label=label)
+    if floor is not None:
+        ax.axhline(floor, color="#52514e", lw=0.7, ls=":")
+    ax.set_xscale("log")
+    if logy:
+        ax.set_yscale("log")
+
+
+def cumulative_share(ax, series, levels=(0.9, 0.99, 0.999), logy=True):
+    """Probability outside the top k regions, 1 - cumulative share, against k (log-log). series: list of
+    (label, probs, color, ls). Computed from reverse cumulative sums so small values keep precision. Dots mark the k at
+    which each level in `levels` is first reached; light lines mark 1 - level."""
+    for label, p, color, ls in series:
+        p = np.sort(p[p > 0])[::-1]
+        out = np.cumsum(p[::-1])[::-1] / p.sum()  # out[k] = share of regions k+1..n, i.e. outside the top k+1
+        out = np.append(out[1:], 0.0)  # out[j] is outside the top j+1
+        k = np.arange(1, len(p))
+        ax.plot(k, out[:-1], ls, color=color, lw=1.2, label=label)
+        ks = np.array([np.argmax(out <= 1 - lv) + 1 for lv in levels])
+        ax.plot(ks, out[ks - 1].clip(min=1e-12), "o", color=color, ms=3)
+    for lv in levels:
+        ax.axhline(1 - lv, color="#e4e3df", lw=0.7, zorder=0)
+    ax.set_xscale("log")
+    if logy:
+        ax.set_yscale("log")

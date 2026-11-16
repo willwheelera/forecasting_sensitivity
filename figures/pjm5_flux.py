@@ -11,16 +11,20 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+import matplotlib.patches
+import matplotlib.path
 import pandas as pd
 
 from experiments.pjm5_flux import LR_LOG2N
 from experiments.pjm5_models import FORECAST, NU, STD_FRAC
+from experiments import pjm5_models as pm
 from figures import plots
-from lmpsens.distributions import GaussianCopulaT
+from lmpsens.distributions import GaussianCopulaT, MvGaussian
 from figures.pjm5_models import price_levels
-from figures.style import C1, C2, C3, INK, INK2, SURFACE, new_fig, paper_fonts
+from figures.plots import price_colors
+from figures.style import C1, C2, C3, INK, INK2, MASSES, SURFACE, new_fig, paper_fonts
 
-OUT = Path(__file__).resolve().parents[1] / "results" / "pjm5_flux"
+OUT = pm.results_dir("pjm5_flux")
 
 
 FAMILY_2D = {"Gaussian": "Gaussian", "t4": "$t_4$ copula"}
@@ -122,11 +126,43 @@ def continuity_residual(std, param, x, h_x=1e-3):
     return np.abs(dp + div).max() / np.abs(dp).max()
 
 
+def velocity_panel(ax, dist, vel, polys, prices, fac0, lmp, field, density, window, tag):
+    """One panel of the velocity schematic: price regions, the velocity field of vel, the 39.35 / 86.47 / 98.89% contours of
+    dist, and coloured arrows through the (up to two) boundaries with the largest price jump x flux terms, in
+    the direction probability crosses: orange toward a higher price, blue toward a lower one.
+    field = (points (K, 2), arrow scale); density = (xb, xd, dens, levels) as for plots.mass_contours."""
+    grid, scale = field
+    plots.region_polygons(ax, polys, prices, window)
+    plots.velocity_field(ax, grid, vel(grid), scale)
+    plots.mass_contours(ax, *density)
+    terms = facet_terms(dist, fac0, lmp, vel)
+    terms = terms.reindex(terms.term.abs().sort_values(ascending=False).index)
+    print(f"{tag}: largest terms", ", ".join(f"{r.label} {r.region}->{r.nb} {r.term:+.4f}"
+                                             for r in terms.head(4).itertuples()), f"(sum {terms.term.sum():+.5f})")
+    # terms at least a quarter of the largest, skipping one whose mark would sit on a larger one's (Sundance at 0
+    # next to Brighton at max, which always share its sign)
+    keep, big = [], terms.term.abs().iloc[0]
+    for i, r in terms.iterrows():
+        if (len(keep) < 2 and abs(r.term) >= 0.25 * big
+                and all(np.linalg.norm(r.point - terms.point[j]) > 15 for j in keep)):
+            keep.append(i)
+    top = terms.loc[keep]
+    plots.crossing_marks(ax, np.stack(top.point), np.sign(top.flux.to_numpy())[:, None] * np.stack(top.normal),
+                         ["#c2410c" if t > 0 else C1 for t in top.term])
+
+
+def gaussian_velocity(x, param):
+    """(n, 2) velocity of Gaussian errors x (n, 2) MW per unit of the parameter: bias_B (1, 0); log_s (s = 1) x."""
+    x = np.atleast_2d(np.asarray(x, float))
+    return np.tile([1.0, 0.0], (len(x), 1)) if param == "bias_B" else x.copy()
+
+
 def mass_levels(dens, cell, masses):
     """Density levels whose upper sets hold each probability in masses, from dens on a grid with cell area
     `cell` (MW^2) wide enough to hold nearly all of it; returned increasing, as contour expects."""
     d = np.sort(dens.ravel())[::-1]
     cum = np.cumsum(d) * cell
+    assert cum[-1] > max(masses) + 1e-3, f"grid holds only {cum[-1]:.4f} of the probability"
     return np.sort([d[np.searchsorted(cum, m)] for m in masses])
 
 
@@ -148,12 +184,12 @@ def main(formats, check=False):
     # way it crosses: orange toward a higher price, blue toward a lower one.
     std = STD_FRAC * FORECAST[[1, 3]]
     dist0 = copula_t(std)
-    win0 = (-110, 110, -110, 110)
-    g = np.arange(-100, 101, 20.0)
+    win0 = (-200, 200, -200, 200)
+    g = np.arange(-180, 181, 20.0)
     grid = np.array([(x, y) for x in g for y in g if (x, y) != (0, 0)])
     xb, xd = np.arange(-10 * std[0], 10 * std[0] + 0.5, 1.0), np.arange(-10 * std[1], 10 * std[1] + 0.5, 1.0)
     dens = np.exp(dist0.logpdf(np.stack(np.meshgrid(xb, xd, indexing="ij"), -1).reshape(-1, 2))).reshape(len(xb), -1)
-    levels = mass_levels(dens, 1.0, (0.5, 0.9))
+    levels = mass_levels(dens, 1.0, MASSES)
     fac0 = fac[fac.region < fac.nb]
     panels = (("bias_B", "bias $\\mu_B$: parallel", 14.0), ("log_s", "spread $s$: radial", 0.3),
               ("rho", "correlation $\\rho$: stretch along the diagonal", 0.2),
@@ -161,23 +197,8 @@ def main(formats, check=False):
     fig, axes = new_fig(2, 2, figsize=(6.5, 6.3), sharex=True, sharey=True, layout="constrained")
     for ax, (p, title, scale) in zip(axes.ravel(), panels):
         vel = lambda q, p=p: copula_velocity(q, p, std)  # noqa: E731
-        plots.region_polygons(ax, polys, reg.lmp_B.to_numpy(), win0)
-        plots.velocity_field(ax, grid, vel(grid), scale)
-        plots.mass_contours(ax, xb, xd, dens, levels)
-        terms = facet_terms(dist0, fac0, reg.lmp_B, vel)
-        terms = terms.reindex(terms.term.abs().sort_values(ascending=False).index)
-        print(f"fig 0, {p}: largest terms", ", ".join(f"{r.label} {r.region}->{r.nb} {r.term:+.4f}"
-                                                     for r in terms.head(4).itertuples()), f"(sum {terms.term.sum():+.5f})")
-        # up to two marks, for terms at least a quarter of the largest, skipping one whose mark would sit on a
-        # larger one's (Sundance at 0 next to Brighton at max, which always share its sign)
-        keep, big = [], terms.term.abs().iloc[0]
-        for i, r in terms.iterrows():
-            if (len(keep) < 2 and abs(r.term) >= 0.25 * big
-                    and all(np.linalg.norm(r.point - terms.point[j]) > 15 for j in keep)):
-                keep.append(i)
-        top = terms.loc[keep]
-        plots.crossing_marks(ax, np.stack(top.point), np.sign(top.flux.to_numpy())[:, None] * np.stack(top.normal),
-                             ["#c2410c" if t > 0 else C1 for t in top.term])
+        velocity_panel(ax, dist0, vel, polys, reg.lmp_B.to_numpy(), fac0, reg.lmp_B, (grid, scale), (xb, xd, dens, levels),
+                       win0, f"fig 0, {p}")
         ax.set_title(title)
     for ax in axes[-1]:
         ax.set_xlabel("load error at B (MW)")
@@ -197,6 +218,22 @@ def main(formats, check=False):
             tot = region_flux_sum(dist0, polys, reg.lmp_B.to_numpy(), vel)
             print(f"check {p:6s} continuity residual {continuity_residual(std, p, x):.1e} (400 points, seed "
                   f"{FIG0_SEED}); region flux sum {tot:+.6f} vs exact {exact[p]:+.6f}, rel {(tot - exact[p]) / abs(exact[p]):+.1e}")
+
+    # 0b. the same for Gaussian errors, with only the mean and the scale: for the notes' first section
+    gauss = MvGaussian(np.zeros(2), np.diag(std**2))
+    dens_g = np.exp(gauss.logpdf(np.stack(np.meshgrid(xb, xd, indexing="ij"), -1).reshape(-1, 2))).reshape(len(xb), -1)
+    levels_g = mass_levels(dens_g, 1.0, MASSES)
+    fig, axes = new_fig(1, 2, figsize=(6.5, 3.5), sharex=True, sharey=True, layout="constrained")
+    for ax, (p, title, scale) in zip(axes, (("bias_B", "Mean $\\mu$", 14.0), ("log_s", "Scale $s$", 0.3))):
+        vel = lambda q, p=p: gaussian_velocity(q, p)  # noqa: E731
+        velocity_panel(ax, gauss, vel, polys, reg.lmp_B.to_numpy(), fac0, reg.lmp_B, (grid, scale),
+                       (xb, xd, dens_g, levels_g), win0, f"fig 0 Gaussian, {p}")
+        ax.set_title(title)
+        ax.set_xlabel("error at B (MW)")
+    axes[0].set_ylabel("error at D (MW)")
+    plots.price_colorbar(fig, axes, shrink=0.8)
+    for ext in formats:
+        fig.savefig(OUT / f"fig0_velocity_gaussian.{ext}", dpi=160)
 
     # 1. which boundaries carry dE[LMP_B]/dtheta, 2-D at rho = 0: each boundary's contribution, price jump x flux
     c2 = con[(con.dim == 2) & (con.rho == 0) & con.family.isin(list(FAMILY_2D))]
@@ -286,6 +323,12 @@ def main(formats, check=False):
     # A boundary gets round(term / per_arrow) heads (at least one) whose combined area is exactly
     # term x head_area / per_arrow, so each head is a little larger or smaller than nominal
     head_area = 100.0
+    std4 = STD_FRAC * FORECAST[[1, 3]]
+    xb4, xd4 = np.arange(-12 * std4[0], 12 * std4[0] + 0.5, 1.0), np.arange(-12 * std4[1], 12 * std4[1] + 0.5, 1.0)
+    pts4 = np.stack(np.meshgrid(xb4, xd4, indexing="ij"), -1).reshape(-1, 2)
+    dists4 = {"Gaussian": MvGaussian(np.zeros(2), np.diag(std4**2)), "t4": copula_t(std4)}
+    dens4 = {k: np.exp(v.logpdf(pts4)).reshape(len(xb4), -1) for k, v in dists4.items()}
+    levels4 = {k: mass_levels(v, 1.0, MASSES) for k, v in dens4.items()}
     per_arrow = {"bias_B": 0.005, "bias_D": 0.005, "log_s": 0.1}
     models = ("Gaussian", "t4")
     fig, axes = new_fig(len(models), 3, figsize=(6.5, 4.5), sharex=True, sharey=True, layout="constrained")
@@ -322,7 +365,7 @@ def main(formats, check=False):
             # check in display space: each drawn head (base midpoint -> tip) must have a positive dot product
             # with the unit normal of its boundary, oriented the way probability crosses it
             checks.append((ax, fam, p, ax.patches[n_before:], segs, dirs, cnt))
-            plots.sd_ellipses(ax, [(0.1 * FORECAST[1], 0.1 * FORECAST[3]), (0.2 * FORECAST[1], 0.2 * FORECAST[3])])
+            plots.mass_contours(ax, xb4, xd4, dens4[fam], levels4[fam])
             if i == 0:
                 unit = f"{per_arrow[p]:g} \\$/MWh" + ("" if p == "log_s" else "/MW")
                 ax.set_title(title, pad=14)

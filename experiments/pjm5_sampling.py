@@ -61,13 +61,13 @@ import pandas as pd
 
 from experiments import default_workers
 from experiments.pjm5_flux import models, setup, tangents
+from experiments import pjm5_models as pm
 from experiments.pjm5_models import FORECAST, PRICE_BUS
-from experiments.pjm5_rays import GRID, N_RAD, TOL, VOLL, exact_2d, references, w_kind
-from lmpsens.dcopf import pjm5bus
+from experiments.pjm5_rays import GRID, N_RAD, PRICE_SPAN, TOL, exact_2d, references, w_kind
 from lmpsens.regions import (RayMap, direction_grids, direction_weights, ray_samples, ray_stop, ray_terms,
                              stratified_directions)
 
-OUT = Path(__file__).resolve().parents[1] / "results" / "pjm5_sampling"
+OUT = pm.results_dir("pjm5_sampling")
 SEED = 20261103
 DIMS = (2, 3)
 BLOCK = 256  # replicates per block (one parallel task)
@@ -119,7 +119,7 @@ def block(dim, m, j, b, cfg, n_rep):
     global _net
     P, std, _ = setup(dim)
     if _net is None:
-        _net = pjm5bus()
+        _net = pm.network()
     rmap = _maps.setdefault(dim, RayMap(_net, FORECAST, P))
     fam, rho, build, th0, names, _ = models(dim, std)[m]
     dist, tan = Counted(build(th0)), tangents(dim, std, th0)
@@ -132,7 +132,7 @@ def block(dim, m, j, b, cfg, n_rep):
         out = ray_samples(rmap, PRICE_BUS, dist, tan, u / np.linalg.norm(u, axis=1, keepdims=True), 1, rng, tail=None)
     elif cfg == "walk":
         u = direction_grids(k, g, n_rep, rng).reshape(-1, k)
-        r_stop = ray_stop(dist, tan, u, TOL, VOLL, np.r_[std, np.ones(len(th0) - dim)])
+        r_stop = ray_stop(dist, tan, u, TOL, PRICE_SPAN, np.r_[std, np.ones(len(th0) - dim)])
         out = ray_terms(rmap, PRICE_BUS, dist, tan, u, r_stop, N_RAD)[0]
     else:
         space, tail, s, n_rad, n_dir, grid = cfg

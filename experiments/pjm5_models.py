@@ -1,11 +1,10 @@
 """Model problems in 1, 2 and 3 dimensions on the PJM 5-bus system (Li 2007), and checks
 that they are valid and reach a useful range of prices.
 
-One network and one operating point: 800 MW forecast, 360/220/220 MW at buses B/C/D.
-Li's own operating point (900 MW, 300 at each) is used only to check the network. At
-900 MW the forecast sits deep inside one price region; the B-heavy 800 MW forecast is
-close to both Sundance's lower limit and line A-B's limit, so several regions are reached
-(see the operating-point scan and distances below). The models differ only in which
+One network and one operating point per case (CASES below). The base case: Solitude offers $100/MWh
+instead of Li's $30, and the forecast is 800 MW, 320/220/260 MW at buses B/C/D, which puts the
+$84 and $120 regions at B about 2 and 3 sd away (3-D). Li's own operating point (900 MW, 300 at
+each, Li's offers) is used only to check the network. The models differ only in which
 load errors are uncertain:
 
     1-D: load B         2-D: loads B, D         3-D: loads B, C, D
@@ -48,6 +47,7 @@ Writes results/pjm5_models/:
 Run:  uv run python experiments/pjm5_models.py
 """
 
+import os
 from pathlib import Path
 
 import numpy as np
@@ -58,9 +58,32 @@ from lmpsens.dcopf import PJM5_BUSES, pjm5bus
 from lmpsens.distributions import Gaussian, GaussianCopulaT, MvGaussian, MvStudentT, StudentT
 from lmpsens.exact1d import find_breakpoints
 
-OUT = Path(__file__).resolve().parents[1] / "results" / "pjm5_models"
+# Case: offers and forecast, chosen by the environment variable PJM5_CASE (default "base").
+#   base         Solitude offers $100/MWh, forecast 320/220/260 MW at B/C/D: jumps at B to $84 about
+#                2 sd and $120 about 3 sd from the forecast (3-D, independent Gaussian)
+#   solitude30   the earlier setup: Solitude at $30, forecast 360/220/220 MW; prices at B stay below $34
+# Results of a case other than base go to results/<experiment>_<case>/.
+CASES = {"base": dict(forecast=(320.0, 220.0, 260.0), gen_cost=(14.0, 15.0, 100.0, 35.0, 10.0),
+                      thresholds=(25.0, 50.0, 100.0)),
+         "solitude30": dict(forecast=(360.0, 220.0, 220.0), gen_cost=None, thresholds=(25.0, 30.0, 35.0))}
+CASE = os.environ.get("PJM5_CASE", "base")
+if CASE not in CASES:
+    raise ValueError(f"PJM5_CASE={CASE!r}; expected one of {sorted(CASES)}")
+
+
+def results_dir(name):
+    """results/<name> for the base case, results/<name>_<case> otherwise."""
+    return Path(__file__).resolve().parents[1] / "results" / (name if CASE == "base" else f"{name}_{CASE}")
+
+
+def network():
+    """The PJM 5-bus network with the case's offers."""
+    return pjm5bus(gen_cost=CASES[CASE]["gen_cost"])
+
+
+OUT = results_dir("pjm5_models")
 SEED = 20261029
-FORECAST = np.array([0.0, 360.0, 220.0, 220.0, 0.0])  # MW at buses A-E
+FORECAST = np.array([0.0, *CASES[CASE]["forecast"], 0.0])  # MW at buses A-E
 LI_900 = np.array([0.0, 300.0, 300.0, 300.0, 0.0])  # Li's operating point, for the network check
 PRICE_BUS = 1  # bus B
 UNCERTAIN = {1: (1,), 2: (1, 3), 3: (1, 2, 3)}  # bus indices whose load error is uncertain
@@ -77,9 +100,12 @@ SCAN_TOTALS = (630.0, 700.0, 750.0, 800.0, 900.0)  # MW, total forecast load
 SCAN_SHARES_B = (1 / 3, 0.45, 0.55)  # share of it at bus B; C and D split the rest equally
 SCAN_LOG2N = 13  # Gaussian 3-D samples per scanned operating point
 NORMAL_TOTALS = np.arange(565.0, 1001.0, 10.0)  # MW, equal-split loads probed (off the breakpoints)
-CANDIDATES = {"900 MW, 300/300/300 (Li)": (300.0, 300.0, 300.0),
-              "800 MW, 267/267/267": (800 / 3, 800 / 3, 800 / 3),
-              "800 MW, 360/220/220 (chosen)": (360.0, 220.0, 220.0)}  # forecast at B, C, D
+CANDIDATES = ({"900 MW, 300/300/300 (Li)": (300.0, 300.0, 300.0),
+               "800 MW, 267/267/267": (800 / 3, 800 / 3, 800 / 3),
+               "800 MW, 360/220/220 (chosen)": (360.0, 220.0, 220.0)} if CASE == "solitude30" else
+              {"800 MW, 360/220/220": (360.0, 220.0, 220.0),
+               "800 MW, 340/220/240": (340.0, 220.0, 240.0),
+               "800 MW, 320/220/260 (chosen)": (320.0, 220.0, 260.0)})  # forecast at B, C, D
 GEN_NAMES = ("Alta", "Park City", "Solitude", "Sundance", "Brighton")
 LINE_NAMES = ("A-B", "A-D", "A-E", "B-C", "C-D", "D-E")
 
@@ -183,7 +209,7 @@ def region_table(net, lmp, L, weights=None):
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    net = pjm5bus()
+    net = network()
     rng = np.random.default_rng(SEED)
     std_b = STD_FRAC * FORECAST[PRICE_BUS]
 
@@ -196,7 +222,7 @@ def main():
     m, b = describe(net, LI_900)
     report(f"- marginal units: {m}; binding lines: {b}\n")
 
-    report("## Network data (Li 2007)\n")
+    report(f"## Network data (Li 2007, with the offers of the {CASE} case)\n")
     report("| generator | bus | cost ($/MWh) | capacity (MW) |")
     report("|---|---|---|---|")
     for g in np.argsort(net.gen_cost):

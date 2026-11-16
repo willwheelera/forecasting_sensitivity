@@ -63,12 +63,12 @@ from scipy.stats import qmc
 from experiments import default_workers
 from experiments import pjm5_flux as fx
 from experiments import pjm5_sampling as ps
+from experiments import pjm5_models as pm
 from experiments.pjm5_models import FORECAST, NU, PRICE_BUS
 from lmpsens import regions
-from lmpsens.dcopf import pjm5bus
 from lmpsens.exact1d import find_breakpoints
 
-OUT = Path(__file__).resolve().parents[1] / "results" / "pjm5_risk"
+OUT = pm.results_dir("pjm5_risk")
 SEED = 202611030
 VERSION = 1  # estimator code version: bump when ray_samples or block() changes what a block computes
 DIMS = (1, 2, 3)
@@ -76,7 +76,7 @@ N_DIR, N_SR = {1: 2, **ps.N_DIR}, {1: 64, **ps.N_SR}
 TAIL = ps.LATENT_TAIL  # Burr radius tail; scale sqrt(k)
 BLOCK, BATCH = 256, 16  # replicates per block (one pool task), replicates per stored batch mean
 N_BLOCKS = 16  # default of --blocks
-THRESHOLDS = (25.0, 30.0, 35.0)  # $/MWh, P(LMP_B > c); 35 is above A-B congestion (33.51): scarcity
+THRESHOLDS = pm.CASES[pm.CASE]["thresholds"]  # $/MWh, P(LMP_B > c); base case: the jumps at B are to $84 and $120
 ALPHAS = (0.9, 0.99)
 # further tail indices (t copula, rho = 0): with NU, 4 to 32 in steps of about one octave, roughly even steps in log tail
 # prob; kept in the order added, since the 3-D references draw each model's directions in turn from one stream
@@ -129,7 +129,7 @@ def block(dim, m, b):
     """Block b of model m in dim-D: (levels (L,), batch means (BLOCK / BATCH, L, 1+P), seconds, solves)."""
     global _net
     if _net is None:
-        _net = pjm5bus()
+        _net = pm.network()
     P, _, _ = fx.setup(dim)
     rmap = _maps.setdefault(dim, regions.RayMap(_net, FORECAST, P))
     label, _, _, dist, tan, _ = model_list(dim)[m]
@@ -245,7 +245,7 @@ def refs_3d(net, skip=()):
             if (3, fam, rho) in skip:  # drawn anyway, so every model's directions match a full run
                 continue
             u = z / np.linalg.norm(z, axis=1, keepdims=True)
-            r_stop = regions.ray_stop(d, tan, u, fx.REF_TOL, fx.VOLL, np.r_[std, np.ones(len(tan) - 3)])
+            r_stop = regions.ray_stop(d, tan, u, fx.REF_TOL, fx.PRICE_SPAN, np.r_[std, np.ones(len(tan) - 3)])
             G = np.array([regions.ray_integrals(ext, sign * (lam == v), d, tan, u, fx.REF_NODES, r_stop).mean(0)
                           for v in levels])
             # the forecast's level as the complement: along one ray the copula's mass is not 1 (only its
@@ -266,7 +266,7 @@ def references(refresh=False):
     skip = set() if old.empty else set(old[["dim", "family", "rho"]].itertuples(index=False, name=None))
     if all((d, fam, rho) in skip for d in DIMS for _, fam, rho, *_ in model_list(d)):
         return old
-    net = pjm5bus()
+    net = pm.network()
     df = pd.concat([old, pd.DataFrame(refs_1d(net, skip) + refs_2d(net, skip) + refs_3d(net, skip))],
                    ignore_index=True)
     df.to_parquet(path, index=False)
@@ -405,11 +405,11 @@ def summarize(n_new, wall):
                f"{MIN_LEVEL_P:g} (rarer levels are hit too seldom for a standard error); whether the estimate puts "
                "each CVaR's quantile at the reference's level.\n")
         report("| model | max abs dev | at | max abs dev, levels | levels checked | CVaR quantiles agree | ref E | "
-               "ref P(>35) | ref CVaR0.99 |")
+               f"ref P(>{max(THRESHOLDS):g}) | ref CVaR0.99 |")
         report("|---|---|---|---|---|---|---|---|---|")
         for label, md, wq, ml_, nl, qa, rv0 in checks:
             report(f"| {label} | {md:.2f} | {wq} | {ml_:.2f} | {nl} | {'yes' if qa else 'no'} | {rv0['E']:.4f} | "
-                   f"{rv0['P(>35)']:.2e} | {rv0['CVaR0.99']:.3f} |")
+                   f"{rv0[f'P(>{max(THRESHOLDS):g})']:.2e} | {rv0['CVaR0.99']:.3f} |")
         report("")
     (OUT / "summary.md").write_text("\n".join(lines) + "\n")
 

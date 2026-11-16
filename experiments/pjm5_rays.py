@@ -5,7 +5,7 @@ walked outward through the price regions (lmpsens.regions.RayMap): the region at
 looked up among those found so far and the OPF is solved only when none contains it, so the map,
 shared by all error models, is built only where rays go. Each ray stops at the radius beyond which
 it could add at most TOL = EPS / 10 to E or to any sensitivity (lmpsens.regions.ray_stop, with
-price differences bounded by VOLL), EPS the target standard error, so truncation stays well below it.
+price differences bounded by PRICE_SPAN), EPS the target standard error, so truncation stays well below it.
 
 Along a ray the price is constant between crossings, so both forms of dE/dtheta are computed
 from the same walk (lmpsens.regions.ray_terms):
@@ -56,13 +56,13 @@ import pandas as pd
 
 from experiments import default_workers
 from experiments.pjm5_flux import models, setup, tangents
+from experiments import pjm5_models as pm
 from experiments.pjm5_models import FORECAST, PRICE_BUS
-from lmpsens.dcopf import pjm5bus
 from lmpsens.estimators import bootstrap_se
 from lmpsens.regions import RayMap, direction_grids, ray_stop, ray_terms
 
-OUT = Path(__file__).resolve().parents[1] / "results" / "pjm5_rays"
-REF = Path(__file__).resolve().parents[1] / "results" / "pjm5_flux"
+OUT = pm.results_dir("pjm5_rays")
+REF = pm.results_dir("pjm5_flux")
 SEED = 20261102
 DIMS = (2, 3)
 GRID = {2: 8, 3: 12}  # directions per rotated grid
@@ -72,7 +72,7 @@ N_BOOT = 1000
 EPS = 1e-2  # $/MWh: target standard error of E and of each sensitivity (bias per sd)
 TOL = EPS / 10  # $/MWh: bound on what all rays together leave out beyond their stopping radii
 N_RAD = 8  # Gauss-Legendre nodes per segment: 3-D grid means within 4e-4 sd of 16 nodes, at half the cost
-VOLL = 1000.0  # bounds |lam - lam_0|
+PRICE_SPAN = 2000.0  # $/MWh: LMPs lie in [-spill cost, VOLL] = [-1000, 1000], so this bounds |lam - lam_0|
 
 lines = []
 
@@ -125,14 +125,14 @@ def batch(dim, m, b, n_rot):
     t0 = time.perf_counter()
     P, std, _ = setup(dim)
     if _net is None:
-        _net = pjm5bus()
+        _net = pm.network()
     rmap = _maps.setdefault(dim, RayMap(_net, FORECAST, P))
     fam, rho, build, th0, names, _ = models(dim, std)[m]
     dist, tan = build(th0), tangents(dim, std, th0)
     weights = np.r_[std, np.ones(len(th0) - dim)]  # truncation measured per sd of bias
     before = rmap.solves
     u = direction_grids(dim, GRID[dim], n_rot, np.random.default_rng([SEED, dim, m, b])).reshape(-1, dim)
-    r_stops = ray_stop(dist, tan, u, TOL, VOLL, weights)
+    r_stops = ray_stop(dist, tan, u, TOL, PRICE_SPAN, weights)
     vol, fl, n_cross = ray_terms(rmap, PRICE_BUS, dist, tan, u, r_stops, N_RAD)
     return dict(vol=vol.reshape(n_rot, GRID[dim], -1).mean(1), fl=fl.reshape(n_rot, GRID[dim], -1).mean(1),
                 n_cross=n_cross, r_stops=r_stops, solves=rmap.solves - before,
@@ -207,16 +207,17 @@ def main():
            "enters a region not found before, and one map is shared by all models. Each ray stops where it could "
            f"add at most TOL = {TOL:g} $/MWh (a tenth of the target standard error EPS = {EPS:g}) to E or to a "
            f"sensitivity (bias per sd) beyond, with |price difference| <= "
-           f"{VOLL:g}. Directions: {n_rot} random rotations of {GRID[2]} equispaced angles (2-D) or of the "
+           f"{PRICE_SPAN:g}. Directions: {n_rot} random rotations of {GRID[2]} equispaced angles (2-D) or of the "
            f"{GRID[3]}-point icosahedron (3-D). ± is one standard error, sigma / sqrt({n_rot}) over the rotated "
            "grids. Units: $/MWh per MW (bias), "
            "per unit log s, rho, nu.\n")
+    flux_solves = pd.read_parquet(REF / "regions.parquet").groupby("dim").region.nunique()  # one solve per region
     report("## OPF solves and time\n")
     report(f"Batches of {BATCH} rotations on {args.workers} worker processes: wall time {wall:.1f} s, batches "
            f"{mod.seconds.sum():.1f} s in total (including each worker's first solves). Each worker keeps its own "
            "map, so 'solves' (summed over a model's batches) counts a region once per worker that reached it. "
            "Distinct regions over all workers: " + ", ".join(f"{len(bases[d])} ({d}-D)" for d in DIMS)
-           + "; the explored map of results/pjm5_flux used 46 (2-D) and 71 (3-D) solves for all models. "
+           + f"; the explored map of results/pjm5_flux used {flux_solves[2]} (2-D) and {flux_solves[3]} (3-D) solves for all models. "
            "Truncation radius in sd of the model (whitened radius).\n")
     report("| model | family | rho | solves | crossings per ray (mean, max) | truncation radius (median, max) | "
            "batch seconds |")

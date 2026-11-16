@@ -30,7 +30,7 @@ FAMILY = {"Gaussian": "Gaussian", "t4": "$t_4$ copula", "t4 elliptical": "ellipt
 TAIL_MODELS = {"Gaussian": "Gaussian", "t16": "$\\nu$ = 16", "t8": "$\\nu$ = 8", "t4": "$\\nu$ = 4"}  # rho = 0
 TAIL_COLOR = {"Gaussian": C1, "t16": "#8fd9bb", "t8": C3, "t4": "#0d6e4b"}  # t copula: darker = heavier tail
 SHADES = {"Gaussian": (SEQ_BLUE[1], C1, SEQ_BLUE[5]), "t4": ("#f6b38c", C2, "#a8431b")}  # rho 0, 0.5, 0.9
-C_GRID = np.linspace(15.0, 40.0, 2001)  # thresholds ($/MWh)
+C_GRID = np.linspace(15.0, 130.0, 4601)  # thresholds ($/MWh), from the body of the price levels to just above the top one
 GROUPS = {"bias (B, C, D)": ("bias_B", "bias_C", "bias_D"), "spread $s$": ("log_s",), "$\\nu$": ("nu",),
           "$\\rho$": ("rho",)}
 GROUP_COLOR = dict(zip(GROUPS, (C1, C2, C3, INK2)))
@@ -63,7 +63,7 @@ def main(formats):
     lm = level_means(DIM)
 
     # 1. the expected excess E(LMP_B - c)+ ($/MWh) against the threshold c, linear, in two rows because the scales
-    # differ ~100x: the body (c up to 28) and the tail above it; columns: tail index at rho = 0, then each copula
+    # differ ~10x: below and above the middle threshold; columns: tail index at rho = 0, then each copula
     # family over rho
     fig, axes = new_fig(2, 3, figsize=(6.5, 4.4), sharex="row", sharey="row", layout="constrained")
     panels = [({TAIL_MODELS[f]: (f, 0.0) for f in TAIL_MODELS}, {TAIL_MODELS[f]: TAIL_COLOR[f] for f in TAIL_MODELS},
@@ -71,7 +71,7 @@ def main(formats):
     for fam in ("Gaussian", "t4"):
         keys = {f"$\\rho$ = {r:g}": (fam, r) for r in (0.0, 0.5, 0.9)}
         panels.append((keys, dict(zip(keys, SHADES[fam])), f"{FAMILY[fam]}, over $\\rho$"))
-    edge = 28.0
+    edge = sorted(pr.THRESHOLDS)[len(pr.THRESHOLDS) // 2]
     for col, (keys, colors, title) in enumerate(panels):
         series = {name: (C_GRID, tail(lm[k][0], lm[k][2], C_GRID, "excess")[:, 0]) for name, k in keys.items()}
         for row, (lo, hi) in enumerate(((C_GRID[0], edge), (edge, C_GRID[-1]))):
@@ -79,15 +79,11 @@ def main(formats):
             plots.curves(ax, {n: (C_GRID[(C_GRID >= lo) & (C_GRID <= hi)], y[(C_GRID >= lo) & (C_GRID <= hi)])
                               for n, (_, y) in series.items()}, colors=colors, logx=False)
             ax.set_xlim(lo, hi)
-            ax.set_ylim(0, 8 if row == 0 else 0.12)
+            sel = (C_GRID >= lo) & (C_GRID <= hi)
+            ax.set_ylim(0, 1.05 * max(y[sel].max() for _, y in series.values()))
         axes[0, col].set_title(title)
         axes[1, col].set_xlabel("threshold c (\\$/MWh)")
         axes[0, col].legend(loc="upper right")
-    levels, _, X = lm["Gaussian", 0.0]
-    top = levels[X[:, 0] > 0].max()
-    for ax in axes[1, :2]:
-        ax.annotate(f"Gaussian: 0\nabove {top:.2f}", (top, 0), xytext=(8, 14), textcoords="offset points",
-                    color=C1, va="center")
     axes[0, 0].set_ylabel("$E(\\lambda_B - c)^+$ (\\$/MWh)")
     axes[1, 0].set_ylabel("$E(\\lambda_B - c)^+$ (\\$/MWh)")
     for ext in formats:
@@ -125,10 +121,10 @@ def main(formats):
                 ax.set_xlabel("threshold c (\\$/MWh)")
             if col == 0:
                 ax.set_ylabel("relative sd")
+    for ax in axes[:, 0]:
+        ax.set_ylim(3e-3, 30)
     handles, labels = axes[0, 1].get_legend_handles_labels()
     fig.legend(handles, labels, loc="outside lower center", ncol=6)
-    axes[0, 0].set_ylim(3e-3, 30)
-    axes[1, 0].set_ylim(3e-3, 30)
     for ext in formats:
         fig.savefig(OUT / f"fig2_estimation_by_threshold.{ext}", dpi=160)
 
@@ -176,33 +172,27 @@ def main(formats):
     rows += [(f"CVaR{a:g}", f"CVaR$_{{{a:g}}}$") for a in pr.ALPHAS]
     cols = {"bias": "bias\n$\\mu$", "log_s": "spread\n$s$", "rho": "corr.\n$\\rho$", "nu": "tail\n$\\nu$",
             "all": "joint"}
-    bins = [0.0, 0.01, 0.1, 1.0, np.inf]  # $/MWh
-    cmap = ListedColormap([SEQ_BLUE[0], SEQ_BLUE[2], SEQ_BLUE[4], SEQ_BLUE[6]])
-    norm = BoundaryNorm(bins[:-1] + [1e3], cmap.N)
-    usd = lambda v: "0" if v == 0 else "<0.01" if v < 0.01 else f"{v:.2f}" if v < 0.995 else f"{v:.1f}"  # noqa: E731
-    fig, axes = new_fig(1, 2, figsize=(6.5, 2.9), sharey=True, layout="constrained")
-    for ax, fam in zip(axes, ("Gaussian", "t4")):
-        g = groups[groups.model == f"{fam}, rho 0"]
-        sd = g.pivot(index="quantity", columns="group", values="sd")
-        value = g.groupby("quantity").value.first()
-        Z = np.column_stack([np.full(len(rows), np.nan)] + [
-            sd.reindex(columns=list(cols)).loc[[q for q, _ in rows], k].to_numpy() for k in cols])
-        text = [["0" if value[q] == 0 else f"{value[q]:.2f}"] + [None] * len(cols) for q, _ in rows]
-        im = plots.heat_table(ax, Z, [r for _, r in rows], ["value"] + list(cols.values()), norm, cmap, usd,
-                              rules=(1, 1 + len(pr.THRESHOLDS)), text=text)
-        ax.axvline(0.5, color=SURFACE, lw=2.5)
-        ax.axvline(len(cols) - 0.5, color=SURFACE, lw=2.5)
-        ax.set_title(TAIL_MODELS[fam] if fam == "Gaussian" else "$t$ copula, $\\nu$ = 4")
-    cb = fig.colorbar(im, ax=axes, orientation="horizontal", location="bottom", shrink=0.5, aspect=40, pad=0.02,
-                      label="sd from estimating the parameters, 90 days (\\$/MWh)")
-    cb.set_ticks([(lo + hi) / 2 for lo, hi in zip(norm.boundaries[:-1], norm.boundaries[1:])],
-                 labels=["below 0.01", "0.01–0.1", "0.1–1", "above 1"])
-    cb.ax.tick_params(length=0)
-    cb.outline.set_visible(False)
+    # one small panel per statistic, since they differ in scale by orders of magnitude; within a panel the
+    # Gaussian and t4 bars are compared, one row per parameter group
+    fams = {"Gaussian": ("Gaussian", C1), "t4": ("$t_4$ copula, $\\nu$ = 4", C2)}
+    glabels = {"bias": "bias $\\mu$", "log_s": "spread $s$", "rho": "corr. $\\rho$", "nu": "tail $\\nu$", "all": "joint"}
+    fig, axes = new_fig(2, 3, figsize=(6.5, 4.6), sharey=True, layout="constrained")
+    for ax, (q, qname) in zip(axes.ravel(), [r for r in rows if r[0] != "CVaR0.9"]):
+        series = {}
+        for fam, (name, _) in fams.items():
+            sd = groups[(groups.model == f"{fam}, rho 0") & (groups.quantity == q)].set_index("group").sd
+            series[name] = sd.reindex(list(glabels)).fillna(0.0).to_numpy()  # Gaussian has no nu
+        plots.grouped_hbars(ax, list(glabels.values()), series, colors={n: c for n, c in fams.values()}, rules=(4,))
+        ax.set_title(qname)
+        ax.set_xlim(left=0)
+        ax.set_xlabel("sd (\\$/MWh)")
+    axes.ravel()[-1].axis("off")
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    axes[1, 2].legend(handles, labels, loc="center", title="error model")
     for ext in formats:
         fig.savefig(ROOT / "pjm5_estimation" / f"fig2_sensitivity_matrix.{ext}", dpi=160)
 
-    # 5. the spike tail (c = 35) against tail weight 1/nu (Gaussian at 0), each with its +-1 sd band from
+    # 5. the top-threshold tail against tail weight 1/nu (Gaussian at 0), each with its +-1 sd band from
     # estimating every parameter from N_MAIN days, to first order in log: value x exp(+-sd / value)
     tm = pe.tail_models()
     x = np.array([1 / nu for _, nu in tm])
@@ -227,12 +217,14 @@ def main(formats):
         y, sd = tail_series(q)
         rel = sd / np.where(y > 0, y, 1)
         plots.band_curves(ax, x, {q: (y, y * np.exp(-rel), y * np.exp(rel))}, colors={q: tcolor[c]}, logy=True)
-        for xi in x[y <= 0]:  # zero (the Gaussian above $33.51): marked on the lower edge
+        for xi in x[y <= 0]:  # exactly zero: marked on the lower edge
             ax.plot(xi, 0, marker="v", ms=6, color=tcolor[c], transform=ax.get_xaxis_transform(), clip_on=False)
             ax.annotate("0", (xi, 0), xycoords=("data", "axes fraction"), xytext=(6, 4), textcoords="offset points",
                         color=INK2, va="bottom")
-        ax.set_ylim(1e-15, 3)
-        ax.set_yticks(10.0 ** np.arange(-15, 1, 3))
+        lowest = (y * np.exp(-rel))[y > 0].min()
+        e0 = int(np.floor(np.log10(lowest)))
+        ax.set_ylim(10.0 ** e0, 3)
+        ax.set_yticks(10.0 ** np.arange(e0, 1, max(1, -e0 // 4)))
         ax.yaxis.set_major_formatter(mticker.LogFormatterMathtext())
         ax.yaxis.set_minor_locator(mticker.NullLocator())
         nu_axis(ax)
@@ -240,7 +232,7 @@ def main(formats):
     for ext in formats:
         fig.savefig(ROOT / "pjm5_estimation" / f"fig3_tail_index.{ext}", dpi=160)
 
-    # 6. the body of the tail (c = 25, 30) against tail weight, linear: value +- 1 sd of estimation from N_MAIN days;
+    # 6. the body of the tail (the thresholds below the top one) against tail weight, linear: value +- 1 sd of estimation from N_MAIN days;
     # shaded, the Gaussian's value +- 1 sd, the range 90 days could not tell apart from it
     body = [c for c in pr.THRESHOLDS if c < max(pr.THRESHOLDS)]
     fig, axes = new_fig(len(body), 2, figsize=(6.5, 4.4), sharex=True, layout="constrained")
@@ -257,11 +249,11 @@ def main(formats):
         fig.savefig(ROOT / "pjm5_estimation" / f"fig4_tail_body.{ext}", dpi=160)
     # 7. the price levels and the quantile: the staircase P(LMP_B > c) and the piecewise-linear E(LMP_B - c)+ against c,
     # both models overlaid, with VaR and CVaR at alpha = 0.99 (3-D, rho = 0); VaR is a level, CVaR can fall between
-    alpha, cx = max(pr.ALPHAS), np.linspace(25.0, 40.0, 3001)
+    alpha, cx = max(pr.ALPHAS), np.linspace(0.5 * C_GRID[-1], C_GRID[-1], 3001)  # the tail, where VaR and CVaR sit
     models = {"Gaussian": ("Gaussian", C1), "t4": ("$t_4$ copula", C2)}
     fig, axes = new_fig(1, 2, figsize=(6.5, 3.0), sharex=True, layout="constrained")
     # (VaR line height, CVaR line height) as axes fractions, and which side the labels go
-    heights = {"Gaussian": (0.72, 0.72), "t4": (0.72, 0.45)}
+    heights = {"Gaussian": (0.80, 0.64), "t4": (0.52, 0.34)}
     shown = set()
     for fam, (name, color) in models.items():
         levels, _, X = lm[fam, 0.0]
@@ -273,7 +265,7 @@ def main(formats):
         for ax, kind in zip(axes, ("P", "excess")):
             y = tail(levels, X, cx, kind)[:, 0]
             (ax.step(cx, y, where="post", color=color, lw=2) if kind == "P" else ax.plot(cx, y, color=color, lw=2))
-            for x, h, ls, text, side in ((var, heights[fam][0], "--", "VaR" + (" = CVaR" if same else ""), 1),
+            for x, h, ls, text, side in ((var, heights[fam][0], "--", "VaR" + (" = CVaR" if same else ""), -1 if fam == "Gaussian" else 1),
                                          (None if same else cvar, heights[fam][1], ":", "CVaR", 1)):
                 if x is None:
                     continue
@@ -286,16 +278,17 @@ def main(formats):
     axes[0].axhline(1 - alpha, color=INK2, lw=0.8, ls=":")
     axes[0].annotate(f"1 $-$ $\\alpha$ = {1 - alpha:g}", (cx[-1], 1 - alpha), xytext=(-2, 3),
                      textcoords="offset points", ha="right", color=INK2)
-    axes[0].set_ylim(0, 0.04)
-    axes[1].set_ylim(0, 0.3)
-    for ax, ylabel, labs in zip(axes, ("$P(\\lambda_B > c)$", "$E(\\lambda_B - c)^+$ (\\$/MWh)"),
-                                (((31.0, 0.0125, "Gaussian", C1, "bottom"), (31.0, 0.0075, "$t_4$ copula", C2, "top")),
-                                 ((37.0, 0.004, "Gaussian", C1, "bottom"), (37.0, 0.04, "$t_4$ copula", C2, "bottom")))):
+    for ax, ylabel, kind in zip(axes, ("$P(\\lambda_B > c)$", "$E(\\lambda_B - c)^+$ (\\$/MWh)"), ("P", "excess")):
+        ys = {f: tail(lm[f, 0.0][0], lm[f, 0.0][2], cx, kind)[:, 0] for f in models}
+        ax.set_ylim(0, 1.15 * max(v.max() for v in ys.values()))
         ax.set_xlabel("threshold c (\\$/MWh)")
         ax.set_ylabel(ylabel)
-        ax.set_xlim(25, 40)
-        for x, y, t, c, va in labs:
-            ax.annotate(t, (x, y), color=c, ha="center", va=va)
+        ax.set_xlim(cx[0], cx[-1])
+        xl = cx[0] + (0.45 if kind == "P" else 0.74) * (cx[-1] - cx[0])  # direct labels, on the curves at one abscissa
+        i = np.searchsorted(cx, xl)
+        for f, (name, color) in models.items():
+            ax.annotate(name, (xl, ys[f][i]), xytext=(0, 4), textcoords="offset points",
+                        color=color, ha="center", va="bottom")
     for ext in formats:
         fig.savefig(OUT / f"fig3_levels_quantile.{ext}", dpi=160)
 
@@ -307,14 +300,18 @@ def main(formats):
     T = np.array(fits[(fits.model == label) & (fits.n == N_MAIN)].theta.tolist())[:, j]
     C = inverse_fisher(DIM, label, names)[np.ix_(j, j)] / N_MAIN
     fig, ax = new_fig(1, 1, figsize=(4.2, 3.6), layout="constrained")
-    ax.scatter(T[:, 0], T[:, 1], s=14, color=C3, alpha=0.7, lw=0)
+    # plotted against s = exp(log s); the ellipses are mapped linearly (ds = s dlog s) at their centre
+    s_of = lambda th: np.array([np.exp(th[0]), th[1]])  # noqa: E731
+    ax.scatter(np.exp(T[:, 0]), T[:, 1], s=14, color=C3, alpha=0.7, lw=0)
     for cov, centre, color, ls, text in ((C, th0[j], INK, "-", "formula"), (np.cov(T.T), T.mean(0), INK2, "--", "sample")):
+        D = np.diag([np.exp(centre[0]), 1.0])
+        cov, centre = D @ cov @ D, s_of(centre)
         w, V = np.linalg.eigh(cov)
         ax.add_patch(plots.Ellipse(tuple(centre), 2 * np.sqrt(w[1]), 2 * np.sqrt(w[0]),
                                    angle=np.degrees(np.arctan2(V[1, 1], V[0, 1])), fill=False, ec=color, lw=1.3,
                                    ls=ls, label=f"1-sd ellipse, {text}"))
-    ax.plot(*th0[j], marker="+", ms=10, mew=2, color=INK, ls="none", label="true value")
-    ax.set_xlabel("fitted $\\log s$")
+    ax.plot(*s_of(th0[j]), marker="+", ms=10, mew=2, color=INK, ls="none", label="true value")
+    ax.set_xlabel("fitted spread $s$")
     ax.set_ylabel("fitted $\\nu$")
     ax.legend(loc="upper right")
     print(f"fit scatter: corr formula {C[0, 1] / np.sqrt(C[0, 0] * C[1, 1]):.2f}, sample {np.corrcoef(T.T)[0, 1]:.2f}")

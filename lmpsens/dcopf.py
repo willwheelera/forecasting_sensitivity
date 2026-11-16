@@ -33,14 +33,17 @@ class OPFResult:
 
 
 class Network:
-    """DC network with linear generator costs, load shedding at VOLL and free spill.
+    """DC network with linear generator costs, load shedding at VOLL and costly spill.
 
-    Spill lets negative net load (e.g. rooftop solar exceeding demand) be absorbed
-    so the LP is feasible for any net-load sample.
+    Generator output lies in [gen_pmin, gen_pmax] (MW; pmin defaults to 0).
+
+    Spill absorbs net load the network can't (e.g. total net load below zero), so the
+    LP is feasible for any sample. It is a relief load at every bus costing spill_cost
+    per MW, the mirror image of shedding, so the LMP where it is marginal is -spill_cost.
     """
 
     def __init__(self, n_bus, lines, reactance, flow_limit, gen_bus, gen_cost,
-                 gen_pmax, voll=1000.0, ref_bus=0):
+                 gen_pmax, voll=1000.0, spill_cost=None, ref_bus=0, gen_pmin=None):
         self.n_bus = n_bus
         self.lines = list(lines)
         self.reactance = np.asarray(reactance, dtype=float)
@@ -48,7 +51,9 @@ class Network:
         self.gen_bus = np.asarray(gen_bus, dtype=int)
         self.gen_cost = np.asarray(gen_cost, dtype=float)
         self.gen_pmax = np.asarray(gen_pmax, dtype=float)
+        self.gen_pmin = np.zeros(len(self.gen_pmax)) if gen_pmin is None else np.asarray(gen_pmin, dtype=float)
         self.voll = voll
+        self.spill_cost = voll if spill_cost is None else spill_cost
         self.ref_bus = ref_bus
 
         N, L, G = n_bus, len(self.lines), len(self.gen_bus)
@@ -60,13 +65,15 @@ class Network:
 
         # variables: [g (G), shed (N), spill (N), theta (N), f (L)]
         self._sizes = (G, N, N, N, L)
-        self._c = np.concatenate([self.gen_cost, np.full(N, voll), np.zeros(N + N + L)])
+        self._c = np.concatenate([self.gen_cost, np.full(N, voll),
+                                  np.full(N, self.spill_cost), np.zeros(N + L)])
         balance = np.hstack([gen_map, np.eye(N), -np.eye(N), np.zeros((N, N)), -incidence.T])
         flow_def = np.hstack([np.zeros((L, G + 2 * N)),
                               -incidence / self.reactance[:, None], np.eye(L)])
         A_eq = np.vstack([balance, flow_def])
 
         lb = np.zeros(G + 3 * N + L)
+        lb[:G] = self.gen_pmin
         ub = np.full(G + 3 * N + L, np.inf)
         ub[:G] = self.gen_pmax
         lb[G + 2 * N:G + 3 * N] = -np.inf  # theta free except at the reference bus
@@ -176,7 +183,7 @@ def three_bus() -> Network:
     Bus 1: cheap gen ($20, 400 MW) and wind (50 MW, free). Bus 2: expensive gen
     ($50, 200 MW). Bus 3: load. Equal reactances, line 1-3 limited to 120 MW.
     With all load at bus 3, LMP at bus 3 as a function of load D is
-        0 (D <= 50), 20 (50 < D <= 180), 80 (180 < D <= 280), VOLL (D > 280),
+        -spill cost (D < 0), 0 (0 <= D <= 50), 20 (50 < D <= 180), 80 (180 < D <= 280), VOLL (D > 280),
     where 80 = 2*50 - 20 is above every offer because of the loop flow.
     """
     return Network(
@@ -194,7 +201,7 @@ def three_bus() -> Network:
 PJM5_BUSES = ("A", "B", "C", "D", "E")
 
 
-def pjm5bus() -> Network:
+def pjm5bus(gen_cost=None) -> Network:
     """PJM 5-bus system as modified by Li (2007, CLMP), buses A-E as indices 0-4.
 
     Generators: Alta (A, $14, 40 MW), Park City (A, $15, 170 MW), Solitude (C, $30,
@@ -203,6 +210,7 @@ def pjm5bus() -> Network:
     the only limited ones. Reproduces Li's 900 MW case: dispatch 40, 170, 0, 116.08,
     573.92 MW; LMPs 15.83, 23.68, 26.70, 35.00, 10.00 $/MWh; A-B flow 379.75 MW; and
     critical system loads 600, 640, 711.81, 742.80, 963.94 MW (tests/test_pjm5.py).
+    gen_cost (5,) $/MWh, in the order above, replaces Li's offers.
     """
     inf = np.inf
     return Network(
@@ -211,7 +219,7 @@ def pjm5bus() -> Network:
         reactance=[0.0281, 0.0304, 0.0064, 0.0108, 0.0297, 0.0297],
         flow_limit=[400.0, inf, inf, inf, inf, 240.0],
         gen_bus=[0, 0, 2, 3, 4],
-        gen_cost=[14.0, 15.0, 30.0, 35.0, 10.0],
+        gen_cost=[14.0, 15.0, 30.0, 35.0, 10.0] if gen_cost is None else list(gen_cost),
         gen_pmax=[40.0, 170.0, 520.0, 200.0, 600.0],
         voll=1000.0,
     )

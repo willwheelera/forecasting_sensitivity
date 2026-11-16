@@ -15,11 +15,12 @@ import pandas as pd
 from scipy import stats
 
 from experiments.pjm5_models import NU, SEED, STD_FRAC
+from experiments import pjm5_models as pm
 from figures import plots
 from figures.style import new_fig, paper_fonts
 from lmpsens.distributions import GaussianCopulaT, MvGaussian, MvStudentT
 
-OUT = Path(__file__).resolve().parents[1] / "results" / "pjm5_models"
+OUT = pm.results_dir("pjm5_models")
 FAMILY = {"Gaussian": "Gaussian", "t4": "$t_4$ copula", "t4 elliptical": "elliptical $t_4$"}
 
 
@@ -41,7 +42,7 @@ def main(formats):
         x, y = np.unique(d.xi_B), np.unique(d.xi_D)
         price = d.set_index(["xi_B", "xi_D"]).lmp_B.unstack().loc[x, y].to_numpy()
         sb, sd = STD_FRAC * d.f_B.iloc[0], STD_FRAC * d.f_D.iloc[0]
-        plots.region_map(ax, x, y, price, ellipses=[(sb, sd), (2 * sb, 2 * sd)])
+        plots.region_map(ax, x, y, price, ellipses=[(sb, sd), (2 * sb, 2 * sd), (3 * sb, 3 * sd)])
         f = d[["f_B", "f_C", "f_D"]].iloc[0]
         ax.set_title(f"B/C/D = {f.f_B:.0f}/{f.f_C:.0f}/{f.f_D:.0f} MW")
         ax.set_xlabel("load error at B (MW)")

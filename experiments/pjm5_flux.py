@@ -34,7 +34,7 @@ spherical-radial integrals, facet fluxes) also runs over their intersections wit
 (lmpsens.regions.overlaps, inclusion-exclusion), so each point is counted once.
 
 Writes results/pjm5_flux/:
-  regions.parquet        one row per (dim, region): layer, LMPs, marginal units, binding lines,
+  regions.parquet        one row per (dim, region): layer, distance from the forecast (sd), LMPs, marginal units, binding lines,
                          vertices (clipped to the box, flattened)
   facets.parquet         one row per (dim, region, facet): normal, offset, layer, label, neighbours
   sensitivities.parquet  one row per (dim, family, rho, param, method): value, se, solves, n
@@ -55,15 +55,16 @@ import pandas as pd
 from scipy import stats
 from scipy.stats import qmc
 
+from experiments import pjm5_models as pm
 from experiments.pjm5_models import (FORECAST, GEN_NAMES, LINE_NAMES, NU, PRICE_BUS, RHOS, STD_FRAC,
                                      UNCERTAIN, describe)
-from lmpsens.dcopf import PJM5_BUSES, pjm5bus
+from lmpsens.dcopf import PJM5_BUSES
 from lmpsens.distributions import GaussianCopulaT, MvGaussian, MvStudentT, numerical_score
 from lmpsens.estimators import score_function
 from lmpsens.regions import (RegionMap, explore, facet_fluxes, facet_mass, overlaps, ray_integrals, ray_stop,
                              region_moments)
 
-OUT = Path(__file__).resolve().parents[1] / "results" / "pjm5_flux"
+OUT = pm.results_dir("pjm5_flux")
 SEED = 20261030
 DIMS = (2, 3)
 BOX_SD = 200.0  # regions are clipped to +-BOX_SD sds of each error
@@ -73,7 +74,7 @@ BOX_SD = 200.0  # regions are clipped to +-BOX_SD sds of each error
 CROSS_TOL = 1e-10
 LR_LOG2N = 16  # OPF solves per model for the likelihood ratio
 RAY_REPS, RAY_LOG2N = 16, 11  # 3-D spherical-radial reference: scrambles x directions
-VOLL = 1000.0  # bounds the price jump across an unexplored facet
+PRICE_SPAN = 2000.0  # $/MWh: LMPs lie in [-spill cost, VOLL] = [-1000, 1000], so this bounds any price jump
 REF_TOL, REF_NODES = 1e-6, 16  # 3-D reference: truncation ($/MWh) and radial nodes; both change one
 #                                scramble by < 1e-7, against standard errors ~1e-4
 
@@ -302,9 +303,21 @@ def patch_summary():
     path.write_text(text)
 
 
+def region_distance(r, std):
+    """Distance in sd from the forecast (xi = 0) to region r: min |y| over {y: A (std * y) <= b}, independent
+    errors with sd std (k,). This is the Mahalanobis distance of the region's nearest point under the Gaussian."""
+    if r.contains(np.zeros(len(std)))[0]:
+        return 0.0
+    import scipy.optimize
+    A = r.A * std
+    res = scipy.optimize.minimize(lambda y: y @ y, r.vertices.mean(0) / std, jac=lambda y: 2 * y, method="SLSQP",
+                                  constraints=[{"type": "ineq", "fun": lambda y: r.b - A @ y, "jac": lambda y: -A}])
+    return float(np.sqrt(res.fun))
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    net = pjm5bus()
+    net = pm.network()
     rng = np.random.default_rng(SEED)
     reg_rows, fac_rows, sens_rows, con_rows, mass_rows, info = [], [], [], [], [], {}
     cache = pd.read_parquet(OUT / "lr.parquet") if (OUT / "lr.parquet").exists() else pd.DataFrame(columns=["key"])
@@ -326,7 +339,7 @@ def main():
         for ri, r in enumerate(rm.regions):
             m, b = describe(net, FORECAST + P @ r.vertices.mean(0))
             reg_rows.append(dict(dim=dim, region=ri, layer=r.layer, marginal=m, binding=b,
-                                 vertices=r.vertices.ravel().tolist(),
+                                 dist_sd=region_distance(r, std), vertices=r.vertices.ravel().tolist(),
                                  **{f"lmp_{x}": r.lmp[j] for j, x in enumerate(PJM5_BUSES)}))
             for fi, fa in enumerate(r.facets):
                 fac_rows.append(dict(dim=dim, region=ri, facet=fi, crossed=fa.crossed, label=quantity(fa.label, buses),
@@ -344,13 +357,13 @@ def main():
             term = {(t["region"], t["facet"]): -sign[t["region"]] * lam_ext[t["region"]] * np.r_[t["mu"], t["log_scale"]]
                     for t in fl}
             flux = sum(term.values())
-            # unexplored facets: |jump| <= VOLL, so each adds at most VOLL |flux|
+            # unexplored facets: |jump| <= PRICE_SPAN, so each adds at most PRICE_SPAN |flux|
             trunc = np.zeros(dim + 1)
             for r in rm.regions:
                 for fa in r.facets:
                     if not fa.crossed:
                         S = facet_mass(d0.logpdf, fa.vertices, fa.normal, fa.offset, mu0, cov0)
-                        trunc += VOLL * S * np.abs(np.r_[fa.normal, fa.offset])
+                        trunc += PRICE_SPAN * S * np.abs(np.r_[fa.normal, fa.offset])
             for j, p in enumerate(names[:dim + 1]):
                 sens_rows.append(dict(**tag, param=p, method="flux", value=flux[j], se=0.0, bound=trunc[j],
                                       solves=rm.solves, n=0))
@@ -385,7 +398,7 @@ def main():
                 for _ in range(RAY_REPS):
                     z = stats.norm.ppf(qmc.Sobol(dim, scramble=True, seed=rng).random_base2(RAY_LOG2N))
                     u = z / np.linalg.norm(z, axis=1, keepdims=True)
-                    r_stop = ray_stop(d0, tan, u, REF_TOL, VOLL, np.r_[std, np.ones(len(th0) - dim)])
+                    r_stop = ray_stop(d0, tan, u, REF_TOL, PRICE_SPAN, np.r_[std, np.ones(len(th0) - dim)])
                     reps.append(ray_integrals(ext, sign * (lam_ext - lam[0]), d0, tan, u, REF_NODES, r_stop).mean(0))
                 reps = np.array(reps)
                 m_, se_ = reps.mean(0), reps.std(0, ddof=1) / np.sqrt(RAY_REPS)
@@ -442,6 +455,12 @@ def main():
         ov = info[dim]["ov"]
         report(f"\n{dim}-D: {len(ov)} intersections of overlapping regions with equal LMPs (degenerate bases), "
                f"added with signs: " + (", ".join(f"{idx} ({s_:+d})" for s_, idx, _ in ov) or "none") + ".")
+    report("\nDistance of each region from the forecast, in sd: the smallest |xi / sd| over the region (the "
+           "Mahalanobis distance of its nearest point under independent errors). Regions within 4 sd:\n")
+    report("| model | distance (sd) | LMP_B ($/MWh) | marginal units | binding lines |")
+    report("|---|---|---|---|---|")
+    for row in sorted((r_ for r_ in reg_rows if r_["dist_sd"] <= 4.0), key=lambda r_: (r_["dim"], r_["dist_sd"])):
+        report(f"| {row['dim']}-D | {row['dist_sd']:.2f} | {row['lmp_B']:.2f} | {row['marginal']} | {row['binding']} |")
     report(f"\nRegions clipped to +-{BOX_SD:g} sd per error. A facet is crossed when the unit-variance t{NU:g} "
            f"density of the projected error at its hyperplane (times max(1, distance in sd)) exceeds {CROSS_TOL:g}.\n")
 

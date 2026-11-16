@@ -479,6 +479,301 @@ class GaussianCopulaT:
         return np.stack(out, axis=1)
 
 
+# ---------------------------------------------------------------- Jones-Faddy skew-t
+# Jones & Faddy (2003), doi:10.1111/1467-9868.00378. With c = a + b and r = sqrt(c + t^2),
+#   f(t; a, b) = (1 + t/r)^(a + 1/2) (1 - t/r)^(b + 1/2) / (2^(c-1) B(a, b) sqrt(c)),
+# and B = (1 + t/r) / 2 ~ Beta(a, b), so F(t) = I_B(a, b) and t = sqrt(c) (2B - 1) / (2 sqrt(B (1 - B))).
+# The left tail falls as |t|^-(2a+1) and the right as t^-(2b+1): nu_L = 2a, nu_R = 2b. a = b = nu/2 is t_nu.
+#
+# Parameters (nu, g): tail weights 1/nu_L = 1/nu - g/2 and 1/nu_R = 1/nu + g/2, so 1/nu is their mean
+# and g = 1/nu_R - 1/nu_L their difference (g > 0: heavier right tail, right skew). Tail weight 1/nu is the
+# coordinate already used for the t, and a tangent in nu at fixed g moves both tails equally, so at g = 0
+# it is exactly the Student-t's nu tangent. Needs 1/nu_L, 1/nu_R in (0, 1/2) for a finite variance.
+# As for the t, the error is standardised: x = mu + sd (T - m) / s, m and s the mean and sd of T.
+#
+# Moments: with q = sqrt(B / (1 - B)), T = sqrt(c) (q - 1/q) / 2 and E q^k = G(a + k/2) G(b - k/2) / (G(a) G(b)).
+# d/da and d/db of the CDF are derivatives of the incomplete beta in its shape parameters, with no
+# closed form; as for the t (_dnu_sf) they are central differences of the smooth, tail-stable CDF.
+
+
+def _jf_ab(nu, g):
+    """a, b and their derivatives (da/dnu, da/dg), (db/dnu, db/dg), elementwise."""
+    uL, uR = 1 / nu - g / 2, 1 / nu + g / 2
+    a, b = 0.5 / uL, 0.5 / uR
+    # da = -2 a^2 duL, duL = -dnu / nu^2 - dg / 2
+    return a, b, (2 * a**2 / nu**2, a**2), (2 * b**2 / nu**2, -(b**2))
+
+
+def _jf_rpm(t, c):
+    """r + t and r - t, r = sqrt(c + t^2), each without cancellation."""
+    r = np.sqrt(c + t**2)
+    big = np.where(t >= 0, r + t, r - t)
+    small = c / big
+    return np.where(t >= 0, big, small), np.where(t >= 0, small, big), r
+
+
+def _jf_logpdf(t, a, b):
+    """log f(t; a, b) and its partial derivatives in t, a and b (at fixed t), elementwise."""
+    c = a + b
+    rp, rm, r = _jf_rpm(t, c)
+    lp, lm = np.log(rp / r), np.log(rm / r)  # log(1 + t/r), log(1 - t/r)
+    const = -(c - 1) * np.log(2) - special.betaln(a, b) - 0.5 * np.log(c)
+    logf = (a + 0.5) * lp + (b + 0.5) * lm + const
+    d_t = c / r**2 * ((a + 0.5) / rp - (b + 0.5) / rm)
+    # r moves with c: d log(1 + t/r)/dc = -t / (2 r^2 (r + t)), d log(1 - t/r)/dc = t / (2 r^2 (r - t))
+    common = -(a + 0.5) * t / (2 * r**2 * rp) + (b + 0.5) * t / (2 * r**2 * rm) - np.log(2) + special.digamma(c) - 0.5 / c
+    return logf, d_t, lp + common - special.digamma(a), lm + common - special.digamma(b)
+
+
+def _jf_tails(t, a, b):
+    """(F(t), 1 - F(t)), each from its own incomplete beta so both keep relative precision."""
+    rp, rm, r = _jf_rpm(t, a + b)
+    return special.betainc(a, b, rp / (2 * r)), special.betainc(b, a, rm / (2 * r))
+
+
+def _jf_normal_score(t, a, b):
+    """Phi^-1(F(t)) through whichever tail is smaller."""
+    lo, hi = _jf_tails(t, a, b)
+    return np.where(lo < 0.5, special.ndtri(lo), -special.ndtri(hi))
+
+
+def _jf_cdf_ab(t, a, b):
+    """dF/da and dF/db at fixed t, central differences (h = 1e-5 of each), from the smaller tail."""
+    out = []
+    for da, db in ((1e-5 * a, 0.0), (0.0, 1e-5 * b)):
+        h = da + db
+        lo_p, hi_p = _jf_tails(t, a + da, b + db)
+        lo_m, hi_m = _jf_tails(t, a - da, b - db)
+        lo = _jf_tails(t, a, b)[0]
+        out.append(np.where(lo < 0.5, lo_p - lo_m, hi_m - hi_p) / (2 * h))
+    return out
+
+
+def _jf_from_score(z, a, b):
+    """T = F^-1(Phi(z)): the Beta(a, b) quantile B, through the smaller tail, then t(B)."""
+    lo = special.betaincinv(a, b, special.ndtr(np.minimum(z, 0.0)))
+    hi = special.betaincinv(b, a, special.ndtr(-np.maximum(z, 0.0)))
+    B, Bc = np.where(z < 0, lo, 1 - hi), np.where(z < 0, 1 - lo, hi)
+    return np.sqrt(a + b) * (B - Bc) / (2 * np.sqrt(B * Bc))
+
+
+def _jf_q(k, a, b):
+    """E q^k = G(a + k/2) G(b - k/2) / (G(a) G(b)) and its log-derivatives in a and b."""
+    v = np.exp(special.gammaln(a + k / 2) + special.gammaln(b - k / 2) - special.gammaln(a) - special.gammaln(b))
+    return v, special.digamma(a + k / 2) - special.digamma(a), special.digamma(b - k / 2) - special.digamma(b)
+
+
+def jf_moments(a, b):
+    """Mean m and sd s of the standard Jones-Faddy T (a, b > 1), and (dm/da, dm/db), (ds/da, ds/db):
+    m = sqrt(c) (E q - E q^-1) / 2, E T^2 = c (a / (b - 1) + b / (a - 1) - 2) / 4."""
+    c = a + b
+    q1, q1a, q1b = _jf_q(1, a, b)
+    qm, qma, qmb = _jf_q(-1, a, b)
+    m = 0.5 * np.sqrt(c) * (q1 - qm)
+    dm = [m / (2 * c) + 0.5 * np.sqrt(c) * (q1 * q1a - qm * qma), m / (2 * c) + 0.5 * np.sqrt(c) * (q1 * q1b - qm * qmb)]
+    K = a / (b - 1) + b / (a - 1) - 2
+    M2 = c * K / 4
+    dM2 = [K / 4 + c / 4 * (1 / (b - 1) - b / (a - 1) ** 2), K / 4 + c / 4 * (1 / (a - 1) - a / (b - 1) ** 2)]
+    s = np.sqrt(M2 - m**2)
+    return m, s, dm, [(dM2[j] - 2 * m * dm[j]) / (2 * s) for j in range(2)]
+
+
+def jf_skewness(a, b):
+    """Skewness of T (a, b > 3/2): E T^3 = c^(3/2) (E q^3 - 3 E q + 3 E q^-1 - E q^-3) / 8."""
+    c = a + b
+    m, s, _, _ = jf_moments(a, b)
+    M3 = c**1.5 / 8 * (_jf_q(3, a, b)[0] - 3 * _jf_q(1, a, b)[0] + 3 * _jf_q(-1, a, b)[0] - _jf_q(-3, a, b)[0])
+    return (M3 - 3 * m * s**2 - m**3) / s**3
+
+
+@dataclass(frozen=True)
+class SkewT:
+    """Jones-Faddy skew-t error with mean mu and sd sigma: x = mu + sigma (T - m) / s.
+    nu is the mean tail index (1/nu the mean of 1/nu_L and 1/nu_R) and g = 1/nu_R - 1/nu_L; both move
+    the shape at fixed mean and variance. g = 0 is StudentT(mu, sigma sqrt((nu - 2) / nu), nu)."""
+
+    mu: float
+    sigma: float
+    nu: float
+    g: float
+
+    param_names = ("mu", "sigma", "nu", "g")
+
+    @property
+    def params(self):
+        return np.array([self.mu, self.sigma, self.nu, self.g])
+
+    def with_params(self, **kw):
+        return replace(self, **kw)
+
+    @property
+    def skewness(self):
+        a, b, _, _ = _jf_ab(self.nu, self.g)
+        return jf_skewness(a, b)
+
+    def sample(self, n, rng):
+        a, b, _, _ = _jf_ab(self.nu, self.g)
+        m, s, _, _ = jf_moments(a, b)
+        B = rng.beta(a, b, n)
+        t = np.sqrt(a + b) * (2 * B - 1) / (2 * np.sqrt(B * (1 - B)))
+        return self.mu + self.sigma * (t - m) / s
+
+    def _parts(self, x):
+        a, b, ja, jb = _jf_ab(self.nu, self.g)
+        m, s, dm, ds = jf_moments(a, b)
+        r = (np.atleast_1d(np.asarray(x, dtype=float)) - self.mu) / self.sigma
+        return a, b, ja, jb, m, s, dm, ds, r, m + s * r
+
+    def _dt(self, a, b, ja, jb, s, dm, ds, r):
+        """(n, 4) dt/dtheta at fixed x, t = m + s (x - mu) / sigma, and (2, 2) d(a, b)/d(nu, g)."""
+        J = np.array([ja, jb])
+        dmt, dst = np.array(dm) @ J, np.array(ds) @ J  # (2,) in (nu, g)
+        return np.column_stack([np.full_like(r, -s / self.sigma), -s * r / self.sigma,
+                                dmt[0] + dst[0] * r, dmt[1] + dst[1] * r]), J, dst
+
+    def logpdf(self, x):
+        a, b, _, _, _, s, _, _, _, t = self._parts(x)
+        return _jf_logpdf(t, a, b)[0] + np.log(s / self.sigma)
+
+    def cdf(self, x):
+        a, b, *_, t = self._parts(x)
+        return _jf_tails(t, a, b)[0]
+
+    def score(self, x):
+        """(n, 4): d_t log f dt + d_(a,b) log f d(a,b) + d log(s / sigma)."""
+        a, b, ja, jb, m, s, dm, ds, r, t = self._parts(x)
+        dt, J, dst = self._dt(a, b, ja, jb, s, dm, ds, r)
+        _, ft, fa, fb = _jf_logpdf(t, a, b)
+        out = ft[:, None] * dt
+        out[:, 2:] += np.column_stack([fa, fb]) @ J + dst / s
+        out[:, 1] -= 1 / self.sigma
+        return out
+
+    def cdf_grad(self, x):
+        """(n, 4): f(t) dt + dF/d(a, b) d(a, b)."""
+        a, b, ja, jb, m, s, dm, ds, r, t = self._parts(x)
+        dt, J, _ = self._dt(a, b, ja, jb, s, dm, ds, r)
+        out = np.exp(_jf_logpdf(t, a, b)[0])[:, None] * dt
+        out[:, 2:] += np.column_stack(_jf_cdf_ab(t, a, b)) @ J
+        return out
+
+
+@dataclass(frozen=True)
+class GaussianCopulaSkewT:
+    """Jones-Faddy skew-t marginals joined by a Gaussian copula.
+
+    Marginal i is SkewT(mu_i, sqrt(cov_ii), nu_i, g_i): mean mu_i, variance cov_ii, mean tail index
+    nu_i and tail-weight difference g_i (each (k,), or a scalar shared by all buses). The copula
+    correlation R = cov / (s s^T) is the correlation of the normal scores z_i = Phi^-1(F_i(x_i)).
+    With g = 0 and one nu this is GaussianCopulaT(mu, cov, nu).
+
+    Tangents are (a, C, eta[, d_g]): mu moves by a (k,), cov by C, nu by eta and g by d_g (eta and d_g
+    (k,) per bus, or scalars moving every bus alike; d_g 0 if absent), so the other families'
+    tangents apply unchanged.
+    """
+
+    mu: np.ndarray  # (k,)
+    cov: np.ndarray  # (k, k)
+    nu: np.ndarray  # (k,) or scalar
+    g: np.ndarray  # (k,) or scalar
+
+    @property
+    def n_uniform(self):
+        return len(self.mu)
+
+    def _shape(self):
+        """(k,) a, b, d(a, b)/d(nu, g) (2, 2, k), sd, copula correlation, and jf_moments (each (k,))."""
+        k = len(self.mu)
+        nu, g = (np.broadcast_to(np.asarray(v, dtype=float), k) for v in (self.nu, self.g))
+        a, b, ja, jb = _jf_ab(nu, g)
+        J = np.array([[np.broadcast_to(v, k) for v in ja], [np.broadcast_to(v, k) for v in jb]])
+        std = np.sqrt(np.diag(self.cov))
+        return a, b, J, std, np.asarray(self.cov) / np.outer(std, std), jf_moments(a, b)
+
+    def from_latent(self, w):
+        """(n, k) -> (n, k), x_i = mu_i + sd_i (F_i^-1(Phi(z_i)) - m_i) / s_i, z = L w."""
+        a, b, _, std, corr, (m, s, _, _) = self._shape()
+        z = np.atleast_2d(w) @ np.linalg.cholesky(corr).T
+        return self.mu + std * (_jf_from_score(z, a, b) - m) / s
+
+    def to_latent(self, x):
+        a, b, _, std, corr, (m, s, _, _) = self._shape()
+        t = m + s * (np.atleast_2d(x) - self.mu) / std
+        return np.linalg.solve(np.linalg.cholesky(corr), _jf_normal_score(t, a, b).T).T
+
+    def transform(self, u):
+        """(n, k) uniforms -> (n, k) samples."""
+        return self.from_latent(stats.norm.ppf(u))
+
+    def sample(self, n, rng):
+        return self.transform(rng.uniform(size=(n, self.n_uniform)))
+
+    def logpdf(self, x):
+        """(n,) log phi_R(z) - sum log phi(z_i) + sum (log f(t_i) + log(s_i / sd_i))."""
+        a, b, _, std, corr, (m, s, _, _) = self._shape()
+        t = m + s * (np.atleast_2d(x) - self.mu) / std
+        z = _jf_normal_score(t, a, b)
+        log_c = np.atleast_1d(stats.multivariate_normal.logpdf(z, np.zeros(len(self.mu)), corr)) - stats.norm.logpdf(z).sum(-1)
+        return log_c + (_jf_logpdf(t, a, b)[0] + np.log(s / std)).sum(-1)
+
+    def _moves(self, tangents, J, std, corr, dm, ds):
+        """Per tangent: a, d log sd, d corr, d(a, b) (2, k), dm, ds (k,)."""
+        k = len(self.mu)
+        out = []
+        for tan in tangents:
+            av, C, eta, *rest = tan
+            dnu = np.broadcast_to(np.asarray(eta, dtype=float), k)
+            dg = np.broadcast_to(np.asarray(rest[0] if rest else 0.0, dtype=float), k)
+            dab = J[:, 0] * dnu + J[:, 1] * dg  # (2, k)
+            dls = np.diag(C) / (2 * std**2)
+            dR = C / np.outer(std, std) - corr * (dls[:, None] + dls[None, :])
+            out.append((np.asarray(av, dtype=float), dls, dR, dab, (np.array(dm) * dab).sum(0), (np.array(ds) * dab).sum(0)))
+        return out
+
+    def _common(self, x, need_ab):
+        a, b, J, std, corr, (m, s, dm, ds) = self._shape()
+        r = (np.atleast_2d(x) - self.mu) / std
+        t = m + s * r
+        z = _jf_normal_score(t, a, b)
+        logf, ft, fa, fb = _jf_logpdf(t, a, b)
+        dF = _jf_cdf_ab(t, a, b) if need_ab else (0.0, 0.0)
+        return a, b, J, std, corr, m, s, dm, ds, r, t, z, logf, ft, fa, fb, dF
+
+    def scores(self, x, tangents):
+        """log p (n,) and d log p along each tangent (n, P), with t = m + s r, r = (x - mu) / sd,
+        dt = dm + ds r - s (a / sd + r dls), dz = (f(t) dt + dF/d(a,b) d(a,b)) / phi(z):
+        d log p = -Rz.dz + Rz.dR.Rz / 2 - tr(R^-1 dR) / 2 + sum (z dz + d_t log f dt + d_(a,b) log f d(a,b) + ds / s - dls)."""
+        need_ab = any(np.any(np.asarray(t[2]) != 0) or (len(t) > 3 and np.any(np.asarray(t[3]) != 0)) for t in tangents)
+        a, b, J, std, corr, m, s, dm, ds, r, t, z, logf, ft, fa, fb, dF = self._common(x, need_ab)
+        Rz = np.linalg.solve(corr, z.T).T
+        logphi = -0.5 * z**2 - 0.5 * np.log(2 * np.pi)
+        logp = (-0.5 * (z * Rz).sum(1) - 0.5 * np.linalg.slogdet(2 * np.pi * corr)[1] - logphi.sum(1)
+                + (logf + np.log(s / std)).sum(1))
+        f_over_phi = np.exp(logf - logphi)
+        out = []
+        for av, dls, dR, dab, dmt, dst in self._moves(tangents, J, std, corr, dm, ds):
+            dt = dmt + dst * r - s * (av / std + r * dls)
+            dz = f_over_phi * dt + (dF[0] * dab[0] + dF[1] * dab[1]) * np.exp(-logphi)
+            out.append((-Rz * dz).sum(1) + 0.5 * np.einsum("ni,ij,nj->n", Rz, dR, Rz)
+                       - 0.5 * np.trace(np.linalg.solve(corr, dR))
+                       + (z * dz + ft * dt + fa * dab[0] + fb * dab[1] + dst / s - dls).sum(1))
+        return logp, np.column_stack(out)
+
+    def velocities(self, x, tangents):
+        """(n, P, k) dx/dtheta at fixed w, x - mu = sd (T - m) / s, F(T) = Phi(z), z = L_R w:
+        a + (x - mu)(dls - ds / s) + sd (dT - dm) / s, dT = (phi(z) dz - dF/d(a,b) d(a,b)) / f(T), dz = dL_R L_R^-1 z."""
+        a, b, J, std, corr, m, s, dm, ds, r, t, z, logf, ft, fa, fb, dF = self._common(x, True)
+        e = np.atleast_2d(x) - self.mu
+        L = np.linalg.cholesky(corr)
+        w = np.linalg.solve(L, z.T).T
+        out = []
+        for av, dls, dR, dab, dmt, dst in self._moves(tangents, J, std, corr, dm, ds):
+            dz = w @ _chol_tangent(L, dR).T
+            dT = (stats.norm.pdf(z) * dz - (dF[0] * dab[0] + dF[1] * dab[1])) * np.exp(-logf)
+            out.append(av + e * (dls - dst / s) + std * (dT - dmt) / s)
+        return np.stack(out, axis=1)
+
+
 def numerical_score(build, theta, x, steps):
     """(n, P) score d/dtheta log p_theta(x) of a parametric family by central differences of logpdf.
 

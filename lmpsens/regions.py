@@ -15,8 +15,8 @@ for any velocity field v that transports p_theta. For a mean shift v = e_i, and 
 scale (xi = mu + s Z, theta = log s) v = xi - mu, so each facet needs only its mass
 S_f = int_f p dS: the flux is n_i S_f or d_f S_f, with d_f = n.(x - mu) on the facet.
 
-Integrals over polygons use polar quadrature in whitened coordinates (exact to ~1e-10 for
-smooth densities); facets are integrated in their own hyperplane, whitened by the density's
+Integrals over polygons use polar quadrature in whitened coordinates (error ~1e-10 for
+smooth densities; deterministic quadrature, not closed form); facets are integrated in their own hyperplane, whitened by the density's
 restriction to it.
 """
 
@@ -836,7 +836,9 @@ def ray_samples(rmap, bus, dist, tangents, dirs, n_rad, rng, space="latent", tai
         out = out.reshape(n, n_rad, -1).mean(1)
         out[:, 0] += lam[0]
         return out
-    levels, lev = np.unique(lam, return_inverse=True)
+    u_lam, inv = np.unique(lam, return_inverse=True)
+    first = np.r_[True, np.diff(u_lam) > 1e-6]  # one level per LMP, whatever the solver's rounding
+    levels, lev = u_lam[first], (np.cumsum(first) - 1)[inv]
     L, g = len(levels), wt[:, None] * np.column_stack([np.ones(len(x)), sc]) / n_rad  # (n n_rad, 1+P)
     ray = np.repeat(np.arange(n), n_rad)
     # each point adds g at its own level and takes g off lam_0's: sums per (direction, level) by bincount
