@@ -58,5 +58,7 @@ Research code on distributional sensitivity of LMPs to forecast-error models. Th
 
 ## Latex documents
 
+- Before writing or editing the notes, read `notes/writing_guide.md` (patterns of unclear writing, with examples) and check new text against it. Add new patterns there when the user diagnoses one.
+- After new text is added to the notes, run the `editor` agent on the changed lines, send its flags back to the writer (the `notes` agent via SendMessage, or yourself) to fix, and only then report to the user. The user should not have to review the flags.
 - Each sentence on its own line (usually); sometimes phrases or lists might get their own lines as well.
 - Figures should try to be sized correctly in the original so that width and height do not need to be changed in includegraphics.

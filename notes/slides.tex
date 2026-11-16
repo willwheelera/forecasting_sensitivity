@@ -1,0 +1,363 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\usetheme{metropolis}
+\setbeamersize{text margin left=0.6cm,text margin right=0.6cm}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,array}
+\usepackage{graphicx}
+
+\graphicspath{{../results/pjm5_models/}{../results/pjm5_flux/}{../results/pjm5_risk/}{../results/pjm5_estimation/}{../results/nyiso_errors/}{../results/nyiso_params/}{../results/pjm5_slides1d/}{../results/ray_example/}{../results/pjm5_steps/}}
+
+\definecolor{CA}{HTML}{2a78d6}
+\definecolor{CB}{HTML}{eb6834}
+\definecolor{CC}{HTML}{1baf7a}
+\definecolor{ink}{HTML}{0b0b0b}
+\definecolor{UVMgreen}{RGB}{21,71,52}
+\definecolor{UVMslate}{RGB}{0, 49, 60}
+%\definecolor{UVMgold}{RGB}{255, 209, 0}
+\definecolor{UVMgold}{RGB}{241, 198, 0}
+\definecolor{UVMfog}{RGB}{247, 247, 247}
+\setbeamercolor{normal text}{fg=ink,bg=white}
+\setbeamercolor{frametitle}{fg=white,bg=UVMgreen}
+\setbeamercolor{progress bar}{fg=UVMgold,bg=UVMgold}
+% \setbeamercolor{alerted text}{fg=CB}
+\setbeamercolor{title separator}{fg=UVMgold}
+% \setbeamercolor{itemize item}{fg=CB}
+\setbeamercolor{itemize subitem}{fg=CB}
+\setbeamertemplate{navigation symbols}{}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\key}[1]{\textcolor{CB}{\textbf{#1}}}
+
+% (a) figure left, bullets right: title, figure, width fraction, bullets
+\newcommand{\slideA}[4]{\begin{frame}{#1}
+  \begin{columns}[T]
+  \begin{column}{#3\textwidth}\centering\includegraphics[width=\linewidth]{#2}\end{column}
+  \begin{column}{\dimexpr0.97\textwidth-#3\textwidth\relax}\small #4\end{column}
+  \end{columns}\end{frame}}
+
+% (b) two figures: title, left file, right file
+\newcommand{\raysfile}{rays_basecase_slide.pdf}
+\newcommand{\slideB}[3]{\begin{frame}{#1}
+  \begin{columns}[T]
+  \begin{column}{0.49\textwidth}\centering\includegraphics[width=\linewidth]{#2}\end{column}
+  \begin{column}{0.49\textwidth}\centering\includegraphics[width=\linewidth]{#3}\end{column}
+  \end{columns}\end{frame}}
+
+% (c) one slide-sized figure with an optional note: title, file, note
+\newcommand{\slideC}[3]{\begin{frame}{#1}
+  \vspace{-0.1em}{\centering\noindent\includegraphics{#2}\par}
+  \vspace{-0.8em}{\footnotesize #3}
+  \end{frame}}
+
+% (d) bullets left, equations right: title, bullets, equations
+\newcommand{\slideD}[3]{\begin{frame}{#1}
+  \begin{columns}[T]
+  \begin{column}{0.5\textwidth}\small #2\end{column}
+  \begin{column}{0.46\textwidth}\small #3\end{column}
+  \end{columns}\end{frame}}
+
+\title{How sensitive are electricity prices to the load-error model?}
+\subtitle{Battery operators and price uncertainty, up to one day ahead}
+\author{}
+\date{}
+
+\begin{document}
+
+\begin{frame}[plain]
+\titlepage
+\end{frame}
+
+\section{Part I: Price sensitivity in the DC-OPF}
+
+\slideC{Why price uncertainty}{load_to_price_slide.pdf}{%
+% Bus B of the 5-bus network (next slide); $\lambda_B$: its price. A load error becomes a price through a step function of load.
+}
+
+\slideD{The network and its dispatch}{%
+\includegraphics[width=\linewidth]{network_base_case_slide.pdf}
+}{%
+\begin{align*}
+\min_{g,\delta}\; & c^\top g
+\\\text{s.t.} & 
+C_g g - C^\top BC\,\delta = \ell_0 + C_\xi \xi
+\\&-\bar\phi \le BC\,\delta \le \bar\phi,
+\\&\qquad 0\le g\le \bar g
+\end{align*}
+\begin{itemize}
+\item $\ell_0$: forecast load  (MW)
+\item $\xi$: load error (MW)
+\item $\delta$: relative phase angle
+\item $\lambda$: price (\$/MWh) dual of power balance.
+\end{itemize}
+}
+
+\slideA{Price regions in load space}{price_regions_slide.pdf}{0.55}{%
+\begin{itemize}
+\item A \key{price region}: load errors with one optimal basis.
+\item Price is constant inside, jumps at each \key{facet}.
+\end{itemize}
+}
+
+\slideD{Prices as probability integrals}{%
+\includegraphics[width=\linewidth]{region_integral_slide.pdf}
+}{%
+\[
+\E[\lambda]=\sum_i \lambda_i \int_{R_i} p_\theta(\xi)\,d\xi
+\]
+\[
+P(\lambda>c)=\sum_{i:\lambda_i>c}\int_{R_i} p_\theta(\xi)\,d\xi
+\]
+\[
+\E[(\lambda-c)^+]=\sum_i (\lambda_i-c)^+\int_{R_i} p_\theta(\xi)\,d\xi
+\]
+\begin{itemize}
+\item The last is the expected amount the price exceeds $c$ (\$/MWh), which sets a battery's upside above a strike.
+\end{itemize}
+}
+
+\slideD{Error-model parameters}{%
+\begin{itemize}
+\item \key{bias}: average error (MW).
+\item \key{spread}: size of typical errors, sd in MW or \% of load.
+\item \key{correlation} $\rho$: do buses err together.
+\item \key{tail weight} $1/\nu$: how often errors are large; $\nu$ = Student-$t$ degrees of freedom.
+\item \key{skew}: one tail heavier than the other.
+\end{itemize}
+}{%
+\textbf{Question}\\[0.5em]
+How much does the price risk change when one parameter moves by a typical one-year change?
+}
+
+\slideC{One-dimensional error models}{error_models_1d_slide.pdf}{%
+Bias moves probability toward the expensive regions; spread and tail weight put more mass in the far regions.}
+
+\slideA{Skew in one dimension}{skew_1d_slide.pdf}{0.47}{%
+\begin{itemize}
+\item \key{Skew} moves tail weight from one side to the other.
+\item Mean and variance are held fixed.
+\end{itemize}
+}
+
+\slideA{Correlation in two dimensions}{correlation_2d_slide.pdf}{0.47}{%
+\begin{itemize}
+\item \key{Correlation} tilts the error ellipse across the regions.
+\item Errors that move together reach different price regions.
+\end{itemize}
+}
+
+\slideD{Reference changes in the parameters}{%
+\begin{itemize}
+\item To compare parameters, each is changed by how much it typically changes from one year to the next (Part II).
+\item Bias moves the mean by 0.34 sd; spread grows the sd by 15\%.
+\item $\rho$ rises by 0.11; $1/\nu$ by 0.035 ($\nu$: 4 to 3.5).
+\item NYISO error sd is 3 to 7\% of load; the model's is 10\%.
+\end{itemize}
+}{%
+\scriptsize\renewcommand{\arraystretch}{1.15}\textbf{MW at each bus}\\[0.4em]
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+bus & load & error sd & bias $+0.34$ sd & spread $+15\%$ \\
+\midrule
+B & 320 & 32 & $+10.9$ & $+4.8$ \\
+C & 220 & 22 & $+7.5$ & $+3.3$ \\
+D & 260 & 26 & $+8.8$ & $+3.9$ \\
+\bottomrule
+\end{tabular}
+}
+
+\slideC{Price level by error model}{levels_area_slide.pdf}{%
+Block width = probability, height = price; total area = mean price. Heavier tails move probability into the expensive blocks.}
+
+\slideC{Heavier tails raise exceedance}{exceedance_slide.pdf}{%
+Heavier tails raise $P(\lambda_B > c)$ for $c$ above the usual price, and $E[(\lambda_B - c)^+]$ at every $c$; the gap closes at the top price.}
+
+\slideB{Price derivative: volume integral $\Leftrightarrow$ surface integral}{velocity_field_slide.pdf}{volume_facet_1d_slide.pdf}
+
+\begin{frame}{Price derivative: volume integral $\Leftrightarrow$ surface integral}
+A parameter change moves probability along a velocity field $v_\theta$.
+
+\begin{minipage}{.45\textwidth}
+\begin{itemize}
+\item Volume view: \newline $p_\theta$ height change at every point
+\item Facet view: \newline $p_\theta$ flow across boundaries
+\end{itemize}
+\end{minipage}
+\hspace{.04\textwidth}
+\begin{minipage}{.4\textwidth}
+\begin{align*}
+\frac{\partial}{\partial\theta}\E[\lambda] &= \sum_r\lambda_r\int_{R_r}\partial_\theta p_\theta\,d\xi
+\\&=\sum_f\Delta\lambda_f\int_f p_\theta\,(v_\theta\!\cdot n_f)\,dS
+\end{align*}
+\end{minipage}
+
+$\Delta\lambda_f$: price jump across facet $f$ (prices change only at facets)
+\end{frame}
+
+\slideC{Where the flux crosses when the spread grows}{fig4_boundary_arrows_slide.pdf}{%
+Parameter: spread (sd at every bus). Arrows: probability flux across the facets, Gaussian and Student-$t_4$ copula.}
+
+\slideC{The ray method}{\raysfile}{%
+Rays from the forecast. Volume form: quadrature dots along each ray, coloured by price. Facet form: arrows where rays cross price jumps. Both give the same answer on every ray.}
+
+\slideC{Where each method evaluates the density}{integration_methods_slide.pdf}{%
+Dots: where the density is evaluated. Flux: nodes on the price boundaries. Region quadrature: polar nodes about the forecast, in every region. Rays: nodes along evenly spread directions. Sampling: random draws.}
+
+\begin{frame}{How the integrals are computed}
+\scriptsize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.16\textwidth}>{\raggedright\arraybackslash}p{0.45\textwidth}>{\raggedright\arraybackslash}p{0.33\textwidth}@{}}
+\toprule
+method & how & accuracy \\
+\midrule
+Flux, 2-D & Gauss--Legendre along each boundary segment; a bound covers unfound facets & against the reference: $10^{-14}$ (Gaussian); $2\times10^{-7}$ bias, $2\times10^{-6}$ spread ($t_4$) \\
+Flux, 3-D & polar Gauss--Legendre over each facet polygon & agrees with rays within 1--3 se \\
+Quadrature reference, 2-D & polar Gauss--Legendre over each region & independent check on the flux (agree as above) \\
+Rays, 3-D & randomised quasi-Monte Carlo directions (evenly spread low-discrepancy points, not random ones), Gauss--Legendre along rays, cut at a tolerance & standard error from scrambles \\
+Sampling & likelihood ratio; one OPF solve per region visited (cached), samples are cheap look-ups & se $\propto 1/\sqrt{n}$ \\
+\bottomrule
+\end{tabular}
+\par\vspace{0.3em}
+\begin{itemize}
+\item In higher dimensions facets need cubature or quasi-Monte Carlo too: flux becomes random, but it integrates one dimension fewer and only where prices jump.
+\end{itemize}
+\end{frame}
+
+\slideD{Remembering solved regions}{%
+
+Binary vector $z$  = active constraints
+\begin{align*}
+  \min_x \quad& c^\top x 
+  \\\text{s.t.} \quad& A_z x = b_z + C_z \xi \; \text{(active)}
+  \\& A_{\bar{z}} x \le b_{\bar{z}} \; \text{(inactive)}
+\end{align*}
+\begin{equation*}
+  \mathcal{L} = c^\top x + \lambda^\top A_z x - \lambda^\top b_z x
+\end{equation*}
+
+KKT: $\lambda(\xi)=$ constant within region $z$.
+\begin{align*}
+  A_z x - b_z - C_z \xi = 0\\
+  c^\top + \lambda^\top A_z = 0
+\end{align*}
+
+\vspace{2em}
+{\scriptsize Ji et al.\ 2017, Ng et al.\ 2018, Misra et al.\ 2022}
+}{%
+\textbf{for each sample} $\xi$:
+\begin{enumerate}
+\item for stored $z$, check
+ \[A_{\bar{z}} A_z^{-1} (b_z + C_z \xi) \le b_{\bar{z}} + C_{\bar{z}}\xi\] 
+\item \textbf{hit:} $\lambda(\xi)=\lambda_z$
+\item \textbf{miss:} 
+\begin{enumerate}
+\item solve OPF at full $b + C\xi$
+\item store $(z, A_z^{-1}, \lambda_z)$
+\item set $\lambda(\xi)$ to that price
+\end{enumerate}
+\end{enumerate}
+\vspace{0.5em}
+
+\#solves\,=\,\#regions visited
+
+(not \#samples)
+}
+
+\slideC{Flux vs volume}{samples_vs_facets_slide.pdf}{%
+Volume: 671,186 samples visit 8 regions. 
+
+\vspace{-1ex}
+Flux: explores 62 regions, then integrates over boundaries.}
+
+\slideC{Accuracy against samples}{budget_slide.pdf}{%
+Relative error = standard error / value. Sampling: 671,186 samples and 8 OPF solves for 1\%. Flux: 62 OPF solves, no sampling noise.}
+
+\newcommand{\stepfig}[1]{\IfFileExists{../results/pjm5_steps/#1}{\includegraphics[width=\linewidth]{#1}}{\fbox{\parbox{0.9\linewidth}{\centering\vspace{3em}to come\vspace{3em}}}}}
+\slideC{Which parameters the price statistics are sensitive to}{fig1_steps_slide.pdf}{%
+Each parameter changed by its reference change (typical one-year change, Part II). 3-D base case, $\rho=0.5$, price at B.}
+
+\slideA{Tail weight and skew}{fig4_tail_body_half_slide.pdf}{0.47}{%
+\begin{itemize}
+\item Tail weight: the excess above 50 \$/MWh at B rises as $\nu$ falls, by less than the $n=90$ estimation bands.
+\item Skew (1-D, $\nu=8$): $g=\pm0.05$ multiplies $P(\lambda_B>100)$ by 2.3 or 0.2.
+\end{itemize}
+}
+
+\slideD{Takeaways: Part I}{%
+\begin{itemize}
+\item Regions turn price sensitivity into boundary flux.
+\item Flux has no sampling noise; sampling needs many samples.
+\item Each price statistic is sensitive to different parameters.
+\end{itemize}
+}{%
+\textbf{Still open}
+\begin{itemize}
+\item Skew in more than one dimension.
+\item Persistence of errors across hours.
+\end{itemize}
+}
+
+\section{Part II: How the error parameters vary}
+
+\slideC{NYISO dataset}{fig18_dataset_slide.pdf}{%
+11 zones, 2015--2025, 96,156 hours each; error sd 3.2 to 7.2\% of load.}
+
+\slideC{Error series}{fig18_series_slide.pdf}{%
+Hourly day-ahead error of the NYC zone, in MW.}
+
+\slideC{Error sd by time of day}{fig19_partitions_sd_slide.pdf}{%
+Error sd (\% of load) by 4-hour block, month and season, one line per zone.}
+
+\slideC{Bias by time of day}{fig19_partitions_bias_slide.pdf}{%
+Bias (\% of load) by 4-hour block, month and season, one line per zone.}
+
+\slideC{Error distribution}{fig0_data_slide.pdf}{%
+Hourly day-ahead forecast errors of the NYISO zones.}
+
+\slideC{Seasonal curve}{fig12_seasonal_curve_slide.pdf}{%
+Monthly bias in two zones: dots are single months, the curve is the seasonal fit.}
+
+\slideB{Year-to-year change}{fig16_departures_slide.pdf}{fig17_departure_corr_slide.pdf}
+
+\slideA{Skew: Student-$t$ is mostly enough}{fig15_qq_families_deviation_slide.pdf}{0.47}{%
+\begin{itemize}
+\item Student-$t$ fits to about 3 sd in most zones.
+\item Skew matters for one zone (NORTH).
+\item Sinh-arcsinh tails are too light far out.
+\item The skew-$t$ is the family to use.
+\end{itemize}
+}
+
+\slideD{Reference changes for Part I}{%
+\begin{itemize}
+\item Reference change: the sd of a parameter's change from one year to the next.
+\item It only sets a common scale for comparing sensitivities.
+\item One-year changes, not the long-run spread, because offsets persist.
+\end{itemize}
+}{%
+\scriptsize\renewcommand{\arraystretch}{1.15}\textbf{MW at each bus}\\[0.4em]
+\begin{tabular}{@{}lll@{}}
+\toprule
+parameter & reference change & physical size \\
+\midrule
+bias & $0.34$ sd & 22 MW (1.5\%) \\
+spread & $s$ $0.15$ & $\pm15\%$ \\
+correlation & $\rho$ $0.11$ & $\pm0.11$ \\
+tail weight & $1/\nu$ $0.035$ & $\nu$ 5.7 (4.7 to 7.1) \\
+\bottomrule
+\end{tabular}
+}
+
+\slideD{Takeaways: Part II}{%
+\begin{itemize}
+\item Bias and spread have clear seasonal and time-of-day patterns.
+\item Parameters change from year to year by more than they are estimated within a season.
+\item Student-$t$ is adequate; skew matters for one zone.
+\end{itemize}
+}{%
+\textbf{Feeds Part I}
+\begin{itemize}
+\item Reference changes for comparing sensitivities.
+\end{itemize}
+}
+
+\end{document}
