@@ -28,6 +28,7 @@ region_cache.npz (scan regions: A, b relative to the forecast pd0, and pd0), reg
 basis, runs), design.parquet, samples.parquet, estimates.parquet, nested_draws.parquet, solves.parquet.
 
 Run:  uv run python experiments/case118_is.py [--scan-only] [--B 1000] [--R 1000]
+      settings study only: ... --design-only FILE.parquet [--n-design N] [--grid-alpha 0.8 0.9 0.95 ...]
 """
 
 import os
@@ -195,14 +196,14 @@ def mixture_pi(P, gamma):
 def sample_mixture(rng, n, b, s, sd, R, nu, g, comps, pi, alpha, c, table=None, table_scores=False, latent=False):
     """n samples from the defensive mixture at theta. Returns x (n, k) MW, log w (n,), component (n,) (0 = p,
     m + 1 = q_m). table_scores=True (fixed theta only) takes the weights' normal scores from cached per-shape tables
-    (lmpsens.importance.ScoreTable) and the heavier components' draws from per-component QuantileTables.
+    (lmpsens.importance.ScoreTable) and the heavier components' draws from per-component quantile evaluators (cn.shape_table).
     latent=True also returns the standardised errors E (n, k) and the latent normal scores z (n, k) used to draw them
     (z equals the normal score under p except in a heavier component's cells), for reweighting."""
     k = len(sd)
     b, s = np.broadcast_to(b, k), np.broadcast_to(s, k)
     comp = rng.choice(len(comps) + 1, n, p=np.r_[1 - alpha, alpha * pi])
     z = rng.standard_normal((n, k)) @ np.linalg.cholesky(R).T
-    tab = table if table is not None else cn.QuantileTable(nu, g)
+    tab = table if table is not None else cn.shape_table(nu, g)
     T = tab.T(z)
     a, bb, _, _ = _jf_ab(nu, g)
     m, st, _, _ = jf_moments(a, bb)
@@ -214,7 +215,7 @@ def sample_mixture(rng, n, b, s, sd, R, nu, g, comps, pi, alpha, c, table=None, 
         i = np.flatnonzero(comp == mi + 1)
         if len(i):
             zc = z[np.ix_(i, cols)]
-            Tq = (cn.QuantileTable(nu_q[cols], g_q[cols]).T(zc) if table_scores
+            Tq = (cn.shape_table(nu_q[cols], g_q[cols]).T(zc) if table_scores
                   else _jf_from_score(zc, aq[cols], bq[cols]))
             E[np.ix_(i, cols)] = (Tq - mq[cols]) / sq[cols]
     lw = mixture_log_weight_sets(E, z, np.linalg.inv(R), comps, (nu, g), (nu_q, g_q), alpha, pi, table_scores)
@@ -282,6 +283,11 @@ def comp_probs(modes, members, b, s, sd, R, nu, g):
 D_H = 22
 H_ALPHA, H_GAMMA = 0.95, 1.0
 GRID_ALPHA, GRID_C, GRID_GAMMA = (0.8, 0.9, 0.95), (0.12, 0.16, 0.20, 0.24, 0.27, 0.30), (0.5, 1.0)
+# Production setting (alpha, c, gamma), fixed 2026-11-16 from the settings study (1M samples from h, seed D_H;
+# design_reweighted_g1.parquet and, with --grid-alpha 0.8 0.9 0.95 0.97 0.98 0.99, design_reweighted_g1_alpha.parquet;
+# report: experiments/case118_is_design_report.py). c = 0.27 is the best c at every alpha; gain grows only as alpha
+# (0.95 -> 0.99: +4%), so alpha stays at 0.95 to keep the weight bound for events the scan missed at 1/(1-alpha) = 20.
+PROD_SETTING = (0.95, 0.27, 1.0)
 
 
 def c_cap(nu, g):
@@ -291,9 +297,9 @@ def c_cap(nu, g):
     return float((u - 1 / np.asarray(nu, float)).min())
 
 
-def settings_grid(cap):
-    """h and the grid: alpha in GRID_ALPHA x c in GRID_C + (cap,) x gamma in GRID_GAMMA."""
-    return (H_ALPHA, cap, H_GAMMA), [(a_, c_, gm) for a_ in GRID_ALPHA for c_ in GRID_C + (cap,) for gm in GRID_GAMMA]
+def settings_grid(cap, alphas=GRID_ALPHA):
+    """h and the grid: alpha in `alphas` (default GRID_ALPHA) x c in GRID_C + (cap,) x gamma in GRID_GAMMA."""
+    return (H_ALPHA, cap, H_GAMMA), [(a_, c_, gm) for a_ in alphas for c_ in GRID_C + (cap,) for gm in GRID_GAMMA]
 
 
 def setting_values(E, z, F, lw_h, Rinv, nu, g, comps, settings, table=True):
@@ -321,7 +327,8 @@ def bootstrap_counts(n, r, boot, rng):
     return rng.multinomial(n, np.r_[np.full(r, 1 / n), 1 - r / n], size=boot)[:, :-1].astype(float)
 
 
-def design_study(m, comps, members, modes, axis, n, boot=200, chunk=100_000, h=None, settings=None, d_h=D_H):
+def design_study(m, comps, members, modes, axis, n, boot=200, chunk=100_000, h=None, settings=None, d_h=D_H,
+                 alphas=GRID_ALPHA):
     """No OPF, theta0 (t). One run of n samples from h (seed SEED + 1000 + 100 d_h, chunks of `chunk`), events f: each
     single-bus tail P(x_j > thr_j) beyond its axis-scan threshold (MW) and their union 'any' (exact = sum; overlaps
     negligible). Per event, h's own estimate mean((p/h) f) with se from all n samples and z against the exact value.
@@ -334,14 +341,14 @@ def design_study(m, comps, members, modes, axis, n, boot=200, chunk=100_000, h=N
     itself (linear in the samples, so it scales as 1/sqrt(n)). Returns one row per (setting, event)."""
     sd, R, nu, g = m["sd"], m["R"], m["nu"], m["g"]
     k = len(sd)
-    h0, s0 = settings_grid(c_cap(nu, g))
+    h0, s0 = settings_grid(c_cap(nu, g), alphas)
     h, settings = h if h is not None else h0, settings if settings is not None else s0
     cols = np.array([a_["ray"] for a_ in axis])
     thr = np.array([a_["thr_mw"] for a_ in axis]) / sd[cols]
     exact = exact_tail(thr, 0.0, 1.0, nu[cols], g[cols])
     ex = np.r_[exact, exact.sum()]
     names = [str(a_["bus"]) for a_ in axis] + ["any"]
-    tab = cn.QuantileTable(nu, g)
+    tab = cn.shape_table(nu, g)
     P = comp_probs(modes, members, np.zeros(k), np.ones(k), sd, R, nu, g)
     seed, seed_b = SEED + 1000 + 100 * d_h, SEED + 1050 + 100 * d_h
     rng = np.random.default_rng(seed)
@@ -419,9 +426,9 @@ def pick(design):
     return a.sort_values("gain").iloc[-1]
 
 
-def choose_design(m, comps, members, modes, axis, n, boot=200):
-    """Settings table (design_study over settings_grid(c_cap) from one sample of h) and the chosen row."""
-    design = design_study(m, comps, members, modes, axis, n, boot)
+def choose_design(m, comps, members, modes, axis, n, boot=200, alphas=GRID_ALPHA):
+    """Settings table (design_study over settings_grid(c_cap, alphas) from one sample of h) and the chosen row."""
+    design = design_study(m, comps, members, modes, axis, n, boot, alphas=alphas)
     return design, pick(design)
 
 
@@ -453,13 +460,20 @@ def main():
     ap.add_argument("--R", type=int, default=1000, help="IS samples per draw, nested")
     ap.add_argument("--n-design", type=int, default=1_000_000, help="pooled IS samples per design, no-OPF study")
     ap.add_argument("--boot", type=int, default=200, help="bootstrap resamples for the design gains' se")
+    ap.add_argument("--grid-alpha", type=float, nargs="+", default=list(GRID_ALPHA),
+                    help="alphas scored in the settings study (h and its samples unchanged)")
+    ap.add_argument("--design-only", default=None, metavar="FILE",
+                    help="scan, then the settings study only: write OUT/FILE (parquet) and stop; no other outputs")
     ap.add_argument("--s-known", type=float, default=1.5)
     ap.add_argument("--lookup", choices=("walk", "cache"), default="walk",
                     help="region look-up: walk from the forecast (default) or stored regions tested by count")
     ap.add_argument("--call-size", type=int, default=10_000,
                     help="samples per look-up call; nested: consecutive theta draws gathered until a call holds this many")
     ap.add_argument("--out", default=None, help="output directory (default results/case118_is)")
+    ap.add_argument("--quantile", choices=("direct", "table", "grid"), default="table",
+                    help="method for the Jones-Faddy quantiles T_i(z) (lmpsens.quantile)")
     args = ap.parse_args()
+    cn.set_quantile(args.quantile)
     global OUT
     if args.out:
         OUT = Path(args.out)
@@ -474,6 +488,14 @@ def main():
     # ---- 1. scan
     rows, scan_ids, modes, qp, sinfo = run_scan(table, m_t, inp, case)
     comps, members = components(modes)
+    axis = [r_ for r_ in rows if r_["family"] == "axis" and r_["shed_region"] >= 0]
+    if args.design_only:
+        t0 = time.perf_counter()
+        design, best = choose_design(m_t, comps, members, modes, axis, args.n_design, args.boot, args.grid_alpha)
+        design.to_parquet(OUT / args.design_only, index=False)
+        print(f"settings study {time.perf_counter() - t0:.1f} s ({sinfo['solves']} scan solves); best 'any': "
+              f"({best.alpha:g}, {best.c:.3f}, {best.gamma:g}) gain {best.gain:.3g} ± {best.gain_se:.2g}", flush=True)
+        return
     scan_df = pd.DataFrame([{k_: v for k_, v in r_.items() if k_ != "facet_a"} for r_ in rows])
     scan_df.to_parquet(OUT / "scan.parquet", index=False)
     qp.to_parquet(OUT / "scan_regions.parquet", index=False)
@@ -496,13 +518,13 @@ def main():
         return
 
     # ---- 2. proposal choice (no OPF)
-    axis = [r_ for r_ in rows if r_["family"] == "axis" and r_["shed_region"] >= 0]
     t0 = time.perf_counter()
-    design, best = choose_design(m_t, comps, members, modes, axis, args.n_design, args.boot)
-    ALPHA, C, GAMMA = float(best.alpha), float(best.c), float(best.gamma)
+    design, best = choose_design(m_t, comps, members, modes, axis, args.n_design, args.boot, args.grid_alpha)
+    ALPHA, C, GAMMA = PROD_SETTING
     design.to_parquet(OUT / "design.parquet", index=False)
     T_design = time.perf_counter() - t0
-    print(f"chosen alpha {ALPHA} c {C} gamma {GAMMA}", flush=True)
+    print(f"production alpha {ALPHA} c {C} gamma {GAMMA}; settings study best 'any' ({best.alpha:g}, {best.c:.3f}, "
+          f"{best.gamma:g})", flush=True)
 
     # ---- 3. runs
     info, samp, exact_rows, nest_rows = {}, [], [], []
@@ -811,7 +833,10 @@ def write_summary(args, sinfo, scan_df, modes, comps, members, qp, ids_l, design
         L.append(f"| {a_.alpha:g} | {a_.c:g} | {a_.gamma:g} | {f3(a_.gain)} ± {f3(a_.gain_se)} | "
                  f"{f3(a_.ratio_best)} ± {f3(a_.ratio_best_se)} | {f3(b112.gain)} ± {f3(b112.gain_se)} | "
                  f"{f3(wb.gain)} ± {f3(wb.gain_se)} | {f3(a_.max_w)} |")
-    L += ["", f"**Chosen: α = {ALPHA:g}, c = {C:g}, γ = {GAMMA:g}** (weights ≤ {1 / (1 - ALPHA):.3g}). Per-bus rows: "
+    bst = pick(design)
+    L += ["", f"**Production (fixed, PROD_SETTING): α = {ALPHA:g}, c = {C:g}, γ = {GAMMA:g}** (weights ≤ "
+          f"{1 / (1 - ALPHA):.3g}); this run's settings-study best 'any': α = {bst.alpha:g}, c = {bst.c:.3f}, "
+          f"γ = {bst.gamma:g}. Per-bus rows: "
           f"design.parquet. Settings study {T_design:.0f} s.\n"]
 
     # 3. validation
