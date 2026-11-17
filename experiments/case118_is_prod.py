@@ -223,7 +223,7 @@ def main():
     ap.add_argument("--nu-q", type=float, default=4.0, help="proposal tail index at S")
     ap.add_argument("--reps", type=int, default=20, help="replicates per design, no-OPF study")
     ap.add_argument("--s-known", type=float, default=1.5, help="spread multiplier of the known case")
-    ap.add_argument("--quantile", choices=("direct", "table", "grid"), default="table",
+    ap.add_argument("--quantile", choices=("direct", "table", "grid"), default=cn.QUANTILE_DEFAULT,
                     help="method for the Jones-Faddy quantiles T_i(z) (lmpsens.quantile)")
     args = ap.parse_args()
     cn.set_quantile(args.quantile)

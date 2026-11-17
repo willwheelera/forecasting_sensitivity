@@ -3,9 +3,10 @@
 A method is built once per run (`quantile_method(name)`); `method.for_shapes(nu, g)` returns an object with `.a`, `.b`
 (k,) or (1,) and `.T(z)` (n, k), as `copula_sample` needs. Shapes of length 1 apply to every column.
   direct: exact `_jf_from_score` at the sampled points (two betaincinv per value).
-  table:  per-shape cubic spline in z on ZGRID from exact values (QuantileTable), rebuilt for each set of shapes.
+  table:  per-shape cubic spline in z on ZGRID from exact values (QuantileTable), rebuilt for each set of shapes
+          (the experiments' default before 2026-11-16).
   grid:   one 3-D table over z x (1/nu_L, 1/nu_R), built once (JFGrid); exact outside its z and shape ranges
-          (default 1/nu_L, 1/nu_R in [0.03, 0.45], |z| <= 7.5).
+          (default 1/nu_L, 1/nu_R in [0.03, 0.45], |z| <= 7.5). The experiments' default.
 """
 import numpy as np
 import scipy.interpolate

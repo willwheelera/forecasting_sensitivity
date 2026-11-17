@@ -652,8 +652,10 @@ def clip_shape(inv_nu, g, lo=0.002, hi=0.45):
 
 
 # Quantile method for T_i(z) (lmpsens.quantile: 'direct', 'table' or 'grid'), chosen once per run with --quantile;
-# every per-shape evaluator in this module and its importers comes from shape_table.
-QUANTILE = quantile_method("table")
+# every per-shape evaluator in this module and its importers comes from shape_table. Default 'grid' (since 2026-11-16;
+# 'table' before, which reproduces earlier runs), built on first use so importing this module stays cheap.
+QUANTILE_DEFAULT = "grid"
+QUANTILE = None
 
 
 def set_quantile(name, **kw):
@@ -665,6 +667,8 @@ def set_quantile(name, **kw):
 def shape_table(nu, g, gradients=False):
     """Evaluator of T_i(z) = F_i^-1(Phi(z)) for shapes nu, g (k,) or (1,), by the selected method: .a, .b, .T(z)
     (n, k), and .dF_over_phi(z) when gradients=True (one shape)."""
+    if QUANTILE is None:
+        set_quantile(QUANTILE_DEFAULT)
     return QUANTILE.for_shapes(nu, g, gradients)
 
 
@@ -939,7 +943,7 @@ def main():
     ap.add_argument("--buses", default=None, help="'bus:c,...': E[lambda_bus] and P(lambda_bus > c), $/MWh; or 'all'")
     ap.add_argument("--thresholds", default="", help="with --buses all: 'bus:c,...' fixed thresholds ($/MWh), or "
                     "an earlier run's thresholds.parquet")
-    ap.add_argument("--quantile", choices=("direct", "table", "grid"), default="table",
+    ap.add_argument("--quantile", choices=("direct", "table", "grid"), default=QUANTILE_DEFAULT,
                     help="copula families: method for T_i(z) = F_i^-1(Phi(z)) (lmpsens.quantile)")
     args = ap.parse_args()
     global OUT, QNAMES, SEED, GROUPS, BUS_Q, BUSES, STATS, EVENTS

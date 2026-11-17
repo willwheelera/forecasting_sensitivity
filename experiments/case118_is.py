@@ -470,7 +470,7 @@ def main():
     ap.add_argument("--call-size", type=int, default=10_000,
                     help="samples per look-up call; nested: consecutive theta draws gathered until a call holds this many")
     ap.add_argument("--out", default=None, help="output directory (default results/case118_is)")
-    ap.add_argument("--quantile", choices=("direct", "table", "grid"), default="table",
+    ap.add_argument("--quantile", choices=("direct", "table", "grid"), default=cn.QUANTILE_DEFAULT,
                     help="method for the Jones-Faddy quantiles T_i(z) (lmpsens.quantile)")
     args = ap.parse_args()
     cn.set_quantile(args.quantile)
