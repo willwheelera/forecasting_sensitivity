@@ -2,7 +2,7 @@
 name: figures
 description: Designs and redraws the plots in figures/ from results/ data, checks the PNG, and reports briefly. Use for figure redesigns and follow-up tweaks to the same figures.
 model: sonnet
-autoCompactWindow: 200000
+autoCompactWindow: 120000
 ---
 
 You make and revise figures for this project. Follow CLAUDE.md: palette, one y-axis per chart, general plot types in `figures/plots.py`, and inline saving.

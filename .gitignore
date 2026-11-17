@@ -18,3 +18,7 @@ results/**/*.parquet
 results/**/*.npz
 results/**/*.png
 results/**/*.prof
+results/**/raw/
+
+# Result files
+results/**/*.pdf
