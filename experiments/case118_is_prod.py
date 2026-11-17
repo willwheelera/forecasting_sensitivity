@@ -91,7 +91,7 @@ def sample_prod(rng, n, b, s, sd, R, nu, g, S, nu_q):
     k = len(sd)
     b, s = np.broadcast_to(b, k), np.broadcast_to(s, k)
     nu_q_v, g_q_v = proposal_shape(nu, g, S, nu_q)
-    x, z, _ = cn.copula_sample(rng.standard_normal((n, k)), b, s, sd, R, cn.QuantileTable(nu_q_v, g_q_v))
+    x, z, _ = cn.copula_sample(rng.standard_normal((n, k)), b, s, sd, R, cn.shape_table(nu_q_v, g_q_v))
     e = (x[:, S] - b[S] * sd[S]) / (s[S] * sd[S])
     lw = copula_log_ratio(e, z, np.linalg.inv(R), S, (nu[S], g[S]), (nu_q_v[S], g_q_v[S]))
     return x, lw
@@ -223,7 +223,10 @@ def main():
     ap.add_argument("--nu-q", type=float, default=4.0, help="proposal tail index at S")
     ap.add_argument("--reps", type=int, default=20, help="replicates per design, no-OPF study")
     ap.add_argument("--s-known", type=float, default=1.5, help="spread multiplier of the known case")
+    ap.add_argument("--quantile", choices=("direct", "table", "grid"), default="table",
+                    help="method for the Jones-Faddy quantiles T_i(z) (lmpsens.quantile)")
     args = ap.parse_args()
+    cn.set_quantile(args.quantile)
     OUT.mkdir(parents=True, exist_ok=True)
     T, est_rows, samp, runs_of_region = {}, [], [], {}
 
@@ -294,7 +297,7 @@ def main():
     del x
     print(f"known IS: {nsolve} solves, {t_cl:.1f} s", flush=True)
     rng = np.random.default_rng(SEED + 4)
-    tab0 = cn.QuantileTable(nu[:1], g[:1])
+    tab0 = cn.shape_table(nu[:1], g[:1])
     cache = Cache(table)
     regs, t_samp, n0 = [], 0.0, 0
     t0 = time.perf_counter()

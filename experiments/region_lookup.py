@@ -74,7 +74,7 @@ def plain_samples(n_draws):
     draws, _ = cn.draw_theta(np.random.default_rng(SEED_THETA), m, rc, groups, n_draws, {})
     rng = np.random.default_rng(SEED_PLAIN)
     k = len(m["sd"])
-    return np.vstack([cn.copula_sample(rng.standard_normal((R_DRAW, k)), b, s, m["sd"], Rb, cn.QuantileTable(nu, g))[0]
+    return np.vstack([cn.copula_sample(rng.standard_normal((R_DRAW, k)), b, s, m["sd"], Rb, cn.shape_table(nu, g))[0]
                       for b, s, Rb, nu, g in draws])
 
 

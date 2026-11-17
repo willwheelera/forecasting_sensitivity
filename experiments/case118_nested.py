@@ -51,6 +51,7 @@ import scipy.stats
 from experiments.case118_sampling import Cache, Regions, Walk
 from lmpsens.distributions import SkewT, _jf_ab, _jf_cdf_ab, _jf_from_score, _jf_logpdf, jf_moments
 from lmpsens.matpower import PGLIB_TAG, pglib_case
+from lmpsens.quantile import ZGRID, QuantileTable, quantile_method  # noqa: F401 (re-exported)
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "results" / "case118_nested"
@@ -620,9 +621,6 @@ def curvature_table(cmp, nested, dtab, variants, Vt, beta_delta, delta):
 # st_i, z ~ N(0, R) (R the base correlation C). This is lmpsens.distributions.GaussianCopulaSkewT with
 # mu = b sd and cov = diag(s sd) R diag(s sd); g = 0 is the Student-t.
 
-ZGRID = np.linspace(-7.5, 7.5, 301)  # normal-score grid of the quantile and CDF-gradient tables
-
-
 def shape_from_fits():
     """Per-zone skew-t fits (results/nyiso_params/fits_families.parquet, family skewt, whole record) with zone mean
     loads, and the medians of nu and g over the 11 zones."""
@@ -653,54 +651,21 @@ def clip_shape(inv_nu, g, lo=0.002, hi=0.45):
     return u2, g2, (u2 != inv_nu) | (g2 != g)
 
 
-class QuantileTable:
-    """Per-bus cubic splines in the normal score z of T_i(z) = F_i^-1(Phi(z)) (Jones-Faddy, shapes nu_i, g_i), on
-    ZGRID; points outside the grid are computed exactly. Optionally (gradients=True, one shape for all buses) also
-    dF/da / phi(z) and dF/db / phi(z) at T(z), for the scores."""
+# Quantile method for T_i(z) (lmpsens.quantile: 'direct', 'table' or 'grid'), chosen once per run with --quantile;
+# every per-shape evaluator in this module and its importers comes from shape_table.
+QUANTILE = quantile_method("table")
 
-    def __init__(self, nu, g, gradients=False):
-        import scipy.interpolate
-        a, b, _, _ = _jf_ab(np.asarray(nu, float), np.asarray(g, float))
-        self.a, self.b = np.atleast_1d(a), np.atleast_1d(b)
-        T = _jf_from_score(ZGRID[:, None], self.a[None, :], self.b[None, :])  # (G, k)
-        self.c = scipy.interpolate.CubicSpline(ZGRID, T, axis=0).c  # (4, G - 1, k)
-        if gradients:
-            assert np.allclose(self.a, self.a[0]) and np.allclose(self.b, self.b[0])
-            t0 = T[:, 0]
-            dFa, dFb = _jf_cdf_ab(t0, self.a[0], self.b[0])
-            phi = scipy.stats.norm.pdf(ZGRID)
-            self.cg = scipy.interpolate.CubicSpline(ZGRID, np.column_stack([dFa / phi, dFb / phi]), axis=0).c
 
-    @staticmethod
-    def _eval(c, z, cols):
-        i = np.clip(np.searchsorted(ZGRID, z) - 1, 0, len(ZGRID) - 2)
-        dx = z - ZGRID[i]
-        cc = c[:, i, cols]
-        return ((cc[0] * dx + cc[1]) * dx + cc[2]) * dx + cc[3]
+def set_quantile(name, **kw):
+    """Select the quantile method used by shape_table (built once here; the grid takes ~1 s)."""
+    global QUANTILE
+    QUANTILE = quantile_method(name, **kw)
 
-    def T(self, z):
-        """(n, k) T_i(z_i)."""
-        k = z.shape[1]
-        cols = np.broadcast_to(np.arange(k) if self.c.shape[2] > 1 else np.zeros(k, int), z.shape)
-        out = self._eval(self.c, z, cols)
-        bad = np.abs(z) > ZGRID[-1]
-        if bad.any():
-            ai = np.broadcast_to(self.a if len(self.a) > 1 else self.a[0], z.shape)[bad]
-            bi = np.broadcast_to(self.b if len(self.b) > 1 else self.b[0], z.shape)[bad]
-            out[bad] = _jf_from_score(z[bad], ai, bi)
-        return out
 
-    def dF_over_phi(self, z):
-        """(n, k) each: dF/da / phi(z), dF/db / phi(z) at T(z) (one shape); exact outside the grid."""
-        cols0, cols1 = np.zeros(z.shape, int), np.ones(z.shape, int)
-        qa, qb = self._eval(self.cg, z, cols0), self._eval(self.cg, z, cols1)
-        bad = np.abs(z) > ZGRID[-1]
-        if bad.any():
-            t_ = _jf_from_score(z[bad], self.a[0], self.b[0])
-            dFa, dFb = _jf_cdf_ab(t_, self.a[0], self.b[0])
-            ph = scipy.stats.norm.pdf(z[bad])
-            qa[bad], qb[bad] = dFa / ph, dFb / ph
-        return qa, qb
+def shape_table(nu, g, gradients=False):
+    """Evaluator of T_i(z) = F_i^-1(Phi(z)) for shapes nu, g (k,) or (1,), by the selected method: .a, .b, .T(z)
+    (n, k), and .dF_over_phi(z) when gradients=True (one shape)."""
+    return QUANTILE.for_shapes(nu, g, gradients)
 
 
 def copula_sample(w, b, s, sd, R, table):
@@ -974,8 +939,13 @@ def main():
     ap.add_argument("--buses", default=None, help="'bus:c,...': E[lambda_bus] and P(lambda_bus > c), $/MWh; or 'all'")
     ap.add_argument("--thresholds", default="", help="with --buses all: 'bus:c,...' fixed thresholds ($/MWh), or "
                     "an earlier run's thresholds.parquet")
+    ap.add_argument("--quantile", choices=("direct", "table", "grid"), default="table",
+                    help="copula families: method for T_i(z) = F_i^-1(Phi(z)) (lmpsens.quantile)")
     args = ap.parse_args()
     global OUT, QNAMES, SEED, GROUPS, BUS_Q, BUSES, STATS, EVENTS
+    t0 = time.perf_counter()
+    set_quantile(args.quantile)
+    t_quantile_build = time.perf_counter() - t0
     if args.seed is not None:
         SEED = args.seed
     if args.tag:
@@ -994,7 +964,7 @@ def main():
     n = args.n or Bn * Rn
     variants = args.variants.split(",")
     OUT.mkdir(parents=True, exist_ok=True)
-    T = {}
+    T = {"quantile": args.quantile, "quantile_build": t_quantile_build}
 
     inp = nyiso_inputs()
     m = base_model(inp)
@@ -1049,7 +1019,7 @@ def main():
     if args.family == "gauss":
         x = rng.standard_normal((n, k)) @ np.linalg.cholesky(C0).T
     else:
-        tab0 = QuantileTable(m["nu"][:1], m["g"][:1], gradients=True)
+        tab0 = shape_table(m["nu"][:1], m["g"][:1], gradients=True)
         x, z_, T_ = copula_sample(rng.standard_normal((n, k)), 0.0, 1.0, sd, R0, tab0)
         parts = copula_score_parts(z_, T_, R0, m["nu"], m["g"], tab0.dF_over_phi(z_))
         del z_, T_
@@ -1165,7 +1135,7 @@ def main():
             if args.family == "gauss":
                 xb = b * sd + rng_x.standard_normal((Rn, k)) @ np.linalg.cholesky(np.outer(ss, ss) * R).T
             else:
-                tab = QuantileTable(nu_d, g_d) if shape_moves else tab0
+                tab = shape_table(nu_d, g_d) if shape_moves else tab0
                 xb = copula_sample(rng_x.standard_normal((Rn, k)), b, s, sd, R, tab)[0]
             t_samp += time.perf_counter() - ts
             pending.append((bi, (b, s, R, nu_d, g_d), xb))
@@ -1410,8 +1380,9 @@ def write_summary(inp, m, rc, n, Bn, Rn, variants, cmp, delta, toy, toy_info, ne
         Lines += ["\nDraws: 1/ν_i and g_i Gaussian around the base, then clipped so 1/ν_L, 1/ν_R ∈ [0.002, 0.45] "
                   "(clipped bus-values counted in the timing table). Scores at θ0 in closed form "
                   "(`copula_score_parts`, checked against GaussianCopulaSkewT.scores and central differences in "
-                  "tests/test_case118_nested.py); quantiles and dF/d(a, b) from cubic splines in the normal score "
-                  "(`QuantileTable`, max relative error ~1e-8). The total-load log-sd check (2b) is Gaussian-only and "
+                  f"tests/test_case118_nested.py); quantiles T_i(z) by the '{QUANTILE.name}' method of lmpsens.quantile "
+                  "(accuracy and timing of the methods in results/jf_quantile/summary.md), dF/d(a, b) from a cubic "
+                  "spline in the normal score (`QuantileTable`). The total-load log-sd check (2b) is Gaussian-only and "
                   "is not run.\n"]
     if logsd is not None:
         Lines += ["## 2b. Implied uncertainty of the total-load log sd\n",
@@ -1553,7 +1524,9 @@ def write_summary(inp, m, rc, n, Bn, Rn, variants, cmp, delta, toy, toy_info, ne
     Lines += ["\n## 5. Timing (serial, one thread)\n",
               f"Toy (no OPF): {T['toy']:.1f} s. Delta run: {T['delta_solves']} OPF solves ({T['delta_t_solve']:.1f} s), "
               f"region look-up {T['delta_t_lookup']:.1f} s, sampling {T['delta_sample']:.1f} s, scores and bands "
-              f"(5049 parameters) {T['delta_band']:.1f} s.\n",
+              f"(5049 parameters) {T['delta_band']:.1f} s."
+              + (f" Quantile method '{QUANTILE.name}' (build {T['quantile_build']:.1f} s)." if m.get("family", "gauss") != "gauss"
+                 else "") + "\n",
               "Region look-up: "
               + ("walk from the forecast (case118_sampling.Walk; OPF solves = new neighbours and fallbacks)"
                  if T.get("lookup", "walk") == "walk" else "stored regions tested by count (case118_sampling.Cache)")
