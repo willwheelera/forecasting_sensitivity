@@ -129,7 +129,7 @@ With linear costs only these primal events occur. The duals (LMPs) depend on the
 
 ## hodge2013 — Hodge, Lew, Milligan, Short-term load forecast error distributions and implications for renewable integration studies, IEEE GreenTech 2013, doi:10.1109/GreenTech.2013.73
 
-Read the NREL preprint (NREL/CP-5500-57340). **Not in Zotero yet.**
+Read the NREL preprint (NREL/CP-5500-57340). In Zotero since 2026-11-13, with the published text in `references/text/hodge2013.txt`.
 
 **Data.** Day-ahead hourly load forecast errors over 2010 for whole ISOs, and two-day-ahead for CAISO. Errors are in MW; the ratios to mean load below are ours.
 
@@ -232,6 +232,133 @@ The "stuck" quantile is the coexistence region. Its width p_v is how far θ must
 - Report quantile sensitivity as the coexistence width (distance to the next jump).
 - Use a finite-temperature (tilted) tail measure if a smooth surrogate for the maximum price is wanted.
 
+## Two papers on input uncertainty (read 2026-11-13)
+
+Input uncertainty (IU) is the extra variance in a simulation output caused by fitting the input model's parameters from finite data. For us it is the band B from the error-model parameters θ, set against the Monte Carlo standard error σ_Q/√n. Summaries are in `references/summaries/feng2019.md` and `song2014.md`, with the full text in `references/text/` (`feng2019.txt`, `somg2014.txt`; local, gitignored). Equation numbers are the papers' own.
+
+### What this means for our questions
+
+| Question | Answer from the papers | Source |
+|---|---|---|
+| A. Split into input and simulation parts | Var[Ȳ(θ̂)] = Var[μ(θ̂)] + (1/R) E[Var(ε \| θ̂)]. The first term is IU and does not shrink with R. Estimated by the spread of μ over bootstrapped θ (nested, needs noise separated out), by a metamodel, or by the delta method | song2014 Eq 1–2; feng2019 Eq 1 |
+| B. When more simulation stops helping | γ = σ_I/(σ/√n): large γ means data, not simulation, is the limit. Our inference: γ = √(n/n*), the same as our break-even. Feng & Song only need R = ω(m) | song2014 Sec 3.3, Eq 13; feng2019 Prop 3 |
+| C. Nonlinearity in θ | Local metamodel linear in each input's mean and variance (not global, independent univariate inputs only); direct bootstrap; reweighting at each bootstrapped θ with no linearisation | song2014 Eq 7–11; feng2019 Eq 2–3 |
+| D. Reweighting and degeneracy | Weights f_θ/f_θs on shared paths. The mixture denominator (MLR) has variance no larger than the individual ratio (ILR). Finite variance needs 2θ* − θs in the natural parameter space (exponential families). No ESS reported; two parameters tested | feng2019 Eq 3, Lemma 3, Prop 1 |
+| E. Budget split B vs R | Song et al.: B > 2L + 2 + √((2L+2)/δ), R = N/B (B = 80, R = 125 for N = 10,000, L = 9). Feng & Song: B costs only weight evaluations, R is the simulation budget; no allocation rule | song2014 Eq 12; feng2019 Sec 5 |
+| F. Our case | Our weights are one k-dimensional density ratio on ξ, not a product over a long path (our inference). Neither paper treats discontinuous outputs, correlated or high-dimensional inputs, or rare events; reweighting needs only finite variance, not smoothness | feng2019 Assump 2; song2014 Sec 5 |
+
+### feng2019 — Feng, Song, efficient input uncertainty quantification via green simulation using sample path likelihood ratios, WSC 2019, pp. 3693–3704
+- **Method (Alg 2):** draw R paths once at parameters θs, then reweight for each of B bootstrapped θ*_b. Percentile CI from the B estimates is asymptotically valid if R = ω(m), m the data size (Thm 3), though the B estimates share paths.
+- **Estimators:** ILR (Eq 2) and MLR (Eq 3) are both unbiased given θ*_b, with variance O(1/R) (Prop 2). Requires the same support for all θ (Assump 1).
+- **Experiment:** M/M/1/10 queue, budget 1000, m = 50, 90% target.
+
+| Method | B | Coverage | CI width |
+|---|---|---|---|
+| Oracle | 1000 | 89.97% | 6.04 |
+| Nested plain MC, R = 1 | 1000 | 97.53% | 8.38 |
+| MLR, R = 1000 | 1000 | 89.85% | 6.05 |
+| MLR, R = 100 | 1000 | 90.26% | 6.72 |
+| ILR, R = 100 | 1000 | 83.89% | 10.71 |
+
+- **What it doesn't do:** no ESS or weight diagnostics, no rule for choosing θs beyond Prop 1, no scores or derivatives, no high-dimensional θ, proofs omitted. Weight evaluation can cost more than the simulation (36 s against 1.6 s at R = B = 1000).
+
+### song2014 — Song, Nelson, Pegden, advanced tutorial: input uncertainty quantification, WSC 2014, pp. 162–176
+- **Definition:** σ_I² = Var[η(F̂)] (Eq 1), with the delta-method form ∇ηᵀ Var[θ̂] ∇η (Eq 2). E[η(F̂)] differs from η(F_c) when η is nonlinear (p. 165).
+- **Metamodel diagnostic (Sec 4.1):** bootstrap B input sets, R runs each, regress on each input's mean and variance (Eq 7–11). It gives each input's contribution V_l, sample-size sensitivities dV_l/dm_l = −V_l/m_l, and γ.
+- **Adjusted CI (Eq 13):** Ȳ ± q σ̂/√n · √(1 + γ̂²). In their example γ̂ = 17.48 widened a ±0.04 s interval to ±0.63 s.
+- **What it doesn't do:** no reuse of samples, no correlated or high-dimensional inputs (stated as open), nothing beyond local metamodels, no rare events. Derivations of Eq 10 and 12 are in an unpublished working paper.
+
+## Five papers on tracking forecast bias (read 2026-11-13)
+
+The question is how to estimate today's forecast-error bias from errors up to day t−2, and how wrong that estimate is.
+Summaries are in `references/summaries/` (`cui2012.md`, `dellemonache2011.md`, `mobius2025.md`, `devilmarest2022.md`, `xie2025.md`, with the questions A–G in `BRIEF_bias.md`), with the full text in `references/text/` (local, gitignored).
+Equation numbers are the papers' own.
+
+### What this means for our questions
+
+| Question | Answer from the papers | xie2025 | Source |
+|---|---|---|---|
+| A. Estimator | Constant-gain EWMA, B(t) = (1−w)B(t−1) + w b(t) (Cui). Kalman local-level filter, random-walk bias, adaptive gain (Delle Monache). Rolling hour-of-week mean + SARMA (Möbius). Kalman on regression coefficients (de Vilmarest) | XGBoost (20 trees, depth 3) on recent errors, plus AR(1) decay of the latest error; no recursive gain | cui2012 Eq 1–3; dellemonache2011 Eq 1–5; mobius2025 Eq 4–5; devilmarest2022 Sec IV ; xie2025 Sec 5 |
+| B. Window or half-life | Cui: w = 2% best at short lead, 0.25% in week 2, 10% in the tropics; curves close together. Möbius: 1 year best of 3, 6, 12 months. Delle Monache: 7-day window, sensitivity not shown. de Vilmarest: larger Q wins in unstable periods | One rolling 3-month window, no sweep | cui2012 Sec 4a; mobius2025 Sec 5.1; devilmarest2022 Sec V-B ; xie2025 Sec 5 |
+| C. Error of the bias estimate | Not measured against truth in any paper. Delle Monache's p_t and de Vilmarest's x'Px are model-based and never checked against realised error | None; RMSE before and after only | dellemonache2011 Eq 5; devilmarest2022 Sec IV-B ; xie2025 Sec 7 |
+| D. Seasonal curve plus recent data | Möbius combines a weekly mean with SARMA; de Vilmarest fixes seasonal terms and filters departures; Cui compares a climatological bias with the EWMA but does not combine them. Delle Monache's filter fails on abrupt changes | Partly: rolling window and monthly retraining catch regime shifts; no seasonal curve | cui2012 Figs 7–8; dellemonache2011 Fig 4 ; xie2025 Sec 4 |
+| E. Spread | Only de Vilmarest (Viking, log-variance random walks), not checked for calibration. The other three correct the mean only | No; mean only | devilmarest2022 Sec IV-C ; xie2025 |
+| F. Spatial | None pools or correlates bias corrections across sites | None; each zone corrected alone (our inference) | all four; xie2025 |
+| G. Load or price | Möbius only: load RMSE −21.5%, price MSE −1.75% overall and about −15% in the 60–80% price quantiles | Load only, PJM 10 zones, 2015–2024. Dominion RMSE −17%; whole-PJM day-0 RMSE −10% | mobius2025 Tables 2–3, Fig 8 ; xie2025 Table 2, Fig 5 |
+
+### cui2012 — Cui, Toth, Zhu, Hou, bias correction for global ensemble forecast, Weather and Forecasting 27(2), 2012, doi:10.1175/WAF-D-11-00011.1
+- **Method:** the NCEP decaying average, run operationally since 2006. B(t) = (1−w)B(t−1) + w b(t) with b = forecast − analysis (Eq 1–3). w is fixed, not fitted. Operational w = 2%, about 50–60 days of memory; the half-life is ln 2/0.02 ≈ 35 days (our inference).
+- **Results:** w = 2%, 1%, 0.5%, 0.25% all beat raw at all leads, with close curves (Fig 2). Absolute bias of 500-hPa height falls by up to 75% (days 0–3). A 31-day centred mean (oracle) is only slightly better than the 2% average to day 4. A 25-year climatological bias beats the 2% average after day 10 (Figs 7–8).
+- **We use:** the 35-day half-life as an operational check on our 30 days; the oracle as an empirical bound on any bias estimate.
+- **What it doesn't do:** no variance of the bias estimate, no spread correction, no seasonal curve combined with the EWMA, no spatial structure, no load or prices. One year, 2.5° grid, scored against the analysis.
+
+### dellemonache2011 — Delle Monache, Nipen, Liu, Roux, Stull, Kalman filter and analog schemes to postprocess numerical weather predictions, Monthly Weather Review 139, 2011, doi:10.1175/2011MWR3653.1
+- **Method:** a Kalman local-level filter on the bias (Eq 1–5), with x_t a random walk and y_t = x_t + ε_t. The gain K_t comes from σ²_η and σ²_ε estimated online (method in the 2006 paper, not here). p_t is the model's expected MSE of the bias estimate. The analog methods are outside our problem.
+- **Results:** 400 stations, 10-m wind speed. Ranking by CRMSE: AN, ANKF, KF, 7-day, raw. The KF's residual bias is about 0.1 m/s. KF and 7-day beat raw by 40% and 30% when the day-to-day error change is zero, and are worse than raw when it exceeds about 3 m/s (Fig 4).
+- **We use:** the same model as our Kalman filter. The split of p_t from σ²_ε mirrors Δ² = MSE − noise variance (our inference).
+- **What it doesn't do:** p_t is not compared with realised estimation error. No spread tracking, no seasonal curve (random walk, so no reversion), no spatial pooling, no load or prices.
+
+### mobius2025 — Möbius, Watermeyer, Grothe, Müsgens, enhancing energy system models using better load forecasts, Energy Systems 16, 2025, doi:10.1007/s12667-023-00590-3
+- **Method:** the ENTSO-E day-ahead forecast for Germany-Luxembourg, 2016–2019. Error = rolling hour-of-week mean + SARMA(1,1)×(1,1)₂₄ remainder, refit daily (Eq 4–5). Window fixed at 1 year after comparing 3, 6 and 12 months.
+- **Results:** the TSO error has mean +881 MWh (yearly 1555, 447, 299, 1223) and sd about 2150 MWh. Out of sample (2017–2019): mean error 656 → −99 MWh, RMSE 2225 → 1747 MWh (−21.5%). Price MSE falls only 1.75% overall (RMSE 9.53 → 9.44 EUR/MWh), but about 15% in the 60–80% price quantiles; low-price quantiles get worse (Table 3, Fig 8).
+- **We use:** evidence that bias persists across years (the 2016 bias carried into early 2017) and that price gains are concentrated where the merit-order curve is steep.
+- **What it doesn't do:** no uncertainty on the bias estimate (residual mean −99 MWh is not separated from noise), no spread tracking (error sd varies 1747–2342 by year, ignored), no Kalman or decay comparison, one zone with no network, no price bands. The paper's own MSE gain is inconsistent (38.35% in the table, 26% in the introduction).
+
+### devilmarest2022 — de Vilmarest, Goude, state-space models for online post-Covid electricity load forecasting competition, IEEE OAJPE 9, 2022, doi:10.1109/OAJPE.2022.3141883
+- **Method:** Kalman filter on regression coefficients, θ_t − θ_{t−1} ~ N(0, Q_t), so the predictive variance is σ² + x'Px. Q/σ² is set by hand, by break dates, or by greedy search on the training likelihood; EM is rejected. Viking puts random walks on the log variances (Sec IV-C).
+- **Results:** the best was a constant Q proportional to I, beating Viking and the likelihood-tuned Q in the unstable post-Covid period (not so on pre-Covid data). Competition MAE 10.84 MW on a 1.1 GW load. The MAE tables are not in the extracted text.
+- **We use:** the trade-off between a Q fitted on stable data and a larger Q after a shift, which is our half-life trade-off (our inference); the separation of x'Px from σ².
+- **What it doesn't do:** no check of P_t or the Viking variances against truth, no guidance on a decay or window, no spatial pooling, no prices. Targets the load, not its forecast error.
+
+### xie2025 — Xie, Giacomoni, Deng, Wu, bias calibration and error propagation adjustment for ML load forecasts (PJM, Virginia data centres), preprint submitted to Energy, 15 Aug 2025
+- **Method:** two stages on top of any base model. Bias calibration fits a small XGBoost model (20 trees, depth 3) of recent errors on the point forecast, using a rolling 3-month window. Error propagation then applies AR(1) decay to the latest error, ξ̂_t = ρ̂^(t−t0) ξ_{t0}. Error is split as bias, input-forecast error and white noise (Eq 9).
+- **Data and results:** PJM hourly load, 2015–2024, 10 zones, 7-day horizon, test April 2023 to May 2024. Dominion (data centres) XGBoost RMSE falls 17% with bias calibration; other zones change little. Whole-PJM day-0 RMSE falls 10.22% (bias calibration plus error propagation); bias calibration alone gives −3.97% on day 0 and −1% to −2% after. Error propagation helps mostly in hours 1–6.
+- **We use:** evidence that a bias drift exists and can be learned from a few months of errors; the 3-month window as one more point beside our 30-day half-life.
+- **What it doesn't do:** no uncertainty on the bias estimate, no window sweep, no spread tracking, no spatial pooling, no seasonal curve, no prices, no comparison with EWMA or Kalman filtering. Test period is about 13 months.
+
+### Comparison with our NYISO result
+Our best estimator is the seasonal curve plus an EWMA of departures with a 30-day half-life, with Δ ≈ 0.15–0.17 error-sd for the NYISO total, and a Kalman filter fitted on training years gives the same.
+NCEP's fixed 2% weight is a half-life of about 34 days, so our optimum sits where the operational choice does, and Cui finds the same broad optimum.
+Möbius's yearly window is longer than any half-life we would pick, and de Vilmarest finds that faster adaptation wins only after a shift.
+Delle Monache's filter and ours are the same model, but they omit the seasonal curve.
+None of the five (xie2025 included) quantifies the remaining error in the bias estimate against truth, and none tracks the spread (de Vilmarest's Viking does so without a calibration check); this is what our analysis adds.
+
+## Load-forecast error statistics: NYISO and similar data (read 2026-11-13)
+
+The question is what is known about the distribution of load-forecast errors in NYISO-like data.
+Summaries are in `references/summaries/` (`hodge2013.md`, `costilla-enriquez2026.md`, `liang2022.md`, `dowell2016.md`, with the questions A–F in `BRIEF_errors.md`).
+A search found no paper that analyses NYISO's published *zonal* day-ahead errors; zone-level errors must be computed from NYISO's own data.
+
+| Question | hodge2013 | costilla-enriquez2026 | liang2022 | dowell2016 |
+|---|---|---|---|---|
+| A. Data | Real NYISO and CAISO, 2010, hourly, system level, day-ahead and two-day-ahead | Synthetic ARPA-E dataset based on NYISO, 2019, 11 zones plus total, hourly; not NYISO's published forecasts | NREL WIND Toolkit wind speed, Feb 2013; NYISO load used only as the SCUC load, no forecast product; synthetic 1819-bus network | Review, no data; cites GB, ERCOT, Portugal, DK1; no NYISO |
+| B. Statistics | Mean, sd, skew, excess kurtosis (MW) for three series; Shapiro-Wilk rejects normality | None reported | No load-error statistics; wind error sd, bias, kurtosis not reported in the text | None; no sd, bias, skew or kurtosis |
+| C. Dependence | None | Load, wind, solar errors within a zone nearly uncorrelated (max abs. 0.09); no cross-zone or cross-hour | Across 21 weather features (PCA); inter-temporal ignored; load-wind not modelled | Load and generation errors depend on weather, so not independent; spatial correlation flagged |
+| D. Time variation | Hour-by-month heat maps; one year only | Spread varies with forecast level, change and hour; one year only | Single days only; error distributions differ by weather cluster | Historic error is an average and misses the uncertainty of a specific forecast; no numbers |
+| E. Distributions | Hyperbolic fitted, normal benchmark, judged by eye | Nonparametric k-NN; Gaussian benchmark only | distfit best fit per speed interval, families not readable; empirical quantiles for risk reserve | Parametric (normal) or quantile density forecasts; normal inadequate for Matos and Bessa; no fit test |
+| F. Use | None (future work) | Reserve sizing; Gaussian underestimates tail risk; no prices | Reserve in SCUC; weather-driven vs ignorant cost gap about 0.1%; no prices | Reserve where marginal cost equals VoLL times LOLP; savings size not known |
+
+### hodge2013
+Read earlier; the full entry is above under "hodge2013". Re-read from the published version on 2026-11-13: it confirms the numbers there. It also adds that the NYISO hyperbolic parameters look poorly identified, and that the text has two internal inconsistencies (see `references/summaries/hodge2013.md`).
+
+### liang2022 — Liang, Mieth, Dvorkin, Ortega-Vazquez, weather-driven flexibility reserve procurement: a NYISO offshore wind case study, arXiv:2209.00707 (2022)
+- **Load errors:** none. NYISO data supplies the load in the SCUC, and load enters reserve only through an extent-based term; load forecast errors are called "negligible" next to wind errors (Sec IV-B), qualitatively.
+- **Data:** wind forecast errors from NREL WIND Toolkit (Feb 2013), sampled per forecast-speed interval and power-curve region; 1000 scenarios; synthetic 1819-bus NYISO network.
+- **Results:** weather-driven vs weather-ignorant real-time cost 3983.84 vs 3987.91 $M, about 0.1% (Table III). No standard errors, seeds or repeated samples.
+- **What it doesn't do:** no load error model, no tail indices, no zonal correlation, no validation against NYISO forecasts, no significance test of the cost differences.
+
+### dowell2016 — Dowell, Hawker, Bell, Gill, a review of probabilistic methods for defining reserve requirements (2016)
+- **What it is:** a review with no data and no fitted model, sorting heuristic rules (ERCOT, GB, ENTSO-E) from probabilistic ones (density and scenario forecasts). Its argument is that marginal historic errors miss the weather-dependent uncertainty of a specific forecast.
+- **Quantitative items:** TSO target levels only: ERCOT 98.8th percentile, GB all but one day a year, ENTSO-E 99.9% of hours. Matos and Bessa found a normal distribution gave a "higher than acceptable" LOLE.
+- **We use:** background that the error distribution choice changes the risk index; the size of the cost savings is stated as unknown.
+- **What it doesn't do:** no error statistics, no distribution fits, no network constraints, no NYISO.
+
+### costilla-enriquez2026 — Costilla-Enriquez, Ortega-Vazquez, Tuohy, Ela, arXiv:2608.08217 (Aug 2026)
+- **Data:** a synthetic ARPA-E dataset based on NYISO (high-VRES scenario from 2019 weather and load), not NYISO's published forecasts. One year, hourly, 11 zones (A–K) plus total.
+- **Results:** within-zone correlations among load, wind and solar errors have max magnitude 0.09 and mean −0.0152 (Table I). Gaussian reserves underestimate risk in most zones, and up and down reserves are asymmetric, which the authors read as skew.
+- **We use:** support for heavier-than-Gaussian tails, as a qualitative statement only.
+- **What it doesn't do:** no error statistics, no parametric tail or skew fits, no cross-zone or temporal correlation, no multi-year analysis, no prices.
+
 ## To read (identifiers checked 2026-10-28)
 
 **Worth having:**
@@ -239,6 +366,15 @@ The "stuck" quantile is the coexistence region. Its width p_v is how far θ must
 - Genz (1992), *Numerical computation of multivariate normal probabilities*, J. Comput. Graph. Stat. doi:10.1080/10618600.1992.10477010. The standard method for P(Gaussian ∈ polytope), the integral each region needs once more than one facet matters.
 - Jakeman, Archibald, Xiu (2011), *Characterization of discontinuities in high-dimensional stochastic problems on adaptive sparse grids*, J. Comput. Phys. doi:10.1016/j.jcp.2011.02.022. Finds discontinuities from samples alone. Relevant if a market simulator is a black box whose regions cannot be read off the LP.
 - To search (2026-11-03): work since Genz & Monahan (1999) on more efficient spherical rules and randomised spherical-radial rules in high dimension: fewer points per degree, positive weights, spherical designs above 3-D. See "Two papers on stochastic spherical-radial rules" below.
+
+**Input uncertainty (added 2026-11-13):**
+- Cheng, Holland (1997), *Sensitivity of computer simulation experiments to errors in input data*, J. Stat. Comput. Simul. doi:10.1080/00949659708811809. Origin of the delta-method IU band; no open copy found.
+- Zouaoui, Wilson (2003), *Accounting for parameter uncertainty in simulation input modeling*, IIE Trans. doi:10.1080/07408170304413. WSC 2001 version: doi:10.1109/wsc.2001.977300.
+- Barton, Nelson, Xie (2014), *Quantifying input uncertainty via simulation confidence intervals*, INFORMS J. Comput. doi:10.1287/ijoc.2013.0548. Metamodel-assisted CI that Song et al. only cite.
+- Feng, Song (2025), *Efficient nested simulation experiment design via the likelihood ratio method*, INFORMS J. Comput. doi:10.1287/ijoc.2022.0392. Splitting a budget between outer θ draws and inner samples when inner samples are reused by likelihood ratios.
+
+**Load-forecast errors (added 2026-11-13):**
+- Brown (2014), Iowa State WESEP 594 course report, https://home.engineering.iastate.edu/~jdm/wesep594/NickBrownPaperSpring2014.pdf. Not peer reviewed, unread, no DOI. Appears to use the same data as hodge2013 (NYISO and CAISO, 2010, day-ahead and two-day-ahead); that is our inference.
 
 **Cite only if needed** (one sentence on why fixed multiresolution bases don't fit oblique boundaries):
 - Le Maître, Knio, Najm, Ghanem (2004), *Uncertainty propagation using Wiener–Haar expansions*, J. Comput. Phys. doi:10.1016/j.jcp.2003.11.033
@@ -297,7 +433,7 @@ Read in full by summary agents working from text extracted with `mutool`. Equati
 | Corners and degeneracy | Corners don't matter if any two active rows are linearly independent (directions hitting a corner have measure zero). Parallel facets can make the probability nonsmooth. The origin must be strictly inside its region. Dual-degenerate LPs can give overlapping regions, so probabilities must be deduplicated | vanackooij2017 Lemma 4.3, Ex 1.1; henrion2012 Def 3.1; borrelli2003 Remark 3.4 |
 | Map-free estimators (checks) | GLR: for affine ξ = A(θ)z + B(θ) the weight is closed form and needs no boundary locations. Our inference: for a Gaussian it reduces to the likelihood-ratio score, so no variance gain. The measure-valued estimator needs only price evaluations, is unbiased for piecewise-constant prices, and is advised when parameters are few. With a region map, both cost no OPF solves | peng2018 Thm 2; mohamed2020 Sec 6.3, 10.1 |
 | Sampling facets at scale | Edge sampling needs the explicit edge list, chosen in proportion to length or through a hierarchy. Warped-area sampling avoids the list by turning the boundary term into an area integral through a continuous warp field. For mean and scale the field is already continuous, so that area form is just our volume (score) form (our inference). Rays sample boundaries without a list, so they are our route | li2018 Eq 10, Sec 4; bangaru2020 Eq 5, Sec 3.2 |
-| Finding regions | Borrelli et al. split the space outside a region into ≤ m pieces and solve one LP in each: no probe points, but it maps a whole window, not outward by probability. Li & Bo walk one load direction with a ratio test, one pivot per boundary: our ray walk in 1-D. Ji et al. find regions only as Monte Carlo samples land in them (solving only on a miss), which is our lazy map with samples in place of rays | borrelli2003 Thm 3.1, Alg 3.3; li2009 Sec V; ji2017 Sec V, Eq 18 |
+| Finding regions | Borrelli et al. split the space outside a region into ≤ m pieces and solve one LP in each: no probe points, but it maps a whole window, not outward by probability. Li & Bo walk one load direction with a ratio test, one pivot per boundary: our ray walk in 1-D. Ji et al. find regions only as Monte Carlo samples land in them (solving only on a miss), which is our lazy map with samples in place of rays. Ng et al. and Misra et al. store only the basis (active set), test stored ones for feasibility, and stop learning when new bases become rare in a window of samples (a rate-of-discovery bound); they give no LMPs and no timings | borrelli2003 Thm 3.1, Alg 3.3; li2009 Sec V; ji2017 Sec V, Eq 18; ng2018 Thm 2; misra2022 Alg 1 |
 
 Nobody differentiates with respect to covariance or ν, or sums jump-weighted terms over many regions. That remains the gap noted in the 2026-10-30 check.
 
@@ -398,6 +534,21 @@ Nobody differentiates with respect to covariance or ν, or sums jump-weighted te
   - no bound on the mass left out;
   - no reuse of regions across error models or time steps;
   - the 118-bus case uses quadratic cost, not our linear cost.
+
+### ng2018 — Ng, Misra, Roald, Backhaus, statistical learning for DC optimal power flow, 2018 (read 2026-11-12)
+Summary: `references/summaries/ng2018.md`; text: `references/text/ng2018.txt`. Venue and pages are not in the text, so check CrossRef before citing.
+- **Setup:** linear-cost DC-OPF with load error in the right-hand side. Each optimal basis gives an affine policy, valid where the active constraints stay the same.
+- **Reuse:** store only the basis. For a new load error, evaluate each stored policy, keep those that are feasible, and return the cheapest (Eq 7). There is no fallback solve on a miss.
+- **Stopping rule (Thm 2):** stop when the rate of discovery of new bases in a window of W > (8/ε) log(1/δ) samples is below ε/2.
+- **Results:** independent normal errors with sd 3% of load. At 5000 samples, 4 of the 7 systems in Table II have at most 10 bases (1 for the 5-bus case); case200 and case240 pserc have 180 and 1114.
+- **What it doesn't do:** no LMPs, no timings, no region inequalities, no correlated or heavy-tailed errors.
+
+### misra2022 — Misra, Roald, Ng, learning for constrained optimization: identifying optimal active constraint sets, 2022 (read 2026-11-12)
+Summary: `references/summaries/misra2022.md`; text: `references/text/misra2022.txt` (arXiv:1802.09639v4). Venue and pages are not in the text, so check CrossRef before citing.
+- **Setup:** same idea as Ng et al., with a streaming algorithm (DiscoverMass) that records the active sets seen.
+- **Stopping rule (Alg 1, Thm 2):** stop when the rate of discovery falls below α − ε. Then, with probability at least 1 − δ, the observed sets hold mass at least 1 − α. Each check costs at least W solves (more than 13,000 at α = 0.05, δ = 0.01, ε = 0.04).
+- **Results:** 15 PGLib cases, errors normal with sd 3% of load. Most systems have fewer than 10 active sets, found within 200 samples (Table 1). The 5-bus case has 1.
+- **What it doesn't do:** no LMPs, no timings, no stored solution map, no non-Gaussian or correlated errors. The bound is on the probability of an unseen set, not on mass left out of an integral.
 - **What we use:** confirms the lazy map (solve only on a miss) and the basis region. The 17-of-273 figure is evidence that the regions holding real mass stay few even with 12 uncertain injections. Our differences: the outward search with a stopping rule, region integrals with no counting noise, and gradients with respect to the error model.
 
 ## Two papers on stochastic spherical-radial rules (read 2026-11-03)
@@ -429,3 +580,18 @@ None of this covers piecewise-constant integrands, heavy-tailed radius proposals
 - **Random Q (p. 76):** random reflectors applied directly to the simplex matrix, O(k³) per rule; overhead per integrand value O(k²) at degree 3, O(k) at degree 5 and above.
 - **Example (pp. 77–80):** a mortgage-backed-security integral at k = 90, 180, 360: far better than plain Monte Carlo and comparable to quasi-Monte Carlo; degree 5 no better than degree 3 in the nonlinear case.
 - **Not reproduced:** the degree-7 and SR(5,5) weight formulas are garbled in the text extraction; read them from the PDF if needed.
+
+### jones2003 — Jones, Faddy, a skew extension of the t-distribution, with applications, J. R. Stat. Soc. B 65(1), 159–174 (2003), doi:10.1111/1467-9868.00378 (read 2026-11-16)
+The skew-t family our error models use. Full summary: `references/summaries/jones2003.md`; text: `references/text/jones2003.txt`.
+
+| Topic | What the paper gives | Where |
+|---|---|---|
+| Density and Beta link | f(t; a, b) ∝ (1 + t/r)^{a+1/2} (1 − t/r)^{b+1/2}, r = √(a+b+t²); T = √(a+b)(2B − 1)/(2√(B(1−B))) with B ~ Beta(a, b); also from two χ² or one F variate | eq. 1–3, pp. 159–160 |
+| CDF | F(t) = I_x(a, b), x = (1 + t/r)/2 (regularised incomplete beta) | p. 161 |
+| Tails | left |t|^{−(2a+1)}, right t^{−(2b+1)}: tail indices 2a (left) and 2b (right), as in our (ν, g) map; a = b gives Student-t with 2a; a > b skews right | p. 163 |
+| Moments | E T^r exists iff a, b > r/2; closed-form mean and E T² (Gamma functions); mode closed form | Result 1, eq. 5, p. 162 |
+| Quantiles, sampling | No closed-form quantile; sampling by transforming Beta, χ² or F variates. Inverse-CDF sampling via the inverse incomplete beta (what we do) is not discussed | p. 160 |
+| Inference | Reparameterisation p = 2/(a+b), q = (a−b)/√(ab(a+b)) makes the likelihood regular at the normal limit; likelihood unimodal in their trials; scores and information in App. B–C (garbled in the text, read the PDF) | eq. 7–8, pp. 163–164, 171–173 |
+| Comparison | Azzalini skew-t: intractable CDF; Fernández–Steel two-piece: non-smooth at the mode | Section 5, pp. 169–170 |
+
+What it doesn't do for us: no derivatives of the CDF or quantile in (a, b) at fixed t (we use finite differences), no fast quantile or tabulation, no copula or multivariate version with these marginals, no mean-0 sd-1 parameterisation.

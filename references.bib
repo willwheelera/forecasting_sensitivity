@@ -94,6 +94,21 @@
   langid = {english}
 }
 
+@article{cheng1997,
+  title = {Sensitivity of Computer Simulation Experiments to Errors in Input Data},
+  author = {Cheng, Russell C. H. and Holloand, {\relax Wayne}.},
+  year = 1997,
+  month = apr,
+  journal = {Journal of Statistical Computation and Simulation},
+  volume = {57},
+  number = {1-4},
+  pages = {219--241},
+  issn = {0094-9655, 1563-5163},
+  doi = {10.1080/00949659708811809},
+  urldate = {2026-11-13},
+  langid = {english}
+}
+
 @article{cheverez-gonzalez2009,
   title = {Admissible {{Locational Marginal Prices}} via {{Laplacian Structure}} in {{Network Constraints}}},
   author = {{Cheverez-Gonzalez}, D. and DeMarco, C.L.},
@@ -107,6 +122,94 @@
   doi = {10.1109/TPWRS.2008.2008677},
   urldate = {2026-10-28},
   copyright = {https://ieeexplore.ieee.org/Xplorehelp/downloads/license-information/IEEE.html}
+}
+
+@misc{costilla-enriquezSourceAgnosticSizingFlexibility2026,
+  title = {Source-{{Agnostic Sizing}} of {{Flexibility Reserves}}},
+  author = {{Costilla-Enriquez}, Napoleon and {Ortega-Vazquez}, Miguel A. and Tuohy, Aidan and Ela, Erik},
+  year = 2026,
+  month = aug,
+  publisher = {arXiv},
+  doi = {10.48550/ARXIV.2608.08217},
+  urldate = {2026-11-13},
+  abstract = {Growing shares of variable renewable energy sources (VRES) increase forecast uncertainty and variability, requiring flexibility reserves that adapt to changing operating conditions and reflect the likelihood and severity of forecast deviations. Conventional fixed-rule or Gaussian approaches misrepresent asymmetric, heavy-tailed errors, leading to inefficient procurement or optimistic risk estimates. This paper presents a source-agnostic framework that constructs conditional error distributions for load, wind, and solar from historical deviations or probabilistic forecasts, combines them into a conditional net-load error distribution, and derives upward and downward reserves using coverage- and risk-based criteria. Nonparametric density estimation captures empirical error behavior without a parametric assumption, while a Conditional Value-at-Risk (CVaR)-based metric quantifies expected uncovered deviations. Experiments on a New York Independent System Operator (NYISO)-based synthetic dataset show that the framework meets target coverage with lower reserve volumes than static benchmarks and avoids the tail-risk distortion of Gaussian-based methods. Because reserves are built directly from the resource uncertainty distributions, the framework is transparent and interpretable, and it integrates seamlessly into existing production-cost models as deterministic reserve constraints, avoiding scenario-based stochastic optimization. It is implemented in the Electric Power Research Institute's (EPRI) DynADOR tool for operational reserve scheduling.},
+  copyright = {arXiv.org perpetual, non-exclusive license},
+  keywords = {Applications (stat.AP),FOS: Computer and information sciences,FOS: Electrical engineering electronic engineering information engineering,Systems and Control (eess.SY)}
+}
+
+@article{cui2012,
+  title = {Bias {{Correction}} for {{Global Ensemble Forecast}}},
+  author = {Cui, Bo and Toth, Zoltan and Zhu, Yuejian and Hou, Dingchen},
+  year = 2012,
+  month = apr,
+  journal = {Weather and Forecasting},
+  volume = {27},
+  number = {2},
+  pages = {396--410},
+  issn = {0882-8156, 1520-0434},
+  doi = {10.1175/WAF-D-11-00011.1},
+  urldate = {2026-11-13},
+  abstract = {Abstract             The main task of this study is to introduce a statistical postprocessing algorithm to reduce the bias in the National Centers for Environmental Prediction (NCEP) and Meteorological Service of Canada (MSC) ensemble forecasts before they are merged to form a joint ensemble within the North American Ensemble Forecast System (NAEFS). This statistical postprocessing method applies a Kalman filter type algorithm to accumulate the decaying averaging bias and produces bias-corrected ensembles for 35 variables. NCEP implemented this bias-correction technique in 2006. NAEFS is a joint operational multimodel ensemble forecast system that combines NCEP and MSC ensemble forecasts after bias correction. According to operational statistical verification, both the NCEP and MSC bias-corrected ensemble forecast products are enhanced significantly. In addition to the operational calibration technique, three other experiments were designed to assess and mitigate ensemble biases on the model grid: a decaying averaging bias calibration method with short samples, a climate mean bias calibration method, and a bias calibration method using dependent data. Preliminary results show that the decaying averaging method works well for the first few days. After removing the decaying averaging bias, the calibrated NCEP operational ensemble has improved probabilistic performance for all measures until day 5. The reforecast ensembles from the Earth System Research Laboratory's Physical Sciences Division with and without the climate mean bias correction were also examined. A comparison between the operational and the bias-corrected reforecast ensembles shows that the climate mean bias correction can add value, especially for week-2 probability forecasts.},
+  langid = {english}
+}
+
+@article{dellemonache2011,
+  title = {Kalman {{Filter}} and {{Analog Schemes}} to {{Postprocess Numerical Weather Predictions}}},
+  author = {Delle Monache, Luca and Nipen, Thomas and Liu, Yubao and Roux, Gregory and Stull, Roland},
+  year = 2011,
+  month = nov,
+  journal = {Monthly Weather Review},
+  volume = {139},
+  number = {11},
+  pages = {3554--3570},
+  issn = {0027-0644, 1520-0493},
+  doi = {10.1175/2011MWR3653.1},
+  urldate = {2026-11-13},
+  abstract = {Abstract             Two new postprocessing methods are proposed to reduce numerical weather prediction's systematic and random errors. The first method consists of running a postprocessing algorithm inspired by the Kalman filter (KF) through an ordered set of analog forecasts rather than a sequence of forecasts in time (ANKF). The analog of a forecast for a given location and time is defined as a past prediction that matches selected features of the current forecast. The second method is the weighted average of the observations that verified when the 10 best analogs were valid (AN). ANKF and AN are tested for 10-m wind speed predictions from the Weather Research and Forecasting (WRF) model, with observations from 400 surface stations over the western United States for a 6-month period. Both AN and ANKF predict drastic changes in forecast error (e.g., associated with rapid weather regime changes), a feature lacking in KF and a 7-day running-mean correction (7-Day). The AN almost eliminates the bias of the raw prediction (Raw), while ANKF drastically reduces it with values slightly worse than KF. Both analog-based methods are also able to reduce random errors, therefore improving the predictive skill of Raw. The AN is consistently the best, with average improvements of 10\%, 20\%, 25\%, and 35\% with respect to ANKF, KF, 7-Day, and Raw, as measured by centered root-mean-square error, and of 5\%, 20\%, 25\%, and 40\%, as measured by rank correlation. Moreover, being a prediction based solely on observations, AN results in an efficient downscaling procedure that eliminates representativeness discrepancies between observations and predictions.},
+  langid = {english}
+}
+
+@article{devilmarest2022,
+  title = {State-{{Space Models}} for {{Online Post-Covid Electricity Load Forecasting Competition}}},
+  author = {De Vilmarest, Joseph and Goude, Yannig},
+  year = 2022,
+  journal = {IEEE Open Access Journal of Power and Energy},
+  volume = {9},
+  pages = {192--201},
+  issn = {2687-7910},
+  doi = {10.1109/OAJPE.2022.3141883},
+  urldate = {2026-11-13},
+  copyright = {https://creativecommons.org/licenses/by-nc-nd/4.0/}
+}
+
+@inproceedings{dowell2016,
+  title = {A {{Review}} of Probabilistic Methods for Defining Reserve Requirements},
+  booktitle = {2016 {{IEEE Power}} and {{Energy Society General Meeting}} ({{PESGM}})},
+  author = {Dowell, Jethro and Hawker, Graeme and Bell, Keith and Gill, Simon},
+  year = 2016,
+  month = jul,
+  pages = {1--5},
+  publisher = {IEEE},
+  address = {Boston, MA, USA},
+  doi = {10.1109/PESGM.2016.7741361},
+  urldate = {2026-11-13},
+  copyright = {https://doi.org/10.15223/policy-029},
+  isbn = {978-1-5090-4168-8}
+}
+
+@inproceedings{feng2019,
+  title = {Efficient {{Input Uncertainty Quantification Via Green Simulation Using Sample Path Likelihood Ratios}}},
+  booktitle = {2019 {{Winter Simulation Conference}} ({{WSC}})},
+  author = {Feng, Ben M. and Song, Eunhye},
+  year = 2019,
+  month = dec,
+  pages = {3693--3704},
+  publisher = {IEEE},
+  address = {National Harbor, MD, USA},
+  doi = {10.1109/WSC40007.2019.9004835},
+  urldate = {2026-11-13},
+  copyright = {https://ieeexplore.ieee.org/Xplorehelp/downloads/license-information/IEEE.html},
+  isbn = {978-1-7281-3283-9}
 }
 
 @article{fioretto2020,
@@ -249,6 +352,20 @@
   langid = {english}
 }
 
+@inproceedings{hodge2013,
+  title = {Short-{{Term Load Forecast Error Distributions}} and {{Implications}} for {{Renewable Integration Studies}}},
+  booktitle = {2013 {{IEEE Green Technologies Conference}} ({{GreenTech}})},
+  author = {Hodge, Bri-Mathias and Lew, Debra and Milligan, Michael},
+  year = 2013,
+  month = apr,
+  pages = {435--442},
+  publisher = {IEEE},
+  address = {Denver, CO},
+  doi = {10.1109/GreenTech.2013.73},
+  urldate = {2026-11-13},
+  isbn = {978-0-7695-4966-8 978-1-4673-5191-1}
+}
+
 @article{jakeman2011,
   title = {Characterization of Discontinuities in High-Dimensional Stochastic Problems on Adaptive Sparse Grids},
   author = {Jakeman, John D. and Archibald, Richard and Xiu, Dongbin},
@@ -293,6 +410,23 @@
   urldate = {2026-05-11},
   abstract = {The short-term forecasting of real-time locational marginal price (LMP) and network congestion is considered from a system operator perspective. A new probabilistic forecasting technique is proposed based on a multiparametric programming formulation that partitions the uncertainty parameter space into critical regions from which the conditional probability distribution of the real-time LMP/congestion is obtained. The proposed method incorporates load/generation forecast, time varying operation constraints, and contingency models. By shifting the computation associated with multiparametric programs offline, the online computational cost is significantly reduced. An online simulation technique by generating critical regions dynamically is also proposed, which results in several orders of magnitude improvement in the computational cost over standard Monte Carlo methods.},
   keywords = {Congestion forecast,electricity price forecast,Forecasting,Load modeling,locational marginal price (LMP),multiparametric programming,probabilistic forecast,Probabilistic logic,Probability distribution,Programming,Real-time systems,Uncertainty}
+}
+
+@article{jones2003,
+  title = {A {{Skew Extension}} of the {{{\emph{T}}}} -{{Distribution}}, with {{Applications}}},
+  author = {Jones, M. C. and Faddy, M. J.},
+  year = 2003,
+  month = feb,
+  journal = {Journal of the Royal Statistical Society Series B: Statistical Methodology},
+  volume = {65},
+  number = {1},
+  pages = {159--174},
+  issn = {1369-7412, 1467-9868},
+  doi = {10.1111/1467-9868.00378},
+  urldate = {2026-11-16},
+  abstract = {Summary             A tractable skew t-distribution on the real line is proposed. This includes as a special case the symmetric t-distribution, and otherwise provides skew extensions thereof. The distribution is potentially useful both for modelling data and in robustness studies. Properties of the new distribution are presented. Likelihood inference for the parameters of this skew t-distribution is developed. Application is made to two data modelling examples.},
+  copyright = {https://academic.oup.com/journals/pages/open\_access/funder\_policies/chorus/standard\_publication\_model},
+  langid = {english}
 }
 
 @article{jones2007,
@@ -449,6 +583,19 @@
   langid = {english}
 }
 
+@misc{liangWeatherDrivenFlexibilityReserve2022,
+  title = {Weather-{{Driven Flexibility Reserve Procurement}}: {{A NYISO Offshore Wind Power Case Study}}},
+  shorttitle = {Weather-{{Driven Flexibility Reserve Procurement}}},
+  author = {Liang, Zhirui and Mieth, Robert and Dvorkin, Yury and {Ortega-Vazquez}, Miguel A.},
+  year = 2022,
+  publisher = {arXiv},
+  doi = {10.48550/ARXIV.2209.00707},
+  urldate = {2026-11-13},
+  abstract = {The growing penetration of variable renewable energy sources (VRES) requires additional flexibility reserve to ensure reliable power system operations. Current industry practice typically assumes a certain fraction of the VRES power production forecast as flexibility reserve, thus ignoring other relevant information, such as weather conditions. To address this, probability- and risk-based reserve sizing models have been proposed, which use probabilistic VRES power forecasts that mostly rely on historical forecast and actual VRES power data for model training. Hence, these approaches are not suitable for planned or newly installed wind farms, where no or insufficient historical data is available. This paper addresses this caveat. First, we propose a weather-driven probabilistic forecasting method for wind power installations using publicly available weather data. Second, we apply the resulting probabilistic forecasts to a novel risk-based flexibility reserve sizing model that is compatible with the current reserve procuring pipeline used by US ISOs. Finally, we compare the risk-based reserve requirements to industry practice, state-of-the-art reserve procurement methods, and a weather-ignorant benchmark with respect to system cost and security. Our results are obtained from real-world data on a 1819-bus NYISO system model with both on- and projected off-shore wind power installations, which highlight the usefulness of weather information wind power forecasting and demonstrate efficiency gains from risk-aware reserve procurement.},
+  copyright = {arXiv.org perpetual, non-exclusive license},
+  keywords = {FOS: Electrical engineering electronic engineering information engineering,Systems and Control (eess.SY)}
+}
+
 @article{loubet2019,
   title = {Reparameterizing Discontinuous Integrands for Differentiable Rendering},
   author = {Loubet, Guillaume and Holzschuch, Nicolas and Jakob, Wenzel},
@@ -525,6 +672,40 @@
   copyright = {https://ieeexplore.ieee.org/Xplorehelp/downloads/license-information/IEEE.html}
 }
 
+@article{misra2022a,
+  title = {Learning for {{Constrained Optimization}}: {{Identifying Optimal Active Constraint Sets}}},
+  shorttitle = {Learning for {{Constrained Optimization}}},
+  author = {Misra, Sidhant and Roald, Line and Ng, Yeesian},
+  year = 2022,
+  month = jan,
+  journal = {INFORMS Journal on Computing},
+  volume = {34},
+  number = {1},
+  pages = {463--480},
+  publisher = {INFORMS},
+  issn = {1091-9856},
+  doi = {10.1287/ijoc.2020.1037},
+  urldate = {2026-11-12},
+  abstract = {In many engineered systems, optimization is used for decision making at time scales ranging from real-time operation to long-term planning. This process often involves solving similar optimization problems over and over again with slightly modified input parameters, often under tight latency requirements. We consider the problem of using the information available through this repeated solution process to learn important characteristics of the optimal solution as a function of the input parameters. Our proposed method is based on learning relevant sets of active constraints, from which the optimal solution can be obtained efficiently. Using active sets as features preserves information about the physics of the system, enables interpretable results, accounts for relevant safety constraints, and is easy to represent and encode. However, the total number of active sets is also very large, as it grows exponentially with system size. The key contribution of this paper is a streaming algorithm that learns the relevant active sets from training samples consisting of the input parameters and the corresponding optimal solution, without any restrictions on the problem type, problem structure or probability distribution of the input parameters. The algorithm comes with theoretical performance guarantees and is shown to converge fast for problem instances with a small number of relevant active sets. It can thus be used to establish simultaneously learn the relevant active sets and the practicability of the learning method. Through case studies in optimal power flow, supply chain planning, and shortest path routing, we demonstrate that often only a few active sets are relevant in practice, suggesting that active sets provide an appropriate level of abstraction for a learning algorithm to target.},
+  keywords = {active sets,learning}
+}
+
+@article{mobius2025,
+  title = {Enhancing Energy System Models Using Better Load Forecasts},
+  author = {M{\"o}bius, Thomas and Watermeyer, Mira and Grothe, Oliver and M{\"u}sgens, Felix},
+  year = 2025,
+  month = may,
+  journal = {Energy Systems},
+  volume = {16},
+  number = {2},
+  pages = {573--602},
+  issn = {1868-3967, 1868-3975},
+  doi = {10.1007/s12667-023-00590-3},
+  urldate = {2026-11-13},
+  abstract = {Abstract             Since energy system models require a large amount of technical and economic data, their quality significantly affects the reliability of the results. However, some publicly available data sets, such as the transmission system operators' day-ahead load forecasts, are known to be biased and inaccurate, leading to lower energy system model performance. We propose a time series model that enhances the accuracy of transmission system operators' load forecast data in real-time, using only the load forecast error's history as input. We further present an energy system model developed specifically for price forecasts of the short-term day-ahead market. We demonstrate the effectiveness of the improved load data as input by applying it to this model, which shows a strong reduction in pricing errors, particularly during periods of high prices and tight markets. Our results highlight the potential of our method the enhance the accuracy of energy system models using improved input data.},
+  langid = {english}
+}
+
 @misc{mohamedMonteCarloGradient2020,
   title = {Monte {{Carlo Gradient Estimation}} in {{Machine Learning}}},
   author = {Mohamed, Shakir and Rosca, Mihaela and Figurnov, Michael and Mnih, Andriy},
@@ -574,6 +755,19 @@
   abstract = {This paper investigates large fluctuations of Locational Marginal Prices (LMPs) in wholesale energy markets caused by volatile renewable generation profiles. Specifically, we study events of the form \$\textbackslash mathbb\textbraceleft P\textbraceright{} \textbackslash Big ( \textbackslash mathbf\textbraceleft LMP\textbraceright{} \textbackslash notin \textbackslash prod\_\textbraceleft i=1\textbraceright\textasciicircum n [{$\alpha\_$}i\textasciicircum -, {$\alpha\_$}i\textasciicircum +] \textbackslash Big),\$ where \$\textbackslash mathbf\textbraceleft LMP\textbraceright\$ is the vector of LMPs at the \$n\$ power grid nodes, and \$\textbackslash boldsymbol{$\alpha$}\textasciicircum -,\textbackslash boldsymbol{$\alpha$}\textasciicircum +\textbackslash in\textbackslash mathbb\textbraceleft R\textbraceright\textasciicircum n\$ are vectors of price thresholds specifying undesirable price occurrences. By exploiting the structure of the supply-demand matching mechanism in power grids, we look at LMPs as deterministic piecewise affine, possibly discontinuous functions of the stochastic input process, modeling uncontrollable renewable generation. We utilize techniques from large deviations theory to identify the most likely ways for extreme price spikes to happen, and to rank the nodes of the power grid in terms of their likelihood of experiencing a price spike. Our results are derived in the case of Gaussian fluctuations and are validated numerically on the IEEE 14-bus test case.},
   archiveprefix = {arXiv},
   keywords = {Electrical Engineering and Systems Science - Systems and Control,Mathematics - Optimization and Control,Mathematics - Probability,Physics - Physics and Society}
+}
+
+@inproceedings{ng2018a,
+  title = {Statistical {{Learning}} for {{DC Optimal Power Flow}}},
+  booktitle = {2018 {{Power Systems Computation Conference}} ({{PSCC}})},
+  author = {Ng, Yeesian and Misra, Sidhant and Roald, Line A. and Backhaus, Scott},
+  year = 2018,
+  month = jun,
+  pages = {1--7},
+  doi = {10.23919/PSCC.2018.8442859},
+  urldate = {2026-11-12},
+  abstract = {The optimal power flow problem plays an important role in the market clearing and operation of electric power systems. However, with increasing uncertainty from renewable energy operation, the optimal operating point of the system changes more significantly in real-time. In this paper, we aim at developing control policies that are able to track the optimal set-point with high probability. The approach is based on the observation that the OPF solution corresponding to a certain uncertainty realization is a basic feasible solution, which provides an affine control policy. The optimality of this basis policy is restricted to uncertainty realizations that share the same set of active constraints. We propose an ensemble control policy that combines several basis policies to improve performance. Although the number of possible bases is exponential in the size of the system, we show that only a few of them are relevant to system operation. We adopt a statistical learning approach to learn these important bases, and provide theoretical results that validate our observations. For most systems, we observe that efficient ensemble policies constructed using as few as ten bases, are able to obtain optimal solutions with high probability.},
+  keywords = {Generators,Load flow,Optimal control,Optimal Power Flow,Real-time systems,Statistical learning,Statistical Learning,Uncertainty,Wind forecasting}
 }
 
 @article{nilges2025,
@@ -718,6 +912,21 @@
   copyright = {https://ieeexplore.ieee.org/Xplorehelp/downloads/license-information/IEEE.html}
 }
 
+@inproceedings{song2014,
+  title = {Advanced Tutorial: {{Input}} Uncertainty Quantification},
+  shorttitle = {Advanced Tutorial},
+  booktitle = {Proceedings of the {{Winter Simulation Conference}} 2014},
+  author = {Song, Eunhye and Nelson, Barry L. and Pegden, C. Dennis},
+  year = 2014,
+  month = dec,
+  pages = {162--176},
+  publisher = {IEEE},
+  address = {Savanah, GA, USA},
+  doi = {10.1109/WSC.2014.7019886},
+  urldate = {2026-11-13},
+  isbn = {978-1-4799-7486-3 978-1-4799-7484-9}
+}
+
 @article{uryasev1994,
   title = {Derivatives of Probability Functions and Integrals over Sets given by Inequalities},
   author = {Uryas'ev, Stanislav},
@@ -814,6 +1023,21 @@
   keywords = {Electrical Engineering and Systems Science - Systems and Control}
 }
 
+@article{xie2025,
+  title = {Bias Calibration and Error Propagation Adjustment for {{ML-based}} Time Series Forecasting: {{A}} Systematic Study for {{PJM}}'s Electricity Load Forecast amid {{Virginia}}'s Data Center Surge},
+  shorttitle = {Bias Calibration and Error Propagation Adjustment for {{ML-based}} Time Series Forecasting},
+  author = {Xie, Kexin and Giacomoni, Anthony and Deng, Xinwei and Wu, Yinghua},
+  year = 2025,
+  month = nov,
+  journal = {Energy},
+  volume = {336},
+  pages = {138411},
+  issn = {03605442},
+  doi = {10.1016/j.energy.2025.138411},
+  urldate = {2026-11-13},
+  langid = {english}
+}
+
 @misc{zaffranAdaptiveConformalPredictions2022,
   title = {Adaptive {{Conformal Predictions}} for {{Time Series}}},
   author = {Zaffran, Margaux and Dieuleveut, Aymeric and F{\'e}ron, Olivier and Goude, Yannig and Josse, Julie},
@@ -887,4 +1111,19 @@
   urldate = {2026-05-11},
   abstract = {Short-term congestion forecasting is highly important for market participants in wholesale power markets that use locational marginal prices (LMPs) to manage congestion. Accurate congestion forecasting facilitates market traders in bidding and trading activities and assists market operators in system planning. This study proposes a new short-term forecasting algorithm for congestion, LMPs, and other power system variables based on the concept of system patterns - combinations of status flags for generating units and transmission lines. The advantage of this algorithm relative to standard statistical forecasting methods is that structural aspects underlying power market operations are exploited to reduce forecast error. The advantage relative to previously proposed structural forecasting methods is that data requirements are substantially reduced. Forecasting results based on a NYISO case study demonstrate the feasibility and accuracy of the proposed algorithm.},
   keywords = {Algorithm design and analysis,Congestion forecasting,convex hull algorithm,Forecasting,load partitioning,locational marginal price,Power markets,Power system planning,price forecasting,Probabilistic logic,system patterns,wholesale power market}
+}
+
+@article{zouaoui2003,
+  title = {Accounting for {{Parameter Uncertainty}} in {{Simulation Input Modeling}}},
+  author = {Zouaoui, Faker and Wilson, James R.},
+  year = 2003,
+  month = sep,
+  journal = {IIE Transactions},
+  volume = {35},
+  number = {9},
+  pages = {781--792},
+  issn = {0740-817X, 1545-8830},
+  doi = {10.1080/07408170304413},
+  urldate = {2026-11-13},
+  langid = {english}
 }

@@ -925,3 +925,31 @@ def cumulative_share(ax, series, levels=(0.9, 0.99, 0.999), logy=True):
     ax.set_xscale("log")
     if logy:
         ax.set_yscale("log")
+
+
+def curve_family(ax, x, ys, labels, base=None, ref=None, ref_label=None, linthresh=None, markers=False, legend=False):
+    """Ordered family of curves y_k(x), one per parameter value, light to dark in the order given.
+
+    x: (m,); ys: (K, m); labels: K strings, written at the right end of each curve; base: index of the curve drawn
+    in ink (the base case); ref: (m,) dashed orange reference curve (e.g. the Gaussian limit) labelled `ref_label`;
+    linthresh: if given, an asinh y axis (smooth, linear within about +-linthresh). markers: mark the points of x.
+    legend: a legend (upper left) instead of labels at the right ends, for curves that leave the axes.
+    """
+    K = len(ys)
+    ramp = SEQ_BLUE[1:] if K <= 6 else SEQ_BLUE
+    cols = [ramp[int(round(i * (len(ramp) - 1) / max(K - 1, 1)))] for i in range(K)]
+    if ref is not None:
+        ax.plot(x, ref, color=C2, lw=1.4, ls="--", zorder=1, label=ref_label)
+        if not legend:
+            ax.annotate(ref_label, (x[-1], ref[-1]), xytext=(4, -9), textcoords="offset points", fontsize=7, color=C2)
+    for k in range(K):
+        c = INK if k == base else cols[k]
+        ax.plot(x, ys[k], color=c, lw=2.0 if k == base else 1.5, marker="o" if markers else None, ms=3, zorder=3, label=labels[k])
+        if not legend:
+            ax.annotate(labels[k], (x[-1], ys[k][-1]), xytext=(4, 0), textcoords="offset points", va="center",
+                    fontsize=7, color=c)
+    if legend:
+        ax.legend(loc="upper left", fontsize=7, handlelength=1.5)
+    if linthresh:
+        ax.set_yscale("asinh", linear_width=linthresh)
+    return ax

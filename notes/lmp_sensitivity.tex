@@ -793,6 +793,54 @@ Student-$t$, $\nu = 4$ & 0.013 & 0.0021 \\
 \end{tabular}
 \end{center}
 
+\subsubsection{Skewed errors}
+\label{sec:skewt}
+The skew-$t$ distribution is a Student-$t$ distribution whose two tails can have different weights.
+Let $Y$ be the skew-$t$ variable with shape parameters $a, b > 0$, and write $c = a + b$ and $r = \sqrt{c + y^2}$.
+Its density is
+\begin{equation}
+  f(y; a, b) = \frac{(1 + y/r)^{a + 1/2}\,(1 - y/r)^{b + 1/2}}{2^{c-1}\, B(a, b)\sqrt{c}},
+\end{equation}
+where $B(a,b)$ is the beta function, a constant that normalises the density~\cite{jones2003}.
+The left tail falls as $|y|^{-(2a+1)}$ and the right tail as $|y|^{-(2b+1)}$, so the tail index is $2a$ on the left and $2b$ on the right.
+With $a = b = \nu/2$ both tails fall as $|y|^{-(\nu+1)}$, and the density is the Student-$t$ density with $\nu$ degrees of freedom.
+If $a$ is smaller than $b$, the left tail is heavier than the right, and the distribution is skewed to the left.
+
+We parametrise the shape by $(\nu, g)$ instead of $(a, b)$, with
+\begin{equation}
+  a = \frac{1/2}{1/\nu - g/2}, \qquad b = \frac{1/2}{1/\nu + g/2}.
+\end{equation}
+The left and right tail indices are $\nu_L = 2a$ and $\nu_R = 2b$, and $1/\nu_L$ and $1/\nu_R$ are the left and right tail weights.
+Then $1/\nu_L = 1/\nu - g/2$ and $1/\nu_R = 1/\nu + g/2$.
+The tail weight $1/\nu$ is the mean of the two, and $g$ is their difference $1/\nu_R - 1/\nu_L$.
+At $g = 0$ both tail indices equal $\nu$, and the density is the symmetric Student-$t$ density with that $\nu$.
+For $g > 0$ the right tail is heavier, so the errors are skewed to the right.
+The variance is finite when $\nu_L, \nu_R > 2$.
+
+To sample $Y$ we invert its CDF.
+Let $W = (1 + Y/r)/2$.
+The variable $W$ has a $\mathrm{Beta}(a, b)$ distribution on $(0, 1)$, whose CDF is the regularised incomplete beta function $I_w(a, b)$, the probability that $W \le w$.
+So the CDF of $Y$ is $F(y) = I_w(a, b)$ at $w = (1 + y/r)/2$.
+Solving $W = (1 + Y/r)/2$ for $Y$ gives the map from $W$ back to $Y$,
+\begin{equation}
+  Y = \frac{\sqrt{c}\,(2W - 1)}{2\sqrt{W(1 - W)}}.
+  \label{eq:jfinv}
+\end{equation}
+
+A skewed error is sampled from a normal score $z$ in three steps.
+First, $u = \Phi(z)$ is uniform on $(0, 1)$.
+Second, $W = I_u^{-1}(a, b)$ is the inverse of the incomplete beta function, which has no closed form and is solved numerically.
+Third, $Y$ follows from $W$ by Equation~\eqref{eq:jfinv}.
+The error is $\xi_i = \sigma_i (Y - m)/s_Y$, where $m$ and $s_Y$ are the mean and standard deviation of $Y$, which the library computes in closed form from Gamma functions.
+So $\xi_i$ has mean 0 and standard deviation $\sigma_i$.
+In the copula below, $z$ is the correlated normal score.
+
+In practice the numerical inverse (\texttt{scipy.special.betaincinv}) is the slow step.
+The 118-bus runs tabulate $Y$ on a grid of 301 values of $z$ from $-7.5$ to $7.5$ and interpolate with a cubic spline.
+Values of $z$ outside the grid are computed exactly.
+The 118-bus runs take their base shape from the skew-$t$ fits to the 11 NYISO zones (Section~\ref{sec:tailweight}): the medians over zones, $\nu = 7.708$ and $g = 0.0095$.
+Section~\ref{sec:shapetrack} follows how $1/\nu$ and $g$ change from year to year.
+
 \subsubsection{Copulas}
 A joint distribution of several errors carries two kinds of information: each error's own distribution (its \emph{marginal}, CDF $F_i$), and how the errors move together (their \emph{dependence}).
 A copula is the dependence alone.
