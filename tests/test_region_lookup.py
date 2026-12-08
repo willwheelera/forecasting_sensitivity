@@ -2,6 +2,7 @@
 region key, on a small 118-bus sample; and the facet reduction keeps every polytope test unchanged."""
 
 import numpy as np
+import pytest
 
 from experiments.region_lookup import CONFIGS, facet_rows, facet_rows_fast, network
 from experiments.region_lookup import test_in as inside
@@ -56,6 +57,7 @@ def test_facet_rows_duplicates_and_redundant():
     assert f[1:6].all() and not f[7] and f[0] + f[6] == 1
 
 
+@pytest.mark.slow
 def test_facet_rows_fast_matches_lp_per_row():
     """Clarkson-style facet_rows_fast finds the same facets as one LP per row (box with a duplicate and a redundant
     row; and three 118-bus regions, where it must also keep every polytope test unchanged)."""

@@ -42,27 +42,25 @@ from lmpsens.importance import copula_log_ratio, jf_parts, mixture_log_weight
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "results" / "case118_is_prod"
 SEED = 20261500  # theta0 t/skewt SEED + 1/2; known IS / plain SEED + 3/4; nested inner t/skewt SEED + 10/11;
-#                  design study SEED + 1000 + 100 d + rep
+#                  design study default_rng([SEED + 1000, d, rep])
 VOLL = 1000.0
 # single-bus shedding thresholds (sd above forecast, all other errors 0), from the scan in the brief; 77 and 32: none
 # up to 30 sd (30 used for the no-OPF tail events)
 THRESH = {112: 9.5, 34: 15.5, 90: 16.0, 15: 19.0, 78: 19.5, 74: 21.5, 4: 22.0, 18: 24.0, 76: 28.0, 77: 30.0, 32: 30.0}
 ALLBUS = {"t": ("allbus_t_B1000", 20269000), "skewt": ("allbus_skewt_B1000", 20270000)}
 BATCH = 20000
+REGION_CAP = 2000  # polytopes kept (about 0.45 MB each at k = 99); 0 = all
 
 
 # ---- model ----------------------------------------------------------------------------------------------------------
 
 def family_model(family):
     """Base model m (with nu, g per bus), reference changes rc and groups of the allbus 'all' runs
-    (--bias-model tracked --delta-b 0.23 --tracked-rest --rho-transfer scaled --delta-s 0.14 --r-s 0.30
-    --delta-tail 0.045 --r-tail 0.24 --delta-skew 0.029 --r-skew 0.48), as in case118_nested.main."""
+    (cn.family_reference_changes(family): bias, spread and rho as in case118_span_sweep, tail and skew Delta and r from
+    nyiso_shape_tracking)."""
     inp = cn.nyiso_inputs()
     m = cn.base_model(inp)
-    rc = cn.reference_changes("tracked", 0.23, True, "scaled")
-    rc["delta"]["spread"], rc["r"]["spread"] = 0.14, 0.30
-    for grp, d, r in (("tail", 0.045, 0.24), ("skew", 0.029, 0.48)):
-        rc["delta"][grp], rc["r"][grp] = d, r
+    rc = cn.family_reference_changes(family)
     _, nu_med, g_med = cn.shape_from_fits()
     k = len(m["sd"])
     m.update(family=family, nu=np.full(k, nu_med), g=np.full(k, g_med if family == "skewt" else 0.0))
@@ -161,7 +159,7 @@ def design_study(m, S, n, reps, designs):
         t0 = time.perf_counter()
         E, SE, D = [], [], []
         for rep in range(reps):
-            rng = np.random.default_rng(SEED + 1000 + 100 * d_i + rep)
+            rng = np.random.default_rng([SEED + 1000, d_i, rep])  # entropy list: no overlap at any reps
             if kind == "prod":
                 x, lw = sample_prod(rng, n, 0.0, 1.0, sd, R, nu, g, S, nu_q)
                 e = x[:, S] / sd[S]
@@ -190,16 +188,22 @@ def design_study(m, S, n, reps, designs):
 def run_samples(name, cache, x, lw, draw=0, offset=0):
     """Region ids for x; tidy rows (without shed columns, filled at the end)."""
     t0 = time.perf_counter()
-    n0 = len(cache.t_solve)
+    n0 = len(cache.t_solve) - cache.resolves
     reg = classify(cache, x, offset)
     return reg, pd.DataFrame({"run": name, "draw": draw, "sample": np.arange(len(x)), "log_w": lw, "region": reg}), \
-        time.perf_counter() - t0, len(cache.t_solve) - n0
+        time.perf_counter() - t0, len(cache.t_solve) - cache.resolves - n0
 
 
-def plain_nested(tag, Bn):
+def cap_counts(cache):
+    """Per-run Regions-cap bookkeeping (case118_sampling.Cache): extra solves, evicted-region skips, boundary proxy."""
+    return dict(resolves=cache.resolves, skips=cache.skips, boundary=cache.boundary)
+
+
+def plain_nested(tag, Bn, family):
     """Plain-MC shedding in a saved allbus run (variant all): per-draw counts (1000 draws) from its regions.parquet and
     nested_samples.parquet. Returns per-draw any-counts (B,), per-draw per-bus counts (B, 118), R, bus ids."""
     d = ROOT / "results" / "case118_nested" / tag
+    cn.load_run_rc(d, family)
     rg = pd.read_parquet(d / "regions.parquet").set_index("region").sort_index()
     L = rg.filter(like="lmp_")
     hit = L.to_numpy() >= VOLL - 1
@@ -215,6 +219,8 @@ def plain_nested(tag, Bn):
 
 
 def main():
+    from experiments import grid_cases  # local: grid_cases imports this module
+
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--n", type=int, default=100_000, help="IS samples per theta0 run")
     ap.add_argument("--n-plain", type=int, default=1_000_000, help="plain-MC samples, known case")
@@ -223,14 +229,44 @@ def main():
     ap.add_argument("--nu-q", type=float, default=4.0, help="proposal tail index at S")
     ap.add_argument("--reps", type=int, default=20, help="replicates per design, no-OPF study")
     ap.add_argument("--s-known", type=float, default=1.5, help="spread multiplier of the known case")
-    ap.add_argument("--quantile", choices=("direct", "table", "grid"), default=cn.QUANTILE_DEFAULT,
+    ap.add_argument("--quantile", choices=cn.QUANTILE_NAMES, default=cn.QUANTILE_DEFAULT,
                     help="method for the Jones-Faddy quantiles T_i(z) (lmpsens.quantile)")
+    ap.add_argument("--case", choices=("case118", "ny", "texas2k"), default="case118",
+                    help="network, dataset fits and bus correlation (ny, texas2k: experiments/grid_cases)")
+    ap.add_argument("--tag", default="", help="ny, texas2k: write to results/<case>_is_prod/<tag>/")
+    ap.add_argument("--block", type=int, default=None, help="ny, texas2k: samples drawn and solved at a time (default grid_cases.BLOCK)")
+    ap.add_argument("--workers", type=int, default=min(12, os.cpu_count() - 4),
+                    help="ny, texas2k: processes for the IS and plain-MC OPF solves (the scan stays serial)")
+    ap.add_argument("--solver", choices=("monitored", "direct"), default="monitored",
+                    help="ny, texas2k: OPF for the samples, lmpsens.monitored.MonitoredOPF (constraint generation) "
+                    "or one direct Network.solve each")
+    ap.add_argument("--region-cap", type=int, default=None,
+                    help=f"case118 (default {REGION_CAP}): region polytopes kept in memory (least-used evicted, shedding regions always kept; "
+                    "an evicted region costs one more solve if sampled again); 0 = keep all")
+    ap.add_argument("--proposal", choices=("zone", "prod"), default="zone",
+                    help="ny, texas2k: shed proposal; zone = pilot-weighted mixture with per-zone directions "
+                    "(results/<case>_is_zone), prod = the production prod + common mixture (results/<case>_is_prod)")
+    ap.add_argument("--families", nargs="+", choices=("t", "skewt"), default=None, help="ny, texas2k: IS families (default both)")
+    ap.add_argument("--pilot-frac", type=float, default=grid_cases.PILOT_FRAC, help="zone: pilot share of --n")
+    ap.add_argument("--floor", type=float, default=grid_cases.W_FLOOR, help="zone: floor on the pilot-updated component weights")
+    ap.add_argument("--seed-weights", choices=("equal", "scan"), default="equal", help="zone: pilot weights")
     args = ap.parse_args()
+    if args.case != "case118" and args.region_cap is not None:
+        ap.error("--region-cap applies to --case case118 only")
+    if args.region_cap is None:
+        args.region_cap = REGION_CAP
+    if args.case != "case118":
+        from experiments import grid_cases
+        cn.set_quantile(args.quantile)
+        return grid_cases.is_main(args)
     cn.set_quantile(args.quantile)
     OUT.mkdir(parents=True, exist_ok=True)
     T, est_rows, samp, runs_of_region = {}, [], [], {}
 
     case, table, _, loaded = cn.setup()
+    # LMPs and labels of every region are kept; estimates are the same at any cap up to samples within TOL of an
+    # evicted region's face (Cache.boundary counts the candidates, reported per run)
+    table.set_cap(args.region_cap or None, lambda lmp: lmp.max() >= VOLL - 1)
     bus_all = case.bus_ids.astype(int)
     models = {f: family_model(f) for f in ("t", "skewt")}
     inp = models["t"][0]
@@ -270,7 +306,7 @@ def main():
         cache = Cache(table)
         reg, df, t_cl, nsolve = run_samples(f"theta0 {fam}", cache, x, lw)
         samp.append(df)
-        info[f"theta0 {fam}"] = dict(n=args.n, solves=nsolve, t_solve=float(np.sum(cache.t_solve)), t_lookup=cache.t_lookup,
+        info[f"theta0 {fam}"] = dict(n=args.n, solves=nsolve, **cap_counts(cache), t_solve=float(np.sum(cache.t_solve)), t_lookup=cache.t_lookup,
                                      t_sample=t_samp, t_classify=t_cl, seed=SEED + 1 + fi)
         del x
         print(f"theta0 {fam}: {nsolve} solves, {t_cl:.1f} s classify", flush=True)
@@ -292,7 +328,7 @@ def main():
     cache = Cache(table)
     reg, df, t_cl, nsolve = run_samples("known IS", cache, x, lw)
     samp.append(df)
-    info["known IS"] = dict(n=args.n, solves=nsolve, t_solve=float(np.sum(cache.t_solve)), t_lookup=cache.t_lookup,
+    info["known IS"] = dict(n=args.n, solves=nsolve, **cap_counts(cache), t_solve=float(np.sum(cache.t_solve)), t_lookup=cache.t_lookup,
                             t_sample=t_samp, t_classify=t_cl, seed=SEED + 3)
     del x
     print(f"known IS: {nsolve} solves, {t_cl:.1f} s", flush=True)
@@ -319,16 +355,18 @@ def main():
                                z=(est - ex) / se if se > 0 else np.nan, hits=int(h), gain=1.0))
     samp.append(pd.DataFrame({"run": "known plain", "draw": 0, "sample": np.arange(len(reg)), "log_w": 0.0,
                               "region": reg}))
-    info["known plain"] = dict(n=args.n_plain, solves=len(cache.t_solve), t_solve=float(np.sum(cache.t_solve)),
+    info["known plain"] = dict(n=args.n_plain, solves=len(cache.t_solve) - cache.resolves, **cap_counts(cache), t_solve=float(np.sum(cache.t_solve)),
                                t_lookup=cache.t_lookup, t_sample=t_samp, t_classify=time.perf_counter() - t0 - t_samp,
                                seed=SEED + 4)
-    print(f"known plain: {len(cache.t_solve)} solves, {time.perf_counter() - t0:.1f} s", flush=True)
+    print(f"known plain: {len(cache.t_solve) - cache.resolves} solves (+{cache.resolves} cap re-solves, "
+          f"{cache.boundary} boundary), {time.perf_counter() - t0:.1f} s", flush=True)
 
     # ---- nested
     nest_draw_rows, nest_check = [], []
     for fi, fam in enumerate(("t", "skewt")):
         inp_, m, rc, groups = models[fam]
         tag, base_seed = ALLBUS[fam]
+        cn.load_run_rc(ROOT / "results" / "case118_nested" / tag, fam)
         t0 = time.perf_counter()
         draws, rej = cn.draw_theta(np.random.default_rng(base_seed + 100), m, rc, groups, args.B, {})
         t_draw = time.perf_counter() - t0
@@ -337,6 +375,7 @@ def main():
         repro = max(np.abs(saved.b_mean.to_numpy() - [d[0].mean() for d in draws]).max(),
                     np.abs(saved.s_mean.to_numpy() - [d[1].mean() for d in draws]).max(),
                     np.abs(saved.inv_nu_mean.to_numpy() - [np.mean(1 / d[3]) for d in draws]).max())
+        assert repro < 1e-9, f"{fam}: theta redraw does not reproduce {tag}/draws.parquet (max diff {repro:.3g})"
         rng_x = np.random.default_rng(SEED + 10 + fi)
         cache = Cache(table)
         t_samp, t_cl, n0 = 0.0, 0.0, len(cache.t_solve)
@@ -355,7 +394,7 @@ def main():
             samp.append(df)
             nest_draw_rows.append(dict(family=fam, draw=bi, b_112=b[j], s_112=s[j], nu_112=nu_d[j], g_112=g_d[j],
                                        **weight_diag(lw)))
-        info[f"nested {fam}"] = dict(n=args.B * args.R, solves=len(cache.t_solve) - n0, t_solve=float(np.sum(cache.t_solve)),
+        info[f"nested {fam}"] = dict(n=args.B * args.R, solves=len(cache.t_solve) - cache.resolves - n0, **cap_counts(cache), t_solve=float(np.sum(cache.t_solve)),
                                      t_lookup=cache.t_lookup, t_sample=t_samp, t_classify=t_cl, t_draw=t_draw,
                                      seed=SEED + 10 + fi, seed_theta=base_seed + 100, rejected=rej, repro=repro)
         print(f"nested {fam}: {info[f'nested {fam}']['solves']} solves, {time.perf_counter() - t0:.1f} s, "
@@ -415,7 +454,7 @@ def main():
         for qi, nm in enumerate(names):
             est_rows.append(dict(run=run, event=nm, est=e_[qi], se=s_[qi], n=args.B * args.R,
                                  var_per_sample=args.B * args.R * s_[qi] ** 2))
-        anyc, per_bus, Rp, bl = plain_nested(ALLBUS[fam][0], args.B)
+        anyc, per_bus, Rp, bl = plain_nested(ALLBUS[fam][0], args.B, fam)
         Bp = len(anyc)
         pcol = {int(b): j for j, b in enumerate(bl)}
         sets = {}
@@ -434,6 +473,7 @@ def main():
     est_df.to_parquet(OUT / "estimates.parquet", index=False)
     pd.DataFrame(nest_draw_rows).to_parquet(OUT / "nested_draws.parquet", index=False)
     nc = pd.DataFrame(nest_check)
+    T["regions_cap"] = (args.region_cap, table.evictions, table.restores)
     write_summary(args, design, exact_rows, results, names, info, plain_cmp, nc, diag_rows, T, len(lmp), S_all)
 
 
@@ -467,7 +507,7 @@ def write_summary(args, design, exact_rows, results, names, info, plain_cmp, nc,
          f"Seeds (np.random.default_rng): base {SEED}; θ0 t / skew-t {SEED + 1} / {SEED + 2}; known case IS / plain "
          f"{SEED + 3} / {SEED + 4}; nested inner samples t / skew-t {SEED + 10} / {SEED + 11}, θ draws "
          f"{ALLBUS['t'][1] + 100} / {ALLBUS['skewt'][1] + 100} (the allbus runs' own θ seeds); design study "
-         f"{SEED + 1000} + 100·d + rep (d = design index, rep 0..{args.reps - 1}).\n"]
+         f"default_rng([{SEED + 1000}, d, rep]) (entropy list; d = design index, rep 0..{args.reps - 1}).\n"]
 
     # design study
     L += ["## 1. Proposal choice (no OPF)\n",
@@ -572,11 +612,18 @@ def write_summary(args, design, exact_rows, results, names, info, plain_cmp, nc,
     # timing
     L += ["", "## 6. OPF solves and timing (serial, one thread)\n",
           f"Region table: {n_regions} regions shared by all runs (each run has its own cache; a cache miss is one "
-          f"solve even if another run found that region). Design study (no OPF): {T['design']:.1f} s.\n",
-          "| run | samples | seed | OPF solves | solve time | look-up | sampling + weights |", "|---|---|---|---|---|---|---|"]
+          f"solve even if another run found that region). Design study (no OPF): {T['design']:.1f} s. "
+          f"Region polytopes kept in memory: {T['regions_cap'][0] or 'all'} least-used cap plus shedding regions; "
+          f"{T['regions_cap'][1]} evictions, {T['regions_cap'][2]} polytopes stored again. OPF solves = the method's "
+          "own (one per region new to the run's cache, as with no cap); cap re-solves = extra solves in regions the run "
+          "already held whose polytope was evicted (in the solve time, not in OPF solves); boundary = new regions found "
+          "right after an evicted-region skip with the sample within 1e-6 of a face: an upper bound on samples whose "
+          "region could differ from the uncapped run (same up to these boundary samples).\n",
+          "| run | samples | seed | OPF solves | solve time | look-up | sampling + weights | cap re-solves | boundary |",
+          "|---|---|---|---|---|---|---|---|---|"]
     for run, d in info.items():
         L.append(f"| {run} | {d['n']:,} | {d['seed']} | {d['solves']} | {d['t_solve']:.1f} s | {d['t_lookup']:.1f} s | "
-                 f"{d['t_sample']:.1f} s |")
+                 f"{d['t_sample']:.1f} s | {d['resolves']} | {d['boundary']} |")
     L += ["", "## Files\n",
           "`samples.parquet`: run, draw, sample, log_w (log p/q; 0 for plain MC), region, shed (some bus at VOLL), "
           "shed_buses. `regions.parquet`: region, lmp_<bus> ($/MWh, all 118 buses), shed_mw, spill_mw, runs. "

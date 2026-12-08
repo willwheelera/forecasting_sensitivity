@@ -157,6 +157,18 @@ A short note on day-ahead forecasts of PG&E customers at different aggregation l
 
 **What we use.** A bus serving 300 MW sits at the floor, so a simple day-ahead forecaster has about 6.5% error per bus. Bus errors are larger than the ISO-wide 3.5% of hodge2013 because they are less aggregated. A 10% bus-level σ is therefore at the high end. Neither paper measures how bus errors are correlated.
 
+## triebe2025 — Triebe et al., Extending load forecasting from zonal aggregates to individual nodes for TSOs, arXiv:2510.14983 (2025)
+
+Point forecasting of MISO hourly net load at zone and bus level with one global additive model (hits-GAM). 37 zones; buses for one anonymous zone (about 100 buses, 0.16 to 37 MWh/h each), Jan 2018 to Sep 2021, test on the first 9 months of 2021. No coordinates or network data. Full summary: `papers/Triebe2025_summary.md`.
+
+- **Top-down fails.** Splitting the zone forecast by historical bus proportions gives bus RMSE 7.88 and MASE 2.06 (worse than seasonal naive); direct bus forecasts give RMSE 0.58, MASE 0.86 (Table 3, p. 15).
+- **Bottom-up works.** Summing bus forecasts matches or beats the direct zone forecast (zone RMSE 17.72 vs 18.68, Table 2, p. 14).
+- **Error co-movement.** On hours with the largest zone errors most bus residuals have the same sign. A few buses are strongly aligned with the zone error, others are large contributors but less aligned, and bus errors can cancel (Figs 7-8, pp. 15-16). Qualitative only.
+
+**What we use.** Supporting evidence that proportional splitting of a zone error is a poor bus error model, and that bus errors share sign within a zone but keep a bus-specific part. This is consistent with our distance correlation plus nugget share.
+
+**Does not do.** No correlation matrix, distance dependence, or nugget share; residuals are of their own forecaster, not ISO forecast errors; one zone only; no joint bus distribution. The authors list error-cancellation uncertainty and spatial patterns as future work (p. 21). Nothing to check our fitted (ell, nug) against.
+
 ## Idea (ours, untested): local-facet expectation
 
 Li's method gives the jump on the far side of a facet; Khanpour's gives the probability of crossing it. Li's ratio test is Khanpour's Appendix B construction along a single ray: G = ∂g/∂d holds Li's rates for every bus direction, and each candidate constraint gives a facet (F_j, τ_j). Combined:
@@ -551,6 +563,320 @@ Summary: `references/summaries/misra2022.md`; text: `references/text/misra2022.t
 - **What it doesn't do:** no LMPs, no timings, no stored solution map, no non-Gaussian or correlated errors. The bound is on the probability of an unseen set, not on mass left out of an integral.
 - **What we use:** confirms the lazy map (solve only on a miss) and the basis region. The 17-of-273 figure is evidence that the regions holding real mass stay few even with 12 uncertain injections. Our differences: the outward search with a stopping rule, region integrals with no counting noise, and gradients with respect to the error model.
 
+## Six papers on OPF under uncertainty (read 2026-11-23)
+
+Read in full by summary agents (brief: `references/summaries/BRIEF_opf.md`). Summaries are in `references/summaries/{bienstock2014,lubin2016,li2019,yi2025,fang2019,roald2023}.md`. The summary of Yi et al. is `yi2025.md`; its BibTeX key is yi2026. Several of these assume a Gaussian error distribution, and the same distribution could be pushed through the OPF to any output (price, cost, violation probability, emissions). So for each paper the question is what it does with the error distribution and whether it tests a wrong or different one.
+
+### What this means for our questions
+
+| Our question | What these papers do | Source |
+|---|---|---|
+| Test a wrong distribution | Only bienstock2014 swaps in other families after fixing the dispatch (Laplace, logistic, Weibull, t, Cauchy), matching mean and sd. yi2026 fits Gaussian mixtures to Cauchy data. fang2019 compares three moment-based settings on CAISO errors | bienstock2014 Fig. 3.8; yi2026 Fig. 4; fang2019 Tables IV–VI |
+| Wrong parameters | Bienstock gives a first-order bound and a 25% sweep; Lubin and Li et al. use uncertainty sets on moments or the mode. All are sweeps or bounds, none a derivative from samples | bienstock2014 eqs. 2.39–2.48; lubin2016 eq. 36–37; li2019 Tables III–IV |
+| Sampling checks | Out-of-sample Monte Carlo of violation frequency in four papers, none with standard errors or solve counts | see each paper |
+| Review | roald2023 lists pointers on propagating error distributions and on wrong distributions | roald2023 Sec. II-D, V, VII-B |
+
+### bienstock2014 — Bienstock, Chertkov, Harnett, chance-constrained optimal power flow: risk-aware network control under uncertainty, SIAM Review 56(3), 461–495 (2014), doi:10.1137/130910312 (arXiv:1209.5779)
+- **Error distribution:** independent Gaussian wind injections (sd 30% of mean on the BPA case), chosen on physical grounds and for tractability. Line-overload chance constraints become a second-order cone program (Lemma 2.4, eq. 2.24). No fit to data is reported.
+- **Wrong distribution tested:** yes. With the dispatch fixed, 10,000 Monte Carlo samples are drawn from Laplace, logistic, Weibull (k = 1.2, 2, 4), t (ν = 2.5) and Cauchy, matched in mean and sd (Cauchy: 95th percentile). Target maximum violation 0.0227; realised: Normal 0.0227, Laplace 0.0297, logistic 0.0132, Weibull k = 1.2 0.0457, k = 2 0.0355, k = 4 0.0216, t 0.0165, Cauchy 0.0276 (Fig. 3.8, p. 31).
+- **Wrong parameters:** first-order bound ε̃ = ε + O(V) + O(M) for relative errors V in variance and M in mean (eqs. 2.39–2.48). Scaling the means by 25% raises the maximum overload probability to 15%; scaling the sds by 25% raises it to under 6% (Fig. 3.9). A data-robust version uses mean and variance sets (eqs. 2.49–2.52).
+- **Test systems:** IEEE 118-bus, 9-bus, Polish cases (2746 buses), BPA (2209 buses, 18 wind sources).
+- **What it doesn't do:** no fit of an error model to forecast-error data, no skew or bias, no load error, no likelihood-ratio estimator, no importance sampling, no standard errors. Wind only, quadratic cost, one period.
+
+### lubin2016 — Lubin, Dvorkin, Backhaus, a robust approach to chance-constrained optimal power flow with renewable generation, IEEE TPWRS 31(5), 3840–3849 (2016), doi:10.1109/TPWRS.2015.2499753 (arXiv:1504.06011)
+- **Error distribution:** Gaussian, independent across farms, zero mean nominally; the mean and variance of each farm may lie in Bertsimas–Sim budget sets (eq. 36–37). The intervals come from a data-driven method (Dvorkin et al.) that fits wind-speed errors to a generalised normal, on BPA hour-ahead forecasts against 5-minute data. No fit check is shown here.
+- **Wrong parameters:** central. Sweeping the budget Γ changes realised cost from 112.2 M$ (Γ = 0) to 108.7 M$ (Γ = 0.6, minimum) and 114.9 M$ (Γ = 1) against 115.6 M$ for deterministic OPF (Table I, p. 7). Ramp-violating generators: 11 (Γ = 0), 4 (0.2), 2 (1), 39 deterministic.
+- **Wrong distribution tested:** no; the Gaussian form is kept and only the moments vary. The authors say the sets have no rigorous probabilistic interpretation (p. 5).
+- **Sampling check:** quasi-static simulation of four months of realised 5-minute data; violation frequencies compared with ε (about 0.013 on line 1813 against 0.0025). No standard errors.
+- **Test system:** BPA, 2209 buses, 24 wind farms.
+- **What it doesn't do:** no heavy-tailed or skewed families, no rare-event estimation, no output change per unit change in a parameter. Γ is tuned on realised cost, not tied to estimated year-to-year changes.
+
+### li2019 — Li, Jiang, Mathieu, distributionally robust chance-constrained optimal power flow assuming unimodal distributions with misspecified modes, IEEE TCNS 6(3), 1223–1234 (2019), doi:10.1109/TCNS.2019.2930872 (arXiv:1809.07254)
+- **Error distribution:** no parametric family. The chance constraint must hold for every distribution with given mean and second moment, α-unimodal, with the mode anywhere in a set Ξ estimated from data (eqs. 4–6, 9–10, p. 3–4). Wind errors, 10,000 samples from an MCMC mechanism based on German data; unimodality is checked only by histograms (15 bins; at 30 bins they are no longer unimodal, Fig. 4).
+- **Wrong distribution tested:** the mode estimate is the misspecified quantity. The fixed-mode solution varies strongly with the mode estimate (Table III), and the minimum joint reliability drops to 82.60% against 99.46% for moments only and about 95.6–95.7% for the mode-set version (Table IV, as read from garbled columns).
+- **Sampling check:** 20 samples of 5000 errors, min, mean and max reliability reported; moments treated as exact.
+- **Test system:** modified IEEE 30-bus, ε = 5%, two wind plants.
+- **What it doesn't do:** no parametric tails (Student-t, skew-t), no sensitivity to parameters, no shedding probabilities, no standard errors or solve counts.
+
+### yi2026 — Yi, Maldonado, Subramanyam, chance-constrained DC optimal power flow using constraint-informed statistical estimation, arXiv:2508.21687 (v2, March 2026)
+Summary file: `references/summaries/yi2025.md`.
+- **Error distribution:** instead of fitting a |B|-dimensional distribution, it fits Gaussian mixtures (EM, K chosen by BIC) to the 1-D aggregate error Ω = 1ᵀξ and the 2-D line errors that enter the constraints (eqs. 1, 12–17). For a Gaussian the two routes coincide (Sec. III-C).
+- **Different distribution tested:** yes. Synthetic Gaussian and Cauchy data, and NordPool wind errors (15 days, 1,440 samples). For Cauchy the classical fit-then-transform BIC is 44009 (K = 9) against 8986 (K = 4); NordPool 5722 against 5517 (Table III). Worst-case out-of-sample violation at ε = 0.05 is about 0.2 (classical) against just under 0.1 (Fig. 4, p. 9). The classical method is infeasible in all 10 runs on the Polish system.
+- **Sampling check:** violation frequency on a 2,000-sample holdout, over 10 synthetic datasets. No standard errors.
+- **Test systems:** IEEE 118-bus, Polish 2746-bus.
+- **What it doesn't do:** load error is deterministic (wind only), no sensitivity to distribution parameters, no skew-t, no shedding, no reweighting. The mixture constraints need tied covariances and zero-mean components, which may hurt for skewed data.
+
+### fang2019 — Fang, Hodge, Du, Kang, Li, introducing uncertainty components in locational marginal prices for pricing wind power and load uncertainties, IEEE TPWRS 34(3), 2013–2024 (2019), doi:10.1109/TPWRS.2018.2881131
+- **Error distribution:** only the mean and covariance of wind and load errors enter. The chance-constraint tightening is K_ε = Φ⁻¹(1 − ε) for Gaussian (Eq. 23), √((1 − ε)/ε) for any distribution (Eq. 26) and √(1/(2ε)) for any symmetric one (Eq. 27). Mean, sd and correlation (0.836 for wind) come from one year (8760 h) of CAISO hourly errors. No family is fitted and there is no goodness-of-fit check.
+- **Different distribution tested:** yes, as three assumptions. Realised flows and generator outputs from the CAISO errors give violation probabilities for each (Tables IV–VI, Figs. 4–6, 9–11). Reserve revenue rises from $1,095.5 (Gaussian) to $4,139.7 (distributionally robust), +277.9%. The authors note the robust answer can be over-conservative.
+- **Output:** uncertainty-contained LMPs, the usual LMP plus a line-overload term and a generator-limit term (Eq. 32). They are dual variables of the chance-constrained model and depend on the distribution only through K_ε, Σ and the error-sd ratios. They are not a distribution of realised prices.
+- **Test systems:** PJM 5-bus (300 MW wind at B and C, ε = 5%) and IEEE 118-bus.
+- **What it doesn't do:** no Student-t or skew, no parameter perturbation or derivative, no shedding or importance sampling, no standard errors or solve counts.
+
+### roald2023 — Roald, Pozo, Papavasiliou, Molzahn, Kazempour, Conejo, power systems optimization under uncertainty: a review of methods and applications, Electric Power Systems Research 214, 108725 (2023), doi:10.1016/j.epsr.2022.108725
+- **Content:** a review with no new results. Ambiguity sets are moment-based (inexact moments, unimodality) or metric-based (Wasserstein); a bigger set is more conservative (Sec. III-C, VII-B). Short-term renewable variation "may be well represented by a Gaussian", long-term Weibull (Sec. II-C).
+- **Propagation:** Sec. II-D says input uncertainty is easier to estimate than output uncertainty, and that propagation is hard even for linear models. If ξ is multivariate normal and enters linearly, outputs are normal (Sec. II-E).
+- **Checking a solution:** out-of-sample evaluation (eq. 33, pp. 16–17) compares in-sample and out-of-sample cost on K ≫ M unseen samples. Sec. IV-D notes empirical and true violation probabilities can differ. Sec. XIV calls solution evaluation "vitally important" for judging which modelling assumptions are reasonable.
+- **Pointers (as printed):** wrong distribution, refs 137–146 and 10–11 (Lubin et al., Wang, Zhang, Mieth, Wasserstein papers, Esteban-Perez and Morales); propagation and sampling, refs 30, 31, 69, 68, 33, 76. Not read by us.
+- **What it doesn't do:** no propagation of an error distribution to a specific output, no sensitivity or reweighting, no rare-event estimation beyond a mention of importance-sampling-inspired scenario selection.
+
+## Nineteen papers on propagating and misspecifying error distributions (read 2026-11-23)
+
+Read in full by summary agents. Summaries are in `references/summaries/{ordoudis2016,lowery2012,hobbs1999,schellenberg2005,li2007,bo2012,sundar2019,muhlpfordt2019,gonzalezcastellanos2021,zhang2013,bruninx2014,hou2020,mieth2018,xie2020,ranaweera1997,douglas1998,billinton2008,mcgarrigle2015,wang2016}.md`; each ends with a claim check against the reason we listed the paper (`lit_shortlist.md`). Any propagated quantity counts the same (cost, violations, prices, reserves). The question for each paper is which property of the error distribution it changes, and how much the output moves.
+
+### What this means for our questions
+
+| Paper | What is propagated | Property varied | Outcome | Effect size |
+|---|---|---|---|---|
+| ordoudis2016 | Beta wind power through day-ahead and balancing clearing | mean, variance, spatial correlation (each × 0.6–1.4) | system cost, expected profits | mean +40%: cost +11.7% (ConvD), +6% (ImpD), +2.5% (StochD); mean −40%: +3.2%, +1.8%, +1.7%; variance flat for ConvD and ImpD (Figs. 1–2) |
+| lowery2012 | wind error scenario trees through stochastic UC | variance, skew, kurtosis (× 0.5, × 2); not the mean | system cost | variance the largest single factor; no numbers in the text |
+| hobbs1999 | rescaled real load-forecast errors through deterministic UC | error scale and sign (one scalar λ) | production cost | +0.1–0.25% at MAPE 3%, +0.35–0.85% at MAPE 5%; under-forecasts cost 1.5–4× more than over-forecasts |
+| schellenberg2005 | Gaussian or gamma load through a linearised OPF (cumulants) | family, but as two separate demonstrations | generator output, flows, voltages, cost | not compared |
+| li2007 | deterministic load sweep through DCOPF | none (load level) | LMPs | step at Bus B load 346.50–347.25 MW |
+| bo2012 | normal load through the AC LMP–load curve | sd (5%, 3%, 1% of load) | LMP distribution | E[LMP] 20.78 vs deterministic 22.03 $/MWh at 730 MW; 25.13 vs 24.01 at 900 MW |
+| sundar2019 | Gaussian-designed CC-UC dispatch, tested under other families | family (Laplace, logistic, Weibull) at matched mean and sd | maximum violation probability | worst Weibull k = 1.2: lines 0.2531%, generators 0.0212%, against targets 10% and 1% |
+| muhlpfordt2019 | Beta/Normal loads through CC AC-OPF by polynomial chaos | sd (× 0.5, 1, 1.5); family (uniform, Beta(3,3)) at matched moments | constraint satisfaction, AC power-flow accuracy | satisfaction above 95% at 0.5 s, below the 85% target at 1.5 s; target met only for the right family; figures only |
+| gonzalezcastellanos2021 | Gaussian and truncated-normal wind errors through a CC market | symmetric vs asymmetric treatment; mean set to zero | LMPs, reserve prices, payments | up to 9% lower consumer payments with asymmetric node-to-node policy |
+| zhang2013 | wind power through economic dispatch | family (versatile, Gaussian, Beta) | schedule, cost | $1.04 per 10-min interval at forecast 0.2 p.u.; schedules otherwise in figures only |
+| bruninx2014 | wind errors through quantile reserve sizing | family (Gaussian, beta, α-stable) | realised vs design reliability | Gaussian under-covers above design reliability about 60%; Table I not extractable |
+| hou2020 | Gaussian-form CC-OPF tuned on samples | family (Gaussian vs mixture plus uniform) | violation frequency, cost | tuned s 1.3376 vs Gaussian 1.2816 at ε = 0.10; 2.2844 vs 2.3263 at ε = 0.01 |
+| mieth2018 | Gaussian net load through CC AC OPF on a radial feeder | variance (three out-of-sample shifts) | voltage violation frequency | roughly 2.0–4.0% at target 3% and 3.5–6.0% at target 5% (read from Fig. 6) |
+| xie2020 | wind through stochastic UC, posterior predictive vs plug-in | estimation error in the mean (m = 1, 5, 10 days of history) | expected cost | savings 8.8–15.4% (6-bus); 118-bus 8.22–20.59% at m = 1, 0.11–2.60% at m = 10 |
+| ranaweera1997 | Normal or Uniform load error (mean zero) through UC and dispatch, 20-unit system | sd (1, 2, 3, 5% of load); Normal vs Uniform at the same sd | monthly operating cost | cutting sd from 5% to 1% saves about 0.3% of operating cost (summer); table values not recoverable |
+| douglas1998 | Bayesian Normal load forecast, three-point discretisation, through production-cost simulation | sd, only through lead time and season | expected cost of uncertainty, $/MWh (a price adder, not a market price) | figures only; at most 1% of production cost |
+| billinton2008 | Normal peak-load error through sequential Monte Carlo reliability simulation | sd (0, 5, 10% of forecast peak); bus load correlation | loss of load and energy not supplied | sd 10% raises indices by over 150% (HLI) and 50–100% (HLII) against sd 0 |
+| mcgarrigle2015 | ARMA wind forecast errors through day-ahead UC (Irish system, PLEXOS) | error size (MAE 2–10%) | cost, curtailment, OCGT dispatch; no prices | MAE 8% to 4%: cost 1.64% lower (deterministic), 0.50% (stochastic) |
+| wang2016 | wind forecasts moved toward the actual by set percentages through multi-timescale UC (118-bus) | forecast quality (20–100% improvement); the method is not stated | production cost, curtailment, reliability | cost down 0.50–5.84% at penetration levels 14–15 (about 40–52% wind) penetration; no prices |
+
+- **Bias.** Only ordoudis2016 and xie2020 move the mean on its own; bienstock2014 (above) scales the means. Each finds the mean error the larger effect, or a large one. hobbs1999 has no separate bias test, but under-forecast days carry most of its penalty. lowery2012, sundar2019, muhlpfordt2019, mieth2018, hou2020 and gonzalezcastellanos2021 hold the mean fixed (most at zero).
+- **Family.** sundar2019, muhlpfordt2019, hou2020, zhang2013 and bruninx2014 change the family. Effects show up in violation rates and reserve coverage; sundar2019's stay far below target.
+- **Spread.** mieth2018 and muhlpfordt2019 find violation rates sensitive to the sd; ordoudis2016 finds cost insensitive to the variance except under stochastic clearing.
+- **The five added later (ranaweera1997, douglas1998, billinton2008, mcgarrigle2015, wang2016) never vary the bias.** The first four hold the error mean at zero by construction (mcgarrigle2015 also rescales the median forecast to the actual annual capacity factor); wang2016 does not say which moments its "improvement" changes, so we cannot say bias is held fixed. All five vary the error size and report cost or reliability.
+- **Prices.** None of the five reports market prices. mcgarrigle2015 cites Higgins et al. 2014 (its ref. [28]) for scaled errors and market prices; not read.
+- **Sampling checks.** None reports Monte Carlo standard errors; hobbs1999 gives regression standard errors and p-values. ranaweera1997 uses about 500 samples per month, billinton2008 8000–20,000 simulated years, mcgarrigle2015 ten runs per accuracy level, wang2016 one simulated year per case; none gives standard errors for the effect sizes (mcgarrigle2015 shows standard deviations for total cost only).
+
+### ordoudis2016 — Ordoudis, Pinson, impact of renewable energy forecast imperfections on market-clearing outcomes, ENERGYCON 2016, doi:10.1109/ENERGYCON.2016.7513962
+- **Key results:** wind output Beta with realised μ* = 0.55, σ²* = 0.05, ρ* = 0.35; the estimated mean, variance or correlation is scaled by ε ∈ {0.6, …, 1.4} (p. 3). Cost is minimal at ε = 1. Mean overestimated by 40%: cost +11.7% (ConvD), +6% (ImpD), +2.5% (StochD); underestimated by 40%: +3.2%, +1.8%, +1.7% (Fig. 1, p. 4). Variance mismatch leaves ConvD and ImpD cost unchanged; StochD is sensitive (Fig. 2). Under StochD a 10% mean overestimate gives Unit 2 negative expected profit (Figs. 4–5, p. 5).
+- **What we use:** a direct mean-versus-variance comparison on market cost; overestimation is worse, driven by shedding at $1000/MWh.
+- **What it doesn't do:** only mean, variance and spatial correlation are tested, on wind not load. Perturbation sizes are multiplicative and not matched in a common unit. One system (IEEE RTS), 1000 scenarios, no standard errors, no skew or tails.
+- **Claim check:** partly supported. The mean dominates cost and cost recovery, but only against variance and correlation.
+
+### lowery2012 — Lowery, O'Malley, impact of wind forecast error statistics upon unit commitment, IEEE TSTE 3(4), 760–768 (2012), doi:10.1109/TSTE.2012.2210150
+- **Key results:** moment-matched scenario trees fed to WILMAR stochastic UC on a 2020 Irish system (6000 MW wind). Variance has the largest individual impact (abstract; conclusion p. 767). Variance plus skew without kurtosis gives the highest cost of the three Case I runs (Fig. 3, p. 764). A 25% variance overestimate costs about the same as the true value (p. 766). Kurtosis misstatement "will exacerbate the effects of inaccurate variance" (p. 765). No cost numbers are in the text.
+- **What we use:** ranking of variance, skew and kurtosis for an operating outcome.
+- **What it doesn't do:** the mean is never varied (the forecast is the tree centre). Skew and kurtosis are not shown to be negligible. Few scenarios per stage, one system, no standard errors.
+- **Claim check:** partly supported. Variance matters most; "skew and kurtosis matter little" is not supported.
+
+### hobbs1999 — Hobbs, Jitprapaikulsarn, Konda, Chankong, Loparo, Maratukulam, analysis of the value for unit commitment of improved load forecasts, IEEE TPWRS 14(4), 1342–1348 (1999), doi:10.1109/59.801894
+- **Key results:** forecasts LF' = LT + λ(LF − LT), λ from −2 to 2 (Eq. 1, p. 1343). Cost penalty +0.1% to +0.25% at MAPE 3% and +0.35% to +0.85% at MAPE 5% (Fig. 3, pp. 1345–1346); a 1% MAPE change costs 0.12–0.3% of variable cost. Under-forecasts cost 1.5 to 4 times more than over-forecasts for MAPE 3–5% (Eqs. 2–3); 65% of the penalty falls on under-forecast days at MAPE 5.4% (Fig. 5, p. 1347). Under 5% of days give half the annual penalty (Fig. 4).
+- **What we use:** real load-forecast errors, about 440 days per utility; the over/under asymmetry.
+- **What it doesn't do:** no separate mean shift: λ scales the whole error series, so bias and spread move together. Deterministic UC only.
+- **Claim check:** partly supported. Accuracy value is direct; bias only through the post-hoc over/under split.
+
+### schellenberg2005 — Schellenberg, Rosehart, Aguado, cumulant-based probabilistic optimal power flow (P-OPF) with Gaussian and gamma distributions, IEEE TPWRS 20(2), 773–781 (2005), doi:10.1109/TPWRS.2005.846184
+- **Key results:** load cumulants mapped through the inverse Hessian of the interior-point problem (Eq. 34), output densities by Gram–Charlier/Edgeworth series (Eqs. 1, 14–18). Gaussian loads: means within 1% of Monte Carlo on the 9-bus case and 1.5% on the 118-bus case, variances within 2–8.01%. Gamma loads (9-bus only) give lopsided output densities that Gaussian methods "would be unable to accurately model" (p. 778).
+- **What we use:** a cumulant propagation method for non-Gaussian loads.
+- **What it doesn't do:** Gaussian and gamma are separate demonstrations, not compared on the same output. Linearisation at one operating point, so switches of the active set are not captured.
+- **Claim check:** not supported. It computes no LMPs and makes no Gaussian-versus-gamma comparison.
+
+### li2007 — Li, Bo, DCOPF-based LMP simulation: algorithm, comparison with ACOPF, and sensitivity, IEEE TPWRS 22(4), 1475–1485 (2007), doi:10.1109/TPWRS.2007.907924
+- **Key results:** PJM 5-bus load swept 1.0–1.3 p.u. in 0.0025 steps (Sundance at $35/MWh). LMPs jump at critical load levels where the marginal unit changes (Fig. 12: step at Bus B load 346.50 to 347.25 MW). Lossless: LMP unchanged for small demand changes with no new marginal unit; with losses, linear between steps (Secs. V.C, VI.B). The step also occurs under ACOPF.
+- **What we use:** the observation behind our piecewise-constant prices, on the same PJM 5-bus system.
+- **What it doesn't do:** no theorem; load is deterministic.
+- **Claim check:** partly supported. Step-wise LMPs are an observation with a numerical example, not a proof; piecewise constant only without losses.
+
+### bo2012 — Bo, Li, probabilistic LMP forecasting under AC optimal power flow framework: theory and applications, Electric Power Systems Research 88, 16–24 (2012), doi:10.1016/j.epsr.2012.01.013
+- **Key results:** normal load, sd 5% of mean (Eqs. 1–3), pushed through a piecewise-linear AC LMP–load curve (Eqs. 4–5). The LMP is a mixed random variable; CDF Eqs. 7–14, PDF Eq. 15, E[LMP] Eqs. 16–19, derivative of E[LMP] in the forecast mean Eq. 20. Modified PJM 5-bus, Bus B at 730 MW: 25.11% in 15.0–15.3, 30.88% in 22.0–22.1, 39.42% in 23.9–24.1 $/MWh (Table 3). E[LMP] 20.78 vs deterministic 22.03 $/MWh at 730 MW, 25.13 vs 24.01 at 900 MW (Table 4).
+- **What we use:** an analytic 1-D precedent for exact expectations of a step-wise price, and a derivative in the forecast mean (Eq. 20), which is the bias parameter in our terms.
+- **What it doesn't do:** one normal law; sd changed only across three cases (Sec. 4.1.5); no Monte Carlo check; single scalar load.
+- **Claim check:** supported. "A single normal distribution does not fit well the actual distribution of probabilistic LMP."
+
+### sundar2019 — Sundar, Nagarajan, Roald, Misra, Bent, Bienstock, chance-constrained unit commitment with N-1 security and wind uncertainty, IEEE TCNS 6(3) (2019), doi:10.1109/TCNS.2019.2919210 (arXiv:1703.05206)
+- **Key results:** Gaussian wind deviations, SOC chance constraints with targets 1% (generators) and 10% (lines). Out of sample on 1000 draws from each family, mean and sd matched to the fitted normal (Table III, p. 9), maximum violation (%): Laplace 0.0052 / 0.0910, logistic 0.0015 / 0.0732, Weibull k = 1.2 0.0212 / 0.2531, k = 2 0.0181 / 0.1999 (generators / lines).
+- **What we use:** an out-of-sample family test with matched first two moments.
+- **What it doesn't do:** no mean error and no skewed family; violations stay far below target, and the in-sample Gaussian rate is not reported. 1000 draws, no standard errors.
+- **Claim check:** partly supported. Violations change across families, but the size of the change is not shown to matter.
+
+### muhlpfordt2019 — Mühlpfordt, Roald, Hagenmeyer, Faulwasser, Misra, chance-constrained AC optimal power flow: a polynomial chaos approach, IEEE TPWRS 34(6) (2019), doi:10.1109/TPWRS.2019.2918363 (arXiv:1903.11337)
+- **Key results:** moment-based chance constraints with λ_Φ(ε) = Φ⁻¹(1 − ε) used as a heuristic for non-Gaussian outputs (Sec. IV, pp. 5–6). Out of sample on 10,000 draws (Sec. V-C, pp. 8–9, Table VI): with sd scaled to 0.5 s, s, 1.5 s, AC power-flow error stays near 1E-6 but constraint satisfaction falls as s grows (above 95% at 0.5 s); with uniform or Beta(3,3) at matched moments, the 0.85 target is met only when the true and modelled laws coincide.
+- **What we use:** a family-versus-sd comparison on constraint satisfaction.
+- **What it doesn't do:** the mean is not perturbed; effects are read from figures; sd changes of ±50%.
+- **Claim check:** partly supported. "More sensitive to the family than to the parameters" refers to AC power-flow accuracy; violation probability is sensitive to the sd.
+
+### gonzalezcastellanos2021 — Gonzalez-Castellanos, Hinneck, Mieth, Pozo, Dvorkin, electricity and reserve pricing in chance-constrained electricity markets with asymmetric balancing reserve policies, arXiv:2106.05999 (2021)
+- **Key results:** errors split into one-sided parts with E[ω⁺] = −E[ω⁻] = μ_u; any systematic error is assumed corrected so the imbalance is zero-mean (Eqs. 1–3). Chebyshev tightening √((1 − ε)/ε) ≈ 9.95 at 1 − ε = 0.99. Asymmetric balancing prices carry a term in μ_u (Eqs. 10b–10c, 16d–16e). Up to 9% lower consumer payments under asymmetric node-to-node policy (Table IV, Fig. 4). IEEE 118-bus, 11 wind farms, ENTSO-E 2020 sds.
+- **What we use:** price formulas in which a one-sided error mean enters; Fig. 1 shows a strongly skewed Italian wind node.
+- **What it doesn't do:** the error is zero-mean by assumption; no wrong-distribution test; skew comes from truncation, not from fitted skewness.
+- **Claim check:** partly supported. Skew motivates the model; bias is only a remark.
+
+### zhang2013 — Zhang, Sun, Gao, Lin, Cheng, a versatile probability distribution model for wind power forecast errors and its application in economic dispatch, IEEE TPWRS 28(3), 3114–3125 (2013), doi:10.1109/TPWRS.2013.2249596
+- **Key results:** versatile, Gaussian and Beta laws fitted per forecast bin (25 bins) to one 150 MW farm's 2008 data; CDF RMSE "much smaller" for versatile (Table II, p. 3118, numbers not extracted). Dispatch with versatile is "almost the same" as with the empirical law; Gaussian and Beta schedules "have errors" (Figs. 4–5). At forecast 0.2 p.u. versatile saves $1.04 per 10-min interval over Gaussian (p. 3121).
+- **What we use:** an example of the family changing a dispatch.
+- **What it doesn't do:** one cost number at one forecast level; the benchmark is the in-sample histogram; no parameter perturbation; no network.
+- **Claim check:** partly supported. Family changes dispatch, but cost evidence is one number.
+
+### bruninx2014 — Bruninx, Delarue, a statistical description of the error on wind power forecasts for probabilistic reserve sizing, IEEE TSTE 5(3), 995–1001 (2014), doi:10.1109/TSTE.2014.2320193
+- **Key results:** Belgian wind errors in 40 bins: bias per bin −0.0388 to 0.0448 p.u. (average 0.0034), kurtosis 2.6257 to 16.5707; fitted stable α 1.012 to 2, average 1.638 (p. 999). Reserves sized as quantiles at a design reliability; on 58,407 samples the Gaussian meets the design level only at about 60% and below, the stable law at higher levels (Table I, p. 1001).
+- **What we use:** evidence of nonzero bias and heavy tails in day-ahead wind errors; Gaussian reserve quantiles under-cover.
+- **What it doesn't do:** no reserve MW or cost by family in the text; reliability checked on the fitting data; even the stable fit misses the 99th percentile.
+- **Claim check:** partly supported. Supported as a reliability shortfall, not as a change in reserve size or cost.
+
+### hou2020 — Hou, Roald, chance constraint tuning for optimal power flow, PMAPS 2020, doi:10.1109/PMAPS47429.2020.9183552 (arXiv:2005.13428)
+- **Key results:** replace Φ⁻¹(1 − ε) by a safety parameter s (Eq. 9), tuned by bisection on sampled violation frequency (Eqs. 10–13). RTS-96 24-bus, 20 replications, 10,000 tuning and 100,000 test samples (Table I): non-Gaussian data give s = 1.3376 / 1.6677 / 2.2844 against Gaussian 1.2816 / 1.6449 / 2.3263 at ε = 0.10 / 0.05 / 0.01, with test violation 0.1007 / 0.0495 / 0.0095.
+- **What we use:** sampled violation frequency as the measure of a wrong family.
+- **What it doesn't do:** the untuned Gaussian s is never run on the non-Gaussian data, so the size of the error is not stated; zero mean; no standard errors.
+- **Claim check:** partly supported. It corrects the safety parameter; the effect of the wrong assumption is only implied by the s values.
+
+### mieth2018 — Mieth, Dvorkin, data-driven distributionally robust optimal power flow for distribution systems, IEEE Control Syst. Lett. 2(3) (2018), doi:10.1109/LCSYS.2018.2836870 (arXiv:1803.04912)
+- **Key results:** zero-mean Gaussian net-load errors; variance from N = 100 samples with a chi-square interval (Eq. 20); worst-case variance in cost and chance constraints (Eq. 22). Out of sample, the true variance is moved by 0.2δ, 0.5δ, 0.8δ toward the interval's upper end (Fig. 5, p. 4), 750 samples each. The plain chance-constrained OPF violates its limit in all cases except when the variance is right; violations about 2.0–4.0% at target 3% and 3.5–6.0% at target 5% (read from Fig. 6).
+- **What we use:** violation frequency against the size of a variance error.
+- **What it doesn't do:** the mean is fixed at zero; the true law is always Gaussian; three variance points; synthetic data; no standard errors.
+- **Claim check:** supported, with the true law moved only in variance.
+
+### xie2020 — Xie, Yi, Zhou, Wang, data-driven stochastic optimization for power grids scheduling under high wind penetration, Energy Systems 14(1) (2021), doi:10.1007/s12667-021-00486-0 (arXiv:2002.00275)
+- **Key results:** scenarios drawn from the posterior predictive N(x̄, (1 + 1/m)φ²) instead of the plug-in N(x̄, φ²), with the mean estimated from m days and φ known (Sec. 5.1.1, p. 14). 6-bus, m = 1: savings 8.8% / 14.1% / 15.4% for φ = 5 / 10 / 20% of μ (Table 6). 118-bus: 8.22–20.59% at m = 1, 1.26–12.36% at m = 5, 0.11–2.60% at m = 10 (Table 9, p. 20). Shedding at $3500/MWh.
+- **What we use:** a cost effect of estimation error in the mean, shrinking as history grows.
+- **What it doesn't do:** no distribution of the outcome over parameter draws; normal with known φ; loads deterministic; no standard errors.
+- **Claim check:** supported.
+
+### ranaweera1997 — Ranaweera, Karady, Farmer, economic impact analysis of load forecasting, IEEE TPWRS 12(3), 1388–1392 (1997), doi:10.1109/59.630486
+- **Key results:** forecast = actual + R(0, σ), R Normal or Uniform, σ = 1, 2, 3, 5% of hourly load (p. 1388, Sec. 3.1 p. 1390). UC scheduled on the forecast, dispatched against the actual load, generic 20-unit system with Arizona loads; outcome is cost with forecast UC minus cost with actual-load UC. Summer month: cutting σ from 5% to 1% saves about 0.3% of operating cost (p. 1390; optimal cost $4.4e6 summer, $2.68e6 winter). The impact is Normal; about 500 samples per month suffice. Yearly impact rises slowly with σ and then sharply past a break point (Fig. 5).
+- **What we use:** an early cost-versus-error-sd study with Monte Carlo.
+- **What it doesn't do:** "the mean value of this distribution is zero" (p. 1388), so no bias; no heavy tails or fitted family; cost only, no prices. Table 2 values are not recoverable from the text; no standard errors reported.
+- **Claim check:** partly supported. Cost against error sd is estimated by simulation; the family comparison is Normal against Uniform only.
+
+### douglas1998 — Douglas, Breipohl, Lee, Adapa, risk due to load forecast uncertainty in short term power system planning, IEEE TPWRS 13(4), 1493–1499 (1998), doi:10.1109/59.736296
+- **Key results:** hourly load Normal with Bayesian forecast mean and sd (Sec. III B, p. 1496), cut into three strata with probabilities 0.2, 0.6, 0.2 (low, medium, high = f − 1.39 s, f, f + 1.39 s, eq. 4). The expected cost of uncertainty is the best fixed commitment's expected cost minus the clairvoyant expected cost (eqs. 5–7, p. 1497), an upper bound; the true value is about 15% lower and under 1% of production cost (p. 1498). A price adder follows from it (eq. 8, 30% margin). Temperature-forecast sd grows with lead time in winter and flattens after day 2–3 in other seasons (Figs. 2–5). Results are in Figs. 10–13 only, in $/MWh against lead time.
+- **What we use:** a load-error distribution carried to a cost risk measure in $/MWh; temperature uncertainty as a source of load error.
+- **What it doesn't do:** no wrong or alternative distributions; only the sd moves, through lead time and season. Nine simulations per horizon, no sampling error, no market prices.
+- **Claim check:** partly supported. It propagates a Bayesian Normal load forecast to cost risk; it does not compare distributions.
+
+### billinton2008 — Billinton, Huang, effects of load forecast uncertainty on bulk electric system reliability evaluation, IEEE TPWRS 23(2), 418–425 (2008), doi:10.1109/TPWRS.2008.920078
+- **Key results:** Normal peak-load error, mean the forecast, sd 0, 5, 10% (Sec. II, pp. 418–419), sampled by a tabulated inverse CDF with M = 500 intervals; bus correlation by Cholesky. RBTS, 20,000 simulated years (generation only, HLI) and 8000 (composite, HLII). Zero-loss-of-load years: 62.15%, 57.63%, 55.67% at sd 0, 5, 10% (p. 420). The sd 10% case raises indices over 150% (HLI) and 50–100% (HLII) (p. 420). Largest ENS 1860, 2160, 10,920 MWh/yr at sd 0, 5, 10% (p. 421). Fully correlated buses give the largest indices (Table VII, p. 424).
+- **What we use:** shedding (loss of load) as a function of the error sd; Normal is "the most common practice" because data are too scarce to fit (p. 418).
+- **What it doesn't do:** annual peak planning, not day-ahead; the mean is the forecast, so no bias; no other family; no prices. No standard errors; most table values are not in the text.
+- **Claim check:** partly supported. Normal only, indices grow with sd; the load is a discretised Normal (M = 500), and bus correlation is also varied.
+
+### mcgarrigle2015 — Mc Garrigle, Leahy, quantifying the value of improved wind energy forecasts in a pool-based electricity market, Renewable Energy 80, 517–524 (2015), doi:10.1016/j.renene.2015.02.023
+- **Key results:** ARMA errors X(t) = aX(t−1) + Z(t) + bZ(t−1), Z Normal, a = 0.99, b = −0.1 (Eq. 4, p. 520); only the noise sd s_z is varied (0.390 to 2.695 for MAE 2 to 10%). Errors are added to actual wind, clipped to 0–100% capacity, and the median forecast is rescaled to hit the MAE and the actual annual capacity factor (p. 521), so the annual mean error is forced to zero. Stochastic scheduling uses five empirical quantiles (5, 27.4, 50, 72.6, 95%). MAE 8% to 4%: total cost 1.64% lower (deterministic), 0.50% (stochastic), about EUR 4.5 m and EUR 1.2 m per year per MAE point (p. 523); curtailment 8% to 7.25%; OCGT generation down 23% (deterministic) and 8% (stochastic). Stochastic over deterministic at today's accuracy saves 2.46%. Ten runs per level.
+- **What we use:** a study that scales error size and measures a market outcome, with a non-Gaussian-aware stochastic scheduler.
+- **What it doesn't do:** no bias, skew or tail variation; the stochastic UC is told the true quantiles, so no misspecification; no standard errors beyond total cost.
+- **Claim check:** not supported for prices. It reports cost, curtailment, dispatch and OCGT starts, no LMPs. The introduction (p. 518) cites Higgins et al. 2014 (its ref. [28]) for scaling errors and market prices; not read.
+
+### wang2016 — Wang, Brancucci Martinez-Anido, Wu, Florita, Hodge, quantifying the economic and grid reliability impacts of improved wind power forecasting, IEEE TSTE 7(4), 1525–1537 (2016), doi:10.1109/TSTE.2016.2560628
+- **Key results:** PLEXOS day-ahead UC, 4-hour-ahead UC and real-time dispatch for a year on a modified IEEE 118-bus system with CAISO, ISO-NE and MISO mixes, 15 wind penetrations (5.87–51.64%), forecasts improved by 20–100% (270 runs). The forecast is moved toward the actual "in the fashion of uniform improvements" (Sec. II, p. 1526); no formula is given. Cost reduction (Table VI, p. 1531): CAISO #14 (about 40% wind) 1.40% at 20% improvement, 5.84% at 100%; MISO #15 0.94% to 4.33%; ISO-NE #15 0.50% to 2.25%. At low penetration 0.05–0.80% and non-monotone, within the 0.1% MIP gap. Cost reduction per MWh of wind 0.03–3.56 $/MWh (Table VII). One-week FESTIV run (CAISO #14), 40% improvement: CPS2 violations 52 to 43 (Table XV).
+- **What we use:** a cost-versus-forecast-quality study across penetration levels.
+- **What it doesn't do:** RMSE is the only error statistic; the text does not say which moments change or whether bias is kept. LMPs are shown only to validate PLEXOS against FESTIV on one day. One simulated year per case, no standard errors. Isolated system, so savings are likely overstated.
+- **Claim check:** partly supported. Cite as "forecast quality improved by set percentages"; do not call it error-sd scaling or say bias is held fixed.
+
+## Fifteen method papers (read 2026-11-23)
+
+Read in full by summary agents. Summaries are in `references/summaries/{sun2011,glynn1990,hesterberg1995,flanders1973,hong2010,uryasev1994,vehtari2024,stock1998,patton2011,fayherriot1979,cheng2004,chetty2014,pesaran2007,lang2020}.md`; each ends with a claim check against the reason we listed the paper (`lit_shortlist.md`).
+
+### What this means for our questions
+
+| Paper | Method | What we cite it for | Limit for our use |
+|---|---|---|---|
+| sun2011 | nested simulation for the variance of a conditional expectation | unbiased ANOVA estimator (Eqs. 8–9) and optimal inner size n* (Eq. 12) | our R* omits the +1 and the kurtosis term of n* |
+| glynn1990 | likelihood-ratio (score) gradient | standard exposition, Eqs. 3.1–3.7 | not the origin; credits Rubinstein 1986 and Reiman–Weiss 1989 |
+| hesterberg1995 | defensive mixture importance sampling | weight bound W ≤ 1/λ (Eq. 6.2) | recommends integration or regression estimates, not the plain ratio estimate |
+| flanders1973 | differentiation under the integral with moving boundaries | plane and space rules (3.3), (4.1), general (7.2) | smooth boundaries; corners not treated |
+| hong2010 | probability sensitivity as a conditional expectation on the boundary | representation p_y' = −f(y, θ) E[L' \| L = y] (Eqs. 1–2) | the estimator needs a nonzero pathwise L', which is zero a.e. for LMPs |
+| uryasev1994 | derivative of a probability over a set given by k inequalities | Theorem 3.1 (eq. 54, p. 216): volume term minus facet surface integrals, corners allowed | bounded set (A2) and linearly independent active gradients (A7); price regions are unbounded; expectations of prices are our inference |
+| vehtari2024 | Pareto-smoothed importance sampling | k̂ thresholds 0.7 and min(1 − 1/log10 S, 0.7) | does not state that ESS can look healthy while the estimate is wrong |
+| stock1998 | median-unbiased estimation of a small parameter variance | pile-up at zero (Table 1) | median-unbiased removes the bias, not the zeros |
+| patton2011 | loss functions robust to a noisy volatility proxy | ranking under MSE and QLIKE (Prop. 1) | no formula for correcting MSE levels for proxy noise; points to Andersen, Bollerslev and Meddahi (2005), unread |
+| fayherriot1979 | area-level model, between-area variance by a weighted moment equation | noise-corrected dispersion and truncation at zero | weighted (eq. 2.21), not literally "observed minus known variance"; cross-sectional |
+| cheng2004 | delta-method, bootstrap and two-point input-uncertainty intervals | checked statement of V = gᵀVg (eq. 10) and its estimator (eq. 15) | credits the formula to Cheng and Holland 1997; smooth response, asymptotic in n |
+| chetty2014 | drift of noisy yearly estimates from autocovariance by lag | noise only at lag 0, so drift is estimated without known sampling variances | stationarity (excludes a random walk); lag 0 not identified for one class per year |
+| pesaran2007 | estimation window in the presence of a break | bias² plus variance trade-off over window length (eqs. 7–10); rolling-origin cross-validation | one abrupt break, not drift; exogenous regressors |
+| lang2020 | time-adaptive training for non-homogeneous regression (EMOS) | long training with seasonal terms beats a 40-day sliding window | one short window length; temperature, not load or price errors |
+
+### sun2011 — Sun, Apley, Staum, efficient nested simulation for estimating the variance of a conditional expectation, Operations Research 59(4), 998–1007 (2011), doi:10.1287/opre.1110.0932
+- **Key results:** unbiased ANOVA estimator of the variance of a conditional mean from k outer and n inner draws (Eqs. 8–9). Optimal inner size n* = 1 + sqrt(2E[V²]/(σ_M⁴(κ_M − 1))) (Eq. 12, p. 1001), with V the inner variance, σ_M² the variance of the conditional mean and κ_M its kurtosis; asymptotics in Theorem 1 (p. 1002); pilot rule Eq. 15. Heavier-tailed conditional means give smaller n* (Fig. 2, κ = 3, 9, 251).
+- **What we use:** the estimator and the optimal split for the delta band.
+- **What it doesn't do:** outer sampling cost taken as zero; equal n for every outer draw.
+- **Claim check:** partly supported. For a Gaussian conditional mean and constant inner variance n* = 1 + σ_Q²/σ_I² in our notation; our R* = σ_Q²/σ_I² lacks the +1 and the kurtosis term, so it is not new.
+
+### glynn1990 — Glynn, likelihood ratio gradient estimation for stochastic systems, Communications of the ACM 33(10), 75–84 (1990), doi:10.1145/84537.84552
+- **Key results:** α'(θ) = E[X'] + E[X H] with H the score when the support does not depend on θ (Eqs. 3.1–3.7, pp. 77–78); the zero-variance sampling density is proportional to |X f'| (Eq. 3.5); Markov-chain form Eq. 4.4.
+- **What we use:** the score estimator for our parameter sensitivities, valid for piecewise-constant outputs.
+- **What it doesn't do:** it is a standard exposition, not the origin; it credits Rubinstein (1986) and Reiman and Weiss (1989) "in less general settings".
+- **Claim check:** partly supported. Cite as a standard reference alongside the earlier sources.
+
+### hesterberg1995 — Hesterberg, weighted average importance sampling and defensive mixture distributions, Technometrics 37(2), 185–194 (1995), doi:10.1080/00401706.1995.10484303
+- **Key results:** ratio estimate (Eq. 3.1); defensive mixture λf + (1 − λ)g (Eq. 6.1) bounds the weight by 1/λ (Eq. 6.2), so the variance is at most 1/λ times that of plain Monte Carlo (p. 189); λ between 0.1 and 0.5 suggested (Sec. 6.2). For small probabilities it recommends the integration estimate and otherwise the regression estimate; the ratio estimate can be worse (Sec. 5).
+- **What we use:** the defensive mixture and its weight bound.
+- **What it doesn't do:** gradient estimation.
+- **Claim check:** supported, with the estimator recommendation above.
+
+### flanders1973 — Flanders, differentiation under the integral sign, American Mathematical Monthly 80(6), 615–627 (1973), doi:10.1080/00029890.1973.11993339
+- **Key results:** plane rule (3.3) and space rule (4.1), p. 620; general moving-domain rule (7.2), p. 624, in differential forms. Proofs are a "physicist's" argument for smooth moving boundaries.
+- **What we use:** the flux (boundary) term in our derivative of a price-region probability.
+- **What it doesn't do:** corners and non-smooth boundaries, which our polyhedral regions have.
+- **Claim check:** supported.
+
+### hong2010 — Hong, Liu, pathwise estimation of probability sensitivities through terminating or steady-state simulations, Operations Research 58(2), 357–370 (2010), doi:10.1287/opre.1090.0739
+- **Key results:** p_y'(θ) = −f(y, θ) E[L'(θ) | L(θ) = y] (Eqs. 1–2, p. 359); kernel estimator M_n (Eqs. 5–6, p. 360) converging at best at rate n^{-2/5}; with importance sampling n^{-1/2} (Sec. 5).
+- **What we use:** the boundary representation of a probability derivative, the indicator version of our flux.
+- **What it doesn't do:** the estimator needs a nonzero pathwise derivative L'; LMPs have L' = 0 almost everywhere.
+- **Claim check:** supported for the representation only.
+
+### uryasev1994 — Uryas'ev, derivatives of probability functions and integrals over sets given by inequalities, J. Comput. Appl. Math. 56, 197–223 (1994), doi:10.1016/0377-0427(94)90388-3
+- **Key results:** Theorem 3.1 (eq. (54), p. 216): for F(x) = ∫ over {y : f_i(x,y) ≤ 0, i = 1..k} of p(x,y) dy, ∇ₓF = ∫ ∇ₓp dy − Σᵢ ∫ over facet i of p ∇ₓfᵢ/‖∇_y fᵢ‖ dS, a volume term minus surface integrals over the facets. Corners are allowed (Example 2.2, rectangle, pp. 201–202). The volume-only alternative (Theorem 3.3, Corollary 3.4, p. 217) needs a full-row-rank gradient matrix, so k ≤ m.
+- **What we use:** the formula for the derivative of a price-region probability when the error-model parameter moves the facets.
+- **What it doesn't do:** conditions A1–A7 (p. 200) bind us: every constraint active (A1), bounded set (A2; our price regions are unbounded, so truncate or control the tails), C¹ density (A3–A5), linearly independent active gradients (A7; excludes degenerate vertices). It does not treat expectations of piecewise-constant prices; summing region derivatives with price weights is our inference.
+- **Claim check:** supported for the boundary-flux part.
+
+### vehtari2024 — Vehtari, Simpson, Gelman, Yao, Gabry, Pareto smoothed importance sampling, JMLR 25 (2024) (arXiv:1507.02646)
+- **Key results:** Algorithm 1 threshold min(1 − 1/log10 S, 0.7), equal to 0.7 for S above 2000 (Sec. 3.1, p. 7); Eq. 13 gives 0.5, 0.67, 0.72, 0.75, 0.8 at S = 100, 1000, 4000, 10,000, 100,000; minimum sample size 10^{1/(1 − k)}. Example 2 (Sec. 3.3, Fig. 5, pp. 15–16) shows k̂ tracking ESS collapse.
+- **What we use:** k̂ as the diagnostic beside ESS.
+- **What it doesn't do:** it does not state that ESS can look healthy while the estimate is wrong; that is only illustrated.
+- **Claim check:** partly supported. Thresholds confirmed.
+
+### stock1998 — Stock, Watson, median unbiased estimation of coefficient variance in a time-varying parameter model, JASA 93(441), 349–358 (1998), doi:10.1080/01621459.1998.10474116
+- **Key results:** pile-up at zero (Sec. 1, p. 350). Probability the estimate is 0 (Table 1, p. 353): at λ = 0, MPLE .96, MMLE .66, median-unbiased .50; at λ = 5, .65, .35, about .24–.26. Median-unbiased estimator Eq. 10 with lookup Table 3 (p. 355); QLR statistic recommended (Sec. 5).
+- **What we use:** the pile-up explains zero drift estimates in our tracking fits.
+- **What it doesn't do:** the median-unbiased estimator still returns zero half the time at λ = 0.
+- **Claim check:** supported.
+
+### patton2011 — Patton, volatility forecast comparison using imperfect volatility proxies, Journal of Econometrics 160(1) (2011), doi:10.1016/j.jeconom.2010.03.034
+- **Key results:** read from the published in-press copy, which has running page headers, so the page numbers below are our reading of them and may be off. Definition 1: a loss is robust if the ranking of two forecasts by expected loss is the same under the true variance and under any conditionally unbiased proxy. Assumptions A1–A5 (pp. 5–6). Of nine common losses only MSE (eq. 5) and QLIKE (eq. 6) qualify (Sec. 2). Prop. 1 (eq. 23, p. 6): under A1–A5, a loss is robust iff L(σ̂², h) = C̃(h) + B(σ̂²) + C(h)(σ̂² − h) with C strictly decreasing. Prop. 2: MSE is the only robust loss depending only on σ̂² − h, QLIKE the only one depending only on σ̂²/h. Prop. 3: homogeneous losses are invariant to rescaling the data. Prop. 4: the family indexed by b, with b = 0 MSE and b = −2 QLIKE.
+- **What we use:** ranking forecasts by MSE against a noisy proxy.
+- **What it doesn't do:** no formula for correcting MSE levels for proxy noise. It says the level of expected loss with a proxy "will be larger" than with the true variance (Sec. 2, p. 3) and refers to Andersen, Bollerslev and Meddahi (2005, Econometrica 73(1), 279–296) for a method to estimate the distortion; not read. The identity E[(σ̂² − h)²] = E[(σ² − h)²] + Var(σ̂² − σ²) under A1 is not stated (our inference). The target must be a positive variance (A2); extension to targets on the whole real line is said to be easy but not done, and our parameters such as bias live on the real line.
+- **Differences from the 2005 draft, which this entry replaces:** proposition numbering changed (old Prop. 1, eq. 24, is now Prop. 1, eq. 23, now with proofs in the appendix); old Prop. 2 is replaced by Props. 2–4; the tests of equal predictive ability are absent; nine common losses, not eight.
+- **Claim check:** partly supported. Ranking supported; our noise-subtraction step is not, with the pointer above.
+
+### fayherriot1979 — Fay, Herriot, estimates of income for small places: an application of James–Stein procedures to census data, JASA 74(366), 269–277 (1979), doi:10.1080/01621459.1979.10482505
+- **Key results:** Y_i ~ N(θ_i, D_i) with D_i known and θ_i ~ N(X_iβ, A), A unknown (p. 271). Moment identity E[Σ(Y_i − Y_i*)²/(A + D_i)] = k − p (eq. 2.20, p. 272), turned into the estimating equation Σ(Y_i − Y_i*)²/(A* + D_i) = k − p (eq. 2.21, p. 272), solved with the weighted regression (eq. 2.19). A* = 0 "when no positive solution could be found" (p. 272). Shrinkage estimator eq. 2.22. Newton iteration in Appendix A1 (p. 276); a maximum-likelihood alternative in A2, not preferred.
+- **What we use:** the principle that observed dispersion minus known sampling variance estimates the true dispersion, and truncation at zero (matches the pile-up of drift estimates at zero).
+- **What it doesn't do:** it is a weighted moment equation, not literally "observed variance minus known variance". With equal D_i and no regressors it reduces to A* = Σ(Y_i − Ȳ)²/(k − 1) − D (our inference; the paper does not write this form). The bias of truncation is not discussed. Cross-sectional, D_i treated as known although estimated, normal.
+- **Claim check:** partly supported. Same moment principle as our noise-corrected MSE, not the same estimator (ours has differences in time, v_t + v_{t+1}, and local-level drift).
+
+### cheng2004 — Cheng, Holland, calculation of confidence intervals for simulation output, ACM TOMACS 14(4), 344–362 (2004), doi:10.1145/1029174.1029176
+- **Key results:** Var[y(u, θ̂)] = V_p + V_s + R′ with V_p = g(θ₀)ᵀ V(θ₀) g(θ₀) = O(n⁻¹) (eq. 10, p. 347) and V_s = τ₀²/m. Estimator σ̂_y = {ĝᵀV̂ĝ + t₀²}^{1/2} (eqs. 11, 15), with g by finite differences with common random numbers at p + 1 design points (eqs. 12–14). Also a two-point delta variant (eqs. 16–19), a parametric bootstrap (Sec. 3) and a direct two-point method (Sec. 4) that is conservative (intervals 5–6 times wider, 165 times less effort in example 2). Bootstrap and delta agree in the examples.
+- **What we use:** a checked statement of the delta-method band and of the parameter/simulation variance split, the analogue of our outer/inner decomposition.
+- **What it doesn't do:** it does not derive V = gᵀVg; it credits it to Cheng and Holland 1997 ("Cheng and Holland [1997] show that", p. 347) and the estimators to Cheng and Holland 1998. Needs smooth η(θ) and asymptotically normal θ̂; examples are queueing systems. Finite differences of piecewise-constant outputs need common random numbers.
+- **Claim check:** supported, with the credit caveat. Cite with cheng1997 (unread); our score estimates could supply g (our inference).
+
+### chetty2014 — Chetty, Friedman, Rockoff, measuring the impacts of teachers I: evaluating bias in teacher value-added estimates, American Economic Review 104(9), 2593–2632 (2014), doi:10.1257/aer.104.9.2593
+- **Key results:** class-mean scores Ā_jt = μ_jt + noise, stationary with covariance σ_As depending only on the lag (Assumption 1, eq. 3, p. 2598; p. 2600). Optimal linear forecast μ̂_jt = ψ′Ā_j,−t with ψ = Σ_A⁻¹γ (eqs. 6–7, pp. 2600–2601). If the shocks are iid, noise enters only lag 0, so σ_μ = √σ_A0 where lag 0 is identified (middle school: 0.098 English, 0.134 math); with one class per year (elementary) lag 0 is not identified, so they bound σ_μ ≥ √σ_A1 (0.113, 0.149) or extrapolate the log autocovariances quadratically to lag 0 (0.124, 0.163) (pp. 2608–2609). Elementary math autocovariance falls from 0.022 at lag 1 to 0.013 at lag 7 and 0.012 at lag 10 (Fig. 1, Table 2, pp. 2609–2610); the decay lasts 5–7 years, then flattens.
+- **What we use:** estimating drift from autocovariance at lags of at least one, as an alternative to subtracting known v_t + v_{t+1}; it needs no sampling variances.
+- **What it doesn't do:** it does not test random-walk against mean-reverting drift; it reads decay then plateau as a permanent plus a transitory component. Stationarity excludes a random walk (our inference). Applied to first differences of a local-level series, lag 0 would be 2σ²_drift plus noise and lag 1 would be −v (our inference). Needs many teachers for replication; we have one series per parameter, so pooling across hours or ISOs. Fails if estimation errors are correlated across periods, as with overlapping windows (our inference). Autocovariances beyond lag 7 are noisy.
+- **Claim check:** partly supported. Unrestricted drift estimated from autocovariance by lag is supported; the noise/drift split needs iid shocks, and lag 0 is not identified for elementary school.
+
+### pesaran2007 — Pesaran, Timmermann, selection of estimation window in the presence of breaks, Journal of Econometrics 137(1), 134–161 (2007), doi:10.1016/j.jeconom.2006.03.010
+- **Key results:** one break in the coefficients at T1, variance shifting from σ₁² to σ₂² (eq. 1, p. 134). Conditional MSFE(m | X_T) = σ₂²(1 + B_m + E_m), squared bias plus an efficiency term (eqs. 7–10, pp. 136–137); B_m − B_{m+1} ≥ 0 (eq. 14), so bias rises as the window starts earlier, and E_m falls when σ₁² ≤ σ₂² (eq. 13). Prop. 1 (p. 138): the optimal pre-break fraction is higher with a small mean break, a variance increase at the break, or a short post-break window. Cross-validation over the last ō observations, ω = 10% and ō = 25% of the sample (eqs. 19–21, pp. 141–142, 144); weighted and pooled window averages (eqs. 22–25, pp. 142–143). No break: expanding window best, cross-validation and pooling lose 2–3% (p. 146). Under large breaks the full-sample window is worst; pooling works best for small breaks (p. 155).
+- **What we use:** the bias–variance structure for year-versus-month tracking windows; eq. 19 as a rolling-origin cross-validation template; window averaging (eq. 25) as a comparator.
+- **What it doesn't do:** one abrupt break (a multiple-break extension in Sec. 3.6), not continuous drift; no local-level or drift-variance formula. Strictly exogenous regressors (eq. 4); quadratic loss; estimated breaks are noisy, so the trade-off estimator may not beat post-break-only data (p. 155). The trade-off estimator (eq. 18) and the Prop. 2 fraction are garbled in the text and were not used.
+- **Claim check:** partly supported. Read "drift" as break size (our inference: drift variance plays the role of break size squared).
+
+### lang2020 — Lang, Lerch, Mayr, Simon, Stauffer, Zeileis, remember the past: a comparison of time-adaptive training schemes for non-homogeneous regression, Nonlinear Processes in Geophysics 27, 23–34 (2020), doi:10.5194/npg-27-23-2020
+- **Key results:** four schemes (Table 1, Fig. 2, p. 28): a 40-day sliding window; a regularised window (one BFGS step warm-started from the previous day); sliding window plus 81-day intervals centred on the same calendar day in up to 4 previous years; and a smooth model on all 4 training years with cyclic splines on day of year (eqs. 6–7, pp. 26–27). Scored by CRPS skill (Fig. 5, p. 32; boxplots over 5 stations, +12 to +72 h). One number: "overall improvement of about 3%–5% (in median)" for the multi-year schemes (Conclusion, p. 31); other sizes only from Fig. 5, which we did not view. The classical sliding window gives "very strong outliers and an unstable temporal evolution", especially in the scale parameter (Sec. 3.1, p. 29). Alpine stations in the data set with an EPS change: multi-year schemes no longer beat the reference (p. 29).
+- **What we use:** evidence that long history with seasonal terms gives more stable scale and bias estimates than a short window; "reducing the variance … appears to be more important than reducing its bias" (abstract, p. 23).
+- **What it doesn't do:** one short window length (40 d), not a range; Gaussian temperature post-processing with ensemble covariates, not load or price errors; the benefit is not uniform; no standard errors beyond boxplot spread; no drift variance.
+- **Claim check:** partly supported. Long training with seasonal terms beats the 40-day window, with the caveats above.
+
 ## Two papers on stochastic spherical-radial rules (read 2026-11-03)
 
 Read in full by a summary agent, the 1998 paper from page images (its PDF text has no digits or maths) and the 1999 paper from text extracted with `mutool`. Page numbers are the 1998 manuscript's (13 pages) and the 1999 journal's. Summaries are in `references/summaries/genz1998.md` and `genz1999.md`; text and page images are in `references/text/` (local, gitignored). Both are now in Zotero (keys genz1998, genz1999).
@@ -595,3 +921,15 @@ The skew-t family our error models use. Full summary: `references/summaries/jone
 | Comparison | Azzalini skew-t: intractable CDF; Fernández–Steel two-piece: non-smooth at the mode | Section 5, pp. 169–170 |
 
 What it doesn't do for us: no derivatives of the CDF or quantile in (a, b) at fixed t (we use finite differences), no fast quantile or tabulation, no copula or multivariate version with these marginals, no mean-0 sd-1 parameterisation.
+
+### lambert2023 — Lambert, Hamrouche, de Vilmarest, frugal day-ahead forecasting of multiple local electricity loads by aggregating adaptive models, Sci. Rep. 13, 15784 (2023), doi:10.1038/s41598-023-42488-1 (read 2026-12-04)
+Low value for us. Summary: `papers/Lambert2023_summary.md`.
+- Key results: 1344 French substations (30-min, 2014 to 2021). Adaptive GAM + Kalman models fitted on about 78 substations are transferred to all by aggregation of experts and match fully individual models at far lower cost. Median NMAE 5.33% in 2021, worse in rural areas (Fig. 11, p. 13).
+- What we use: only the loose fact that local loads are much noisier than aggregates, as motivation for a bus-specific share.
+- What they don't do: no zone-to-node spread, no cross-node error correlation or distance decay, no idiosyncratic share, no check against aggregate or zone errors. Spatial content is nearest-weather-station pairing and an NMAE map.
+
+### owen2019 — Owen, Maximov, Chertkov, Importance sampling the union of rare events with an application to power systems analysis, Electron. J. Stat. 13(1), 231–254 (2019), doi:10.1214/18-EJS1527
+Summary: papers/owen2019_summary.md (read through p. 20; the Lemma 1 and Thm 2 proofs were not read).
+- **Key results:** ALOE picks one failure event j with probability P_j / mubar, samples x conditional on it, and estimates mu = (mubar/n) sum_i 1/S(x_i), where S counts the events occurring at x_i (Eqs 4–5, p. 235). Var ≤ mu(mubar − mu)/n, so the relative error stays bounded as mu → 0 (Thm 1, Eq 7). This needs exact P_j and exact conditional sampling, which Gaussian injections with linear constraints provide. On the Polish winter peak grid (2383 buses, J = 5772 constraints) it reaches mu = 3.7e-23 with se/muhat = 0.0024 at n = 1e4 (Table 2, p. 246).
+- **What we use:** the closest prior work to our shedding sampler. One mixture component per failure event and the balance-heuristic denominator (Eq 4) are already in ALOE.
+- **What it doesn't do:** no defensive component, no heavy-tailed or skewed errors, no components placed by a scan, no price (LMP) events from an OPF, no parameter uncertainty or outer loop. It is Gaussian and DC with fixed linear constraints.

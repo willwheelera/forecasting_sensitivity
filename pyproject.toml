@@ -5,6 +5,7 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
+    "gridstatus>=0.34.0",
     "gridx-egret>=0.6.2",
     "gurobipy>=13.0.3",
     "matplotlib>=3.11.2",
@@ -12,7 +13,10 @@ dependencies = [
     "pandas>=3.1.0",
     "pyarrow>=26.0.0",
     "pyomo>=6.10.1",
+    "python-calamine>=0.9.1",
+    "pytz>=2026.6",
     "scipy>=1.18.1",
+    "xgboost>=3.4.1",
 ]
 
 [build-system]
@@ -29,3 +33,6 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["data_prep"]
+markers = ["slow: tests over about 5 s (deselect with -m 'not slow')"]
+addopts = "-m 'not slow'"

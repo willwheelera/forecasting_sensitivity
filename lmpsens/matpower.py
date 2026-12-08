@@ -11,7 +11,7 @@ PGLIB_TAG (commit PGLIB_COMMIT) as raw text; SHA-256 sums in PGLIB_SHA256.
 """
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -55,9 +55,10 @@ class MatpowerCase:
         out = np.zeros((len(gc), 3))
         for g, row in enumerate(gc):
             n = int(row[3])
-            if n > 3:
+            c = row[4:4 + n][::-1]  # file order is c(n-1) ... c0
+            if n > 3 and (c[3:] != 0).any():  # PowerWorld writes cubics with zero c3 (Texas2k)
                 raise ValueError(f"generator {g}: cost polynomial of degree {n - 1} > 2")
-            out[g, :n] = row[4:4 + n][::-1]  # file order is c(n-1) ... c0
+            out[g, :min(n, 3)] = c[:3]
         return out
 
 
@@ -77,16 +78,36 @@ def read_matpower(path) -> MatpowerCase:
                         blocks["gencost"])
 
 
-def from_matpower(case, cost="linear", voll=1000.0, spill_cost=None) -> Network:
+def pwl_segments(c1, c2, pmin, pmax, k):
+    """Split generators with quadratic cost c1 p + c2 p^2 into k equal-width linear segments.
+
+    Inputs (G,). Returns (owner (S,), cost (S,) $/MWh, lo (S,) MW, hi (S,) MW). A generator with c2 = 0 keeps one
+    segment. Segment [a, b] of [pmin, pmax] costs the secant slope c1 + c2 (a + b), so the piecewise-linear cost
+    equals the quadratic at every breakpoint; slopes rise with p since c2 >= 0, so the LP fills segments in order.
+    The first segment's lower bound is pmin, the others' 0, as each segment is a separate variable of width b - a.
+    """
+    n = np.where(c2 > 0, k, 1)
+    owner = np.repeat(np.arange(len(c1)), n)
+    j = np.arange(len(owner)) - np.repeat(np.cumsum(n) - n, n)  # segment index within its generator
+    w = (pmax - pmin)[owner] / n[owner]
+    a = pmin[owner] + j * w
+    cost = c1[owner] + c2[owner] * (2 * a + w)
+    lo = np.where(j == 0, pmin[owner], 0.0)
+    return owner, cost, lo, lo + w
+
+
+def from_matpower(case, cost="linear", voll=1000.0, spill_cost=None, segments=4) -> Network:
     """Network for a MatpowerCase (or a path to one), loads not included (pass case.pd to solve).
 
     cost="linear": each in-service generator's offer is c1 of its polynomial cost ($/MWh); c0 and c2
-    are dropped. Generator bounds are [Pmin, Pmax] (MW), flow limits rate_a (MW, 0 = unlimited),
+    are dropped. cost="pwl": the quadratic c1 p + c2 p^2 is replaced by `segments` linear pieces between Pmin and
+    Pmax (pwl_segments); each piece is its own generator variable at the same bus, so Network.gen_* are per
+    segment, not per unit. c0 is dropped (it does not change dispatch or prices). Generator bounds are [Pmin, Pmax] (MW), flow limits rate_a (MW, 0 = unlimited),
     reactances x * tap (p.u.; only their ratios matter). The reference bus is the type-3 bus.
     """
     if not isinstance(case, MatpowerCase):
         case = read_matpower(case)
-    if cost != "linear":
+    if cost not in ("linear", "pwl"):
         raise ValueError(f"unknown cost model {cost!r}")
     bus, gen, br = case.bus, case.gen, case.branch
     index = {b: i for i, b in enumerate(case.bus_ids)}
@@ -101,15 +122,23 @@ def from_matpower(case, cost="linear", voll=1000.0, spill_cost=None) -> Network:
     ref = np.flatnonzero(bus[:, 1] == 3)
     if len(ref) != 1:
         raise ValueError(f"expected one reference (type 3) bus, found {len(ref)}")
+    gen_bus = np.array([index[int(b)] for b in gen[g_on, 0]])
+    pc = case.poly_cost()[g_on]
+    pmin, pmax = gen[g_on, 9], gen[g_on, 8]
+    if cost == "pwl":
+        owner, c, pmin, pmax = pwl_segments(pc[:, 1], pc[:, 2], pmin, pmax, segments)
+        gen_bus = gen_bus[owner]
+    else:
+        c = pc[:, 1]
     return Network(
         n_bus=len(bus),
         lines=[(index[int(f)], index[int(t)]) for f, t in br[on, :2]],
         reactance=br[on, 3] * tap,
         flow_limit=np.where(rate > 0, rate, np.inf),
-        gen_bus=[index[int(b)] for b in gen[g_on, 0]],
-        gen_cost=case.poly_cost()[g_on, 1],
-        gen_pmax=gen[g_on, 8],
-        gen_pmin=gen[g_on, 9],
+        gen_bus=list(gen_bus),
+        gen_cost=c,
+        gen_pmax=pmax,
+        gen_pmin=pmin,
         voll=voll,
         spill_cost=spill_cost,
         ref_bus=int(ref[0]),
@@ -126,3 +155,151 @@ def pglib_case(name="pglib_opf_case118_ieee.m"):
         raise ValueError(f"{path}: SHA-256 {digest} differs from the recorded {PGLIB_TAG} file")
     case = read_matpower(path)
     return case, from_matpower(case)
+
+
+TEXAS2K = (Path(__file__).resolve().parents[1] / "data" / "Texas2k_series2025" / "Texas2k_series25_case1_summerpeak"
+           / "Texas2k_series25_case1_summerpeak.m")
+
+
+NY_ONPEAK = (Path(__file__).resolve().parents[1] / "data" / "UW_PERFORM_NY" / "On_Peak_2019_v23"
+             / "nyiso_on_peak_v23_shunts_as_gen.m")
+
+
+def texas2k_fuel():
+    """(1099,) str fuel label per unit of the Texas2k case, from the `mpc.genfuel` cell array (file order)."""
+    txt = TEXAS2K.read_text()
+    return np.array(re.findall(r"'([^']*)'", txt[txt.index("mpc.genfuel"):].split("};")[0]))
+
+
+TEXAS2K_MUST_RUN = ("wind", "solar", "hydro", "other", "wood", "nuclear")  # zero-cost units and nuclear (Pmin ~88% of Pmax)
+TEXAS2K_MERIT = ("ng", "coal", "dfo")  # committed in merit order; the case has no storage units
+
+
+def avg_cost(case):
+    """(G,) average variable cost at Pmax, c1 + c2 Pmax ($/MWh), from the polynomial costs."""
+    pc = case.poly_cost()
+    return pc[:, 1] + pc[:, 2] * case.gen[:, 8]
+
+
+def scale_gas_cost(case, fuel, target=26.5):
+    """Copy of `case` with every gas ("ng") unit's cost polynomial multiplied by one factor F such that the median
+    gas average variable cost at Pmax is `target` $/MWh. Returns (case, F). Nothing else changes.
+    The median is over all 507 gas units (F = 5.31), deliberately, since all units are available; the median over
+    in-service units only would give 5.48."""
+    gas = fuel == "ng"
+    factor = target / np.median(avg_cost(case)[gas])
+    gc = np.asarray(case.gencost, float).copy()
+    for i in np.flatnonzero(gas):  # model 2: the n cost coefficients sit in columns 4:4+n
+        gc[i, 4:4 + int(gc[i, 3])] *= factor
+    return replace(case, gencost=gc), float(factor)
+
+
+def scale_renewables(case, fuel, wind=1.0, solar=1.0):
+    """Copy of `case` with wind / solar Pmax multiplied by `wind` / `solar`. Wind and solar Pmin are set to 0 (the file
+    has 102 wind units with Pmin > 0, which would force output and make sampled wind below Pmin infeasible);
+    thermal Pmin is unchanged."""
+    gen = case.gen.copy()
+    ren = np.isin(fuel, ("wind", "solar"))
+    f = np.where(fuel == "wind", wind, np.where(fuel == "solar", solar, 1.0))
+    gen[:, 8] *= f
+    gen[ren, 9] = 0.0
+    return replace(case, gen=gen)
+
+
+def net_load_mw(case, fuel):
+    """Forecast net load, MW: total load minus wind and solar Pmax (their expected output).
+    All units are treated as available, so this subtracts the Pmax of all wind/solar units, including the 95 with
+    status 0 in the file (in-service wind + solar Pmax is 53.7 GW; all units give 74.1 GW)."""
+    return case.pd.sum() - case.gen[np.isin(fuel, ("wind", "solar")), 8].sum()
+
+
+def commit_merit(case, fuel, net_load, buffer_mw):
+    """(G,) bool commitment by fuel cost only (no start-up costs, network ignored). Must-run fuels are on. Merit
+    fuels are added in increasing average variable cost at Pmax until committed dispatchable (non-wind/solar)
+    capacity >= net_load + buffer_mw (MW). A unit whose Pmin would push committed Pmin above net_load is skipped.
+    If the target can't be reached, all fitting units are on. Status-0 units of the file are available (status is
+    set from scratch); the Pmin check uses dispatchable Pmin only, as net_load already removes wind/solar Pmax."""
+    gen = case.gen
+    on = np.isin(fuel, TEXAS2K_MUST_RUN)
+    disp = on & ~np.isin(fuel, ("wind", "solar"))
+    cap, pmin = gen[disp, 8].sum(), gen[disp, 9].sum()
+    cand = np.flatnonzero(np.isin(fuel, TEXAS2K_MERIT))
+    cand = cand[np.argsort(avg_cost(case)[cand], kind="stable")]
+    target = net_load + buffer_mw
+    for i in cand:  # greedy over units, sequential by nature (skips depend on the running Pmin)
+        if cap >= target:
+            break
+        if pmin + gen[i, 9] > net_load:
+            continue
+        on[i] = True
+        cap += gen[i, 8]
+        pmin += gen[i, 9]
+    return on
+
+
+def with_status(case, status):
+    """Copy of `case` with generator status set to `status` ((G,) bool); from_matpower keeps only status 1."""
+    gen = case.gen.copy()
+    gen[:, 7] = np.asarray(status, float)
+    return replace(case, gen=gen)
+
+
+def texas2k_case(cost="pwl", segments=4, gas_target=None):
+    """(MatpowerCase, Network) for the Texas2k Series25 summer-peak case (TAMU synthetic grid, 2751 buses; bus area
+    column 6 = ERCOT weather zone, 1..8 as in data_prep/texas2k_zones.py). Default cost: the case's quadratic costs
+    as `segments` linear pieces per generator, since c1 alone gives a near-flat price (4.65 $/MWh at base load).
+    The case's own unit status is kept. gas_target (e.g. 26.5 $/MWh) rescales gas costs (scale_gas_cost); the default
+    None leaves the original costs, so existing results do not change."""
+    case = read_matpower(TEXAS2K)
+    if gas_target is not None:
+        case, _ = scale_gas_cost(case, texas2k_fuel(), gas_target)
+    return case, from_matpower(case)
+
+
+TEXAS2K_CF = {"B": (0.272, 0.445), "A": (0.327, 0.232)}  # (wind, solar) capacity factors
+
+
+def texas2k_operating_point(base="B", buffer_mw=4705.0, gas_target=26.5, cost="pwl", segments=4, voll=5000.0,
+                            spill_cost=30.0):
+    """Documented Texas2k operating point for sampling runs. Returns dict with `case` (committed MatpowerCase),
+    `network` (Network on the fixed committed set; solve with `case.pd` as load), `status` ((G,) bool), `net_load`
+    (MW), `seg_unit` ((S,) int, unit index in the case's gen order for each Network generator variable) and
+    `seg_fuel` ((S,) str), so wind/solar variables to perturb in pmax are `np.flatnonzero(np.isin(seg_fuel, ("wind",
+    "solar")))`, `wind_cf`, `solar_cf`, `gas_factor`, `fuel`.
+    Defaults (sources: notes/texas2k_operating_sources.md): gas costs scaled so the median gas average cost at Pmax
+    is `gas_target` = 26.5 $/MWh (EIA 2025 CC heat rate x Henry Hub); all status-0 units available, Pmin unchanged;
+    wind/solar Pmax = capacity factor x nameplate, base "B" = ERCOT Jul-Aug HE17-20 (wind 0.272, solar 0.445),
+    "A" = annual (0.327, 0.232); load = the case's fixed load (85.8 GW); one merit-order commitment (commit_merit)
+    on the expected net load (MW) plus `buffer_mw` = 2025 mean Reg-Up + ECRS + Non-Spin (4705 MW); shed at `voll` = 5000
+    $/MWh (ERCOT offer cap HCAP, 16 TAC 25.509; 2025 RT system lambda reached 4992), spill at `spill_cost` = 30 $/MWh
+    (lost production tax credit; 2025 ERCOT RT negative prices cluster at -26 to -37)."""
+    wind, solar = TEXAS2K_CF[base]
+    fuel = texas2k_fuel()
+    case, factor = scale_gas_cost(read_matpower(TEXAS2K), fuel, gas_target)
+    case = scale_renewables(case, fuel, wind, solar)
+    nl = net_load_mw(case, fuel)
+    status = commit_merit(case, fuel, nl, buffer_mw)
+    case = with_status(case, status)
+    units = np.flatnonzero(status)
+    if cost == "pwl":
+        pc, g = case.poly_cost()[units], case.gen[units]
+        owner = pwl_segments(pc[:, 1], pc[:, 2], g[:, 9], g[:, 8], segments)[0]
+    else:
+        owner = np.arange(len(units))
+    seg_unit = units[owner]
+    return dict(case=case, network=from_matpower(case, cost=cost, voll=voll, spill_cost=spill_cost, segments=segments),
+                status=status, net_load=nl,
+                seg_unit=seg_unit, seg_fuel=fuel[seg_unit],
+                wind_cf=wind, solar_cf=solar, gas_factor=factor, fuel=fuel)
+
+
+def ny_case(voll=2000.0, spill_cost=30.0):
+    """(MatpowerCase, Network) for the UW PERFORM NY 2019 on-peak case (1576 buses, 2366 lines, 411 of 649 units on).
+    Bus zones come from data_prep/ny_zones.py (data/UW_PERFORM_NY/bus_zones.csv), not from the case's area column.
+    The case's own unit status is kept; cost is its linear c1 (0-207 $/MWh; no in-service unit has c2 != 0, so a pwl
+    cost would change nothing). The 411 "on" units include 34 zero-capacity shunt pseudo-generators, a +-1 MW zero-cost
+    shunt at bus 1263, and two fixed negative units at buses 651 and 799 (-800, -836 MW, Pmin = Pmax, likely exports).
+    Shed at `voll` = 2000 $/MWh (NYISO offer hard cap; 2025-06-24 average RT LBMPs reached ~1300-3500), spill at
+    `spill_cost` = 30 $/MWh (lost production tax credit)."""
+    case = read_matpower(NY_ONPEAK)
+    return case, from_matpower(case, voll=voll, spill_cost=spill_cost)

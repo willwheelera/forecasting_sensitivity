@@ -56,9 +56,38 @@ def test_grid_accuracy(grid):
     uL, uR = shapes_uLR()
     nu, g = nu_g(uL, uR)
     a, b, _, _ = _jf_ab(nu, g)
+    assert grid.for_shapes(nu, g).inside.all()  # the whole clip box is on the grid
     z = np.tile(np.linspace(-7.5, 7.5, 3001)[:, None], (1, len(nu)))
     err = rel_err(grid.for_shapes(nu, g).T(z), _jf_from_score(z, a, b), a, b)
-    assert err.max() < 2e-7, err.max()
+    assert err.max() < 2e-7, err.max()  # achieved 9.5e-8
+
+
+def light_shapes(seed=7):
+    """(2, k) shapes with one or both of 1/nu_L, 1/nu_R in [0.002, 0.03] (the range added on 2026-11-17): both small
+    (log-uniform), one small and the other uniform on the box, and the corners."""
+    rng = np.random.default_rng(seed)
+    sm = lambda n: np.exp(rng.uniform(np.log(LO), np.log(0.03), n))
+    both = np.column_stack([sm(40), sm(40)])
+    one = np.column_stack([sm(20), rng.uniform(LO, HI, 20)])
+    fixed = [[LO, LO], [LO, 0.03], [0.03, LO], [LO, HI], [HI, LO], [0.0021, 0.0022], [0.03, 0.03]]
+    return np.vstack([fixed, both, one, one[:, ::-1]]).T
+
+
+def test_grid_accuracy_light_tails(grid):
+    """T and Z_at against exact for 1/nu_L or 1/nu_R in [0.002, 0.03], |z| <= 7.5 (z every 0.005): T within 2e-7
+    of exact relative to max(st, |T - m|) (achieved 7.0e-8), Z_at within Z_FWD_TOL (achieved 1.2e-7)."""
+    from lmpsens.distributions import _jf_normal_score
+    nu, g = nu_g(*light_shapes())
+    a, b, _, _ = _jf_ab(nu, g)
+    ev = grid.for_shapes(nu, g)
+    assert ev.inside.all()
+    zs = np.linspace(-7.5, 7.5, 3001)
+    Te = _jf_from_score(zs[:, None], a, b)
+    assert rel_err(ev.T(np.tile(zs[:, None], (1, len(nu)))), Te, a, b).max() < 2e-7
+    z, col = cells(nu, zs)
+    Tc = Te.ravel()
+    dz = np.abs(ev.Z_at(Tc, col) - _jf_normal_score(Tc, a[col], b[col]))[np.abs(z) < 7.5]
+    assert dz.max() < Z_FWD_TOL, dz.max()
 
 
 def test_grid_exact_outside(grid):
@@ -109,3 +138,56 @@ def test_copula_sample_switches_by_name(grid):
           for m in (quantile_method("direct"), quantile_method("table"), grid)]
     np.testing.assert_allclose(xs[1], xs[0], rtol=0, atol=1e-5)
     np.testing.assert_allclose(xs[2], xs[0], rtol=0, atol=1e-6)
+
+
+# ---- flat-cell evaluation and the forward map (GridShapes.T_at, Z_at, take) -----------------------------------------
+Z_FWD_TOL = 1e-6  # |z_grid - z_exact| inside the grid; achieved 1.2e-7 (3.5e-7 with the grid before 2026-11-17)
+
+
+def cells(nu, zs):
+    """Flat cells (z (c,), column (c,)) of every z in zs at every column."""
+    return np.repeat(zs, len(nu)), np.tile(np.arange(len(nu)), len(zs))
+
+
+def test_T_at_matches_T(grid):
+    uL, uR = shapes_uLR()
+    nu, g = nu_g(uL, uR)
+    z = np.random.default_rng(6).standard_normal((40, len(nu))) * 3
+    ev = grid.for_shapes(nu, g)
+    zc, col = z.ravel(), np.tile(np.arange(len(nu)), len(z))
+    np.testing.assert_allclose(ev.T_at(zc, col), ev.T(z).ravel(), rtol=1e-14, atol=1e-14)
+
+
+def test_forward_map_inverts_grid_and_matches_exact(grid):
+    """Z_at(T_at(z)) = z to rounding (2 Newton steps); Z_at against the exact Phi^-1(F(T)) on the exact T(z) within
+    Z_FWD_TOL; bitwise exact for shapes outside [lo, hi]^2 and T beyond T(+-z_max)."""
+    from lmpsens.distributions import _jf_normal_score
+    uL, uR = shapes_uLR()
+    uL = np.r_[uL, 0.002, 0.45, 0.0021, 0.4499, 0.001, 0.2, 0.46]  # grid edges, just inside, outside
+    uR = np.r_[uR, 0.45, 0.002, 0.4499, 0.0021, 0.2, 0.0015, 0.2]
+    nu, g = nu_g(uL, uR)
+    a, b, _, _ = _jf_ab(nu, g)
+    ev = grid.for_shapes(nu, g)
+    z, col = cells(nu, np.linspace(-9.0, 9.0, 2401))
+    inside = ev.inside[col] & (np.abs(z) < 7.5)  # at z = +7.5 exactly v is the last node, which Z_at does exactly
+    rt = ev.Z_at(ev.T_at(z, col), col)
+    assert np.abs(rt - z)[inside].max() < 1e-12
+    Te = _jf_from_score(z, a[col], b[col])
+    ze, zg = _jf_normal_score(Te, a[col], b[col]), ev.Z_at(Te, col)
+    assert np.abs(zg - ze)[inside].max() < Z_FWD_TOL, np.abs(zg - ze)[inside].max()
+    out = ~ev.inside[col] | (np.abs(ze) > 7.5 + 1e-6)
+    np.testing.assert_array_equal(zg[out], ze[out])
+
+
+def test_take_slices_evaluator(grid):
+    uL, uR = shapes_uLR()
+    nu, g = nu_g(np.r_[uL, 0.001], np.r_[uR, 0.2])  # last shape outside the grid
+    ev = grid.for_shapes(nu, g)
+    cols = np.array([3, 0, len(nu) - 1, 7])
+    sub, ref = ev.take(cols), grid.for_shapes(nu[cols], g[cols])
+    z, col = cells(cols, np.linspace(-8, 8, 161))
+    np.testing.assert_array_equal(sub.T_at(z, col), ref.T_at(z, col))
+    T = ref.T_at(z, col)
+    np.testing.assert_array_equal(sub.Z_at(T, col), ref.Z_at(T, col))
+    one = grid.for_shapes(np.array([NU0]), np.array([G0])).take(np.arange(4))  # one shape repeated
+    np.testing.assert_array_equal(one.T_at(z, col), grid.for_shapes(np.full(4, NU0), np.full(4, G0)).T_at(z, col))

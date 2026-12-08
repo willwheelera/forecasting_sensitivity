@@ -1,0 +1,169 @@
+% Section file, input by lmp_sensitivity.tex (Section~\ref{sec:grids}).
+
+\subsection{Grids and error model}
+\label{sec:grids-setup}
+
+This subsection defines the two grids, the error model on each, and the parameter changes whose effect on prices the later subsections measure.
+``The model'' is the distribution of the load errors at all loaded buses.
+Its base parameter value is $\theta_0$, and a parameter change $\Delta$ is the one-sd tracking error of one parameter group (Section~\ref{sec:grids-changes}).
+All errors are raw ISO forecast errors, meaning actual load minus the raw ISO day-ahead forecast, in MW.
+Prices are in \$/MWh.
+The linear interval $B$ and its score-function estimate are those of Section~\ref{sec:case118} (Estimators), and are not derived again here.
+
+\subsubsection{The two grids}
+
+The New York case is the UW PERFORM NY 2019 on-peak network, with error models fitted to NYISO data.
+The Texas case, called texas2k below, is the synthetic Texas grid in its Series25 summer-peak version, with error models fitted to ERCOT data.
+Table~\ref{tab:grids-cases} lists the two cases.
+Both are solved as a DC-OPF with load shedding and a relief load (spill) at every bus, as in Section~\ref{sec:dcopf}.
+The code is in \texttt{experiments/grid\_cases.py}, and the Texas operating point is documented in \texttt{notes/texas2k\_operating\_sources.md}.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l l l}
+\toprule
+ & New York & texas2k \\
+\midrule
+buses & 1576 & 2751 \\
+loaded buses & 1446 & 1165 \\
+zones & 11 & 8 \\
+error fits & NYISO & ERCOT \\
+generator cost & linear, offer $c_1$ & four linear pieces per unit \\
+shed cost, spill cost (\$/MWh) & 2000, 30 & 5000, 30 \\
+units on & the case's own status & merit order, 4705 MW reserve \\
+test buses & 1486, 1493 & 7293, 7049 \\
+forecast LMP at first two test buses (\$/MWh) & 32.32, 31.50 & 183.55, 35.20 \\
+\bottomrule
+\end{tabular}
+\caption{The two cases. The forecast LMP is the price with zero load error, and no load is shed there.}
+\label{tab:grids-cases}
+\end{table}
+
+\todo{The test buses will become four per grid (New York 1486, 1493, 651, 818; Texas 7293, 7049, 7337, 6320) when the \texttt{mix\_bus} runs of 12-07 finish.}
+
+The name ``texas2k'' comes from the original 2000-bus Texas case of 2016 (ACTIVSg2000).
+The Series25 version used here updates that case with 2025 substations, generators and loads, and it has 2751 buses.
+The case files do not document the reason for the larger count.
+Only 1165 of its buses carry load, and those are the buses that receive error samples.
+
+The Texas cost curves are the case's quadratic costs, cut into four linear pieces per unit, with gas costs rescaled so that the median gas average cost is 26.5 \$/MWh.
+Wind and solar capacity factors are 0.272 and 0.445, the ERCOT July--August values for hours 17 to 20 of 2025.
+The reserve of 4705 MW is the 2025 mean of the Reg-Up, ECRS and Non-Spin requirements.
+
+\subsubsection{Base error model}
+\label{sec:grids-base}
+
+The base model $\theta_0$ is a Gaussian load-error model with a zone-level bias and sd fraction, and a correlation across the loaded buses.
+It uses the summer cell of hours 16 to 19 of the fitted zone parameters, taken from the \texttt{variation.parquet} file of each dataset.
+The error at loaded bus $i$ in zone $z$ is $x_i = b_i\,\mathrm{sd}_i + \mathrm{sd}_i\, \xi_i$, in MW, with $\xi \sim N(0, R)$.
+The bias $b_i$ is chosen so that the total mean error of zone $z$ is $b_z$ zone-total sds, where $b_z$ is the fitted zone bias.
+The bus sd is $\mathrm{sd}_i = s_z L_i$, with $L_i$ the forecast load of bus $i$ in MW.
+The scale $s_z$ is set so that the zone-total sd equals the fitted sd fraction of the zone times the zone's forecast load.
+
+The bus correlation matrix $R$ has a nugget.
+A share $\mathrm{nug}$ of the error variance at each bus is independent local noise, and the remaining share follows a spatial field $u$ with correlation $C_{ij}$ between buses $i$ and $j$.
+Hence $R_{ij} = (1 - \mathrm{nug})\, C_{ij}$ for $i \neq j$, and no pair of buses has a correlation above $1 - \mathrm{nug}$.
+The field correlation $C_{ij}$ is a kernel in the distance $d_{ij}$ between the buses, with length $\ell$.
+It is multiplied by $\sqrt{\beta_A \beta_B}$ when the buses lie in different zones $A$ and $B$, where the $\beta$ are per-zone weights.
+Table~\ref{tab:grids-corr} gives the kernel and the fitted values.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l l l}
+\toprule
+ & New York & texas2k \\
+\midrule
+kernel & exponential & Mat\'ern 5/2 \\
+length $\ell$ (km) & 244.4 & 201.1 \\
+zone weights $\beta_z$ & 0.193 to 0.944 & 0.000 to 1.000 \\
+$\mathrm{nug}$ at $\theta_0$ & 0.12 & 0.50 \\
+range of $\mathrm{nug}$ drawn & 0.01 to 0.3 & 0.01 to 0.93 \\
+\bottomrule
+\end{tabular}
+\caption{Bus-correlation fits to the summer hours 16 to 19 zone data at the $\mathrm{nug}$ of $\theta_0$ (\texttt{results/ny\_buscorr\_frac\_s1619}, \texttt{results/texas2k\_buscorr\_frac\_s1619}).}
+\label{tab:grids-corr}
+\end{table}
+
+The zone-level fit quality is flat in $\mathrm{nug}$ over the drawn range of Table~\ref{tab:grids-corr}, so the zone data do not identify $\mathrm{nug}$.
+We therefore choose the $\mathrm{nug}$ of $\theta_0$, and the nested simulation draws $\mathrm{nug}$ uniformly over the flat range.
+At each fixed $\mathrm{nug}$, the length $\ell$, the weights $\beta_z$ and the scales $s_z$ are refitted to the zone data.
+The refits are stored in \texttt{adopted.parquet} in each of the two result folders.
+
+\subsubsection{Error families}
+\label{sec:grids-families}
+
+The base model has three parametric versions, called families, that differ only in the marginal law of the error at each bus.
+The Gaussian family is $\theta_0$ as written above.
+The skew-$t$ family replaces the Gaussian marginal of zone $z$ by a Jones--Faddy skew-$t$ law with tail parameter $\nu_z$ and skew parameter $g_z$, standardised to the bus mean and sd.
+The Student-$t$ family is the same with $g_z = 0$.
+A further family is the empirical one, which resamples the historical errors (data sampling), and Section~\ref{sec:grids-is-family} compares it with the parametric families.
+The values $\nu_z$ and $g_z$ come from the family fits of each dataset (\texttt{fits\_families.parquet}), and the Gaussian copula with matrix $R$ is the same in all three.
+The sensitivity intervals of Section~\ref{sec:grids-nested} use the skew-$t$ family.
+The shedding runs of Section~\ref{sec:grids-is} use the Student-$t$ and skew-$t$ families at $\theta_0$.
+
+\subsubsection{Parameter changes}
+\label{sec:grids-changes}
+
+Each change $\Delta$ is the one-sd tracking error of Section~\ref{sec:track}, measured on NYISO and on ERCOT data, and Table~\ref{tab:grids-delta} lists it for the six groups.
+The bias group moves the zone biases $b_z$.
+The change $\Delta_b$ has the unit of zone-total sds, and the biases of different zones have covariance $\Delta_b^2 M$, where $M$ is the measured correlation matrix of zone errors.
+The spread group moves $\log s_z$ in every zone by $\Delta_s$, and the tracking errors of different zones have correlation $r$.
+At fixed bias, the mean error in MW is unchanged and the scale multiplies only the deviation from that mean.
+The correlation group (called rho) moves every $\beta_z$ by a common shift $t$ of $\mathrm{logit}\,\beta_z$, at fixed $\ell$ and $\mathrm{nug}$.
+The tail group moves $1/\nu_z$ in every zone, by the tracking error with its between-zone correlation $r$.
+The skew group moves $g_z$ in the same way.
+The nug group moves $\mathrm{nug}$ along the curve of equal zone fit, with $\ell$, $\beta_z$ and $s_z$ refitted.
+Its change is the sd $(\mathrm{hi} - \mathrm{lo})/\sqrt{12}$ of the uniform range of Table~\ref{tab:grids-corr}.
+
+The shift $t$ for rho comes from the Fisher $z$ of the zone-pair correlations.
+The Fisher $z$ of a correlation is its inverse hyperbolic tangent.
+Its tracking error for one zone pair is $\Delta_z$, and $r$ is the correlation between the tracking errors of different pairs.
+The mean of the Fisher $z$ over the $P$ zone pairs then has sd $\bar\Delta_z = \Delta_z\sqrt{r + (1-r)/P}$, with $P = 55$ for New York and $P = 28$ for Texas.
+The shift $t$ is the one that moves the mean Fisher $z$ of the model by $\bar\Delta_z$.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l l l l}
+\toprule
+group & change (unit) & $\Delta$ (NY / TX) & $r$ (NY / TX) \\
+\midrule
+bias & $b_z$ (zone-total sds) & $\Delta_b$ = 0.2988 / 0.4885 & $M$ \\
+spread & $\log s_z$ (unitless) & $\Delta_s$ = 0.1793 / 0.2039 & 0.0738 / 0.169 \\
+rho & Fisher $z$ per zone pair & $\Delta_z$ = 0.1126 / 0.1237 & 0.291 / 0.0147 \\
+tail & $1/\nu_z$ per zone (unitless) & 0.06011 / 0.06965 & 0.291 / $-0.105$ \\
+skew & $g_z$ per zone (unitless) & 0.02391 / 0.04164 & 0.352 / 0.128 \\
+nug & $\mathrm{nug}$ along the equal-fit curve (unitless) & 0.08372 / 0.2656 & one parameter \\
+\bottomrule
+\end{tabular}
+\caption{Parameter changes $\Delta$ and between-zone correlation $r$ of the changes. The mean Fisher $z$ moves by $\bar\Delta_z = 0.06212$ in New York and $0.02764$ in Texas. The shift $t$ that gives this change is 0.626 (New York) and 0.610 (Texas) in the linear approximation.}
+\label{tab:grids-delta}
+\end{table}
+
+The bias change is the ``b, zones pooled'' row of the tracking table in \texttt{results/nyiso\_param\_table} and \texttt{results/ercot\_param\_table}.
+The spread change comes from the hour-pooled block tracker with a 60-day average, and the rho change from the curve tracker with a 90-day average.
+Both trackers are in \texttt{results/nyiso\_spread\_tracking} and \texttt{results/ercot\_spread\_tracking}.
+
+\subsubsection{Upper and lower prices under shedding}
+\label{sec:grids-updn}
+
+When the grid sheds load or spills, the optimal dual solution of the DC-OPF is not unique, so the price at a bus is not a single number.
+Let $J^*(d_i)$ be the optimal cost as a function of the withdrawal $d_i$ at bus $i$, with the shed bounds held fixed.
+When the dual solution is not unique, $J^*$ has a kink at the sampled load, with a right derivative and a left derivative.
+The upper price $\lambda^{\mathrm{up}}_i$ is the right derivative of $J^*$ in $d_i$, and the lower price $\lambda^{\mathrm{dn}}_i$ is the left derivative.
+They are the maximum and the minimum of the bus price over the optimal dual face, which is the set of optimal dual solutions.
+The code computes them with \texttt{lmpsens.dcopf.DualFace}.
+
+A battery that charges 1 MW at bus $i$ adds a withdrawal that cannot be shed, so it pays $\lambda^{\mathrm{up}}_i$.
+A battery that discharges 1 MW at bus $i$ removes 1 MW of withdrawal, so it earns $\lambda^{\mathrm{dn}}_i$.
+The gap $\lambda^{\mathrm{up}}_i - \lambda^{\mathrm{dn}}_i$ is never negative.
+The price $\lambda_i$ that Gurobi returns lies in $[\lambda^{\mathrm{dn}}_i, \lambda^{\mathrm{up}}_i]$.
+
+The dual face is found by linear programs (LPs), called dual-face LPs, and they are extra to the sampling solves.
+They run only for samples where the shed or the spill exceeds $10^{-6}$ MW.
+Each such sample takes up to three dual-face LPs, one for the dual optimum $D^*$, one for the maximum and one for the minimum.
+Everywhere else, $\lambda^{\mathrm{up}}_i = \lambda^{\mathrm{dn}}_i = \lambda_i$.
+A sample counts as failed if an LP is not optimal or if $|D^* - J^*| > 10^{-6}\max(1, |J^*|)$, where $J^*$ is the optimal cost of the sample.
+Failed samples use $\lambda_i$ for both prices.

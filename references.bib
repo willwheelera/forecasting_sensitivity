@@ -46,6 +46,38 @@
   copyright = {https://ieeexplore.ieee.org/Xplorehelp/downloads/license-information/IEEE.html}
 }
 
+@article{bentaieb2016,
+  title = {Forecasting {{Uncertainty}} in {{Electricity Smart Meter Data}} by {{Boosting Additive Quantile Regression}}},
+  author = {Ben Taieb, Souhaib and Huser, Raphael and Hyndman, Rob J. and Genton, Marc G.},
+  year = 2016,
+  month = sep,
+  journal = {IEEE Transactions on Smart Grid},
+  volume = {7},
+  number = {5},
+  pages = {2448--2455},
+  issn = {1949-3053, 1949-3061},
+  doi = {10.1109/TSG.2016.2527820},
+  urldate = {2026-11-18},
+  copyright = {https://ieeexplore.ieee.org/Xplorehelp/downloads/license-information/IEEE.html}
+}
+
+@article{bienstock2014,
+  title = {Chance-{{Constrained Optimal Power Flow}}: {{Risk-Aware Network Control}} under {{Uncertainty}}},
+  shorttitle = {Chance-{{Constrained Optimal Power Flow}}},
+  author = {Bienstock, Daniel and Chertkov, Michael and Harnett, Sean},
+  year = 2014,
+  month = jan,
+  journal = {SIAM Review},
+  volume = {56},
+  number = {3},
+  pages = {461--495},
+  issn = {0036-1445, 1095-7200},
+  doi = {10.1137/130910312},
+  urldate = {2026-11-23},
+  abstract = {When uncontrollable resources fluctuate, optimal power flow (OPF), routinely used by the electric power industry to redispatch hourly controllable generation (coal, gas, and hydro plants) over control areas of transmission networks, can result in grid instability and, potentially, cascading outages. This risk arises because OPF dispatch is computed without awareness of major uncertainty, in particular fluctuations in renewable output. As a result, grid operation under OPF with renewable variability can lead to frequent conditions where power line flow ratings are significantly exceeded. Such a condition, which is borne by our simulations of real grids, is considered undesirable in power engineering practice. Possibly, it can lead to a risky outcome that compromises grid stability---line tripping. Smart grid goals include a commitment to large penetration of highly fluctuating renewables, thus calling to reconsider current practices, in particular the use of standard OPF. Our chance-constrained (CC) OPF corrects the problem and mitigates dangerous renewable fluctuations with minimal changes in the current operational procedure. Assuming availability of a reliable wind forecast parameterizing the distribution function of the uncertain generation, our CC-OPF satisfies all the constraints with high probability while simultaneously minimizing the cost of economic redispatch. CC-OPF allows efficient implementation, e.g., solving a typical instance over the 2746-bus Polish network in 20 seconds on a standard laptop.},
+  langid = {english}
+}
+
 @article{bo2009,
   title = {Probabilistic {{LMP Forecasting Considering Load Uncertainty}}},
   author = {Bo, Rui and Li, Fangxing},
@@ -109,6 +141,22 @@
   langid = {english}
 }
 
+@article{cheng2004,
+  title = {Calculation of Confidence Intervals for Simulation Output},
+  author = {Cheng, R. C. H. and Holland, W.},
+  year = 2004,
+  month = oct,
+  journal = {ACM Transactions on Modeling and Computer Simulation},
+  volume = {14},
+  number = {4},
+  pages = {344--362},
+  issn = {1049-3301, 1558-1195},
+  doi = {10.1145/1029174.1029176},
+  urldate = {2026-11-23},
+  abstract = {This article is concerned with the calculation of confidence intervals for simulation output that is dependent on two sources of variability. One, referred to as \emph{simulation variability}, arises from the use of random numbers in the simulation itself; and the other, referred to as \emph{parameter variability}, arises when the input parameters are unknown and have to be estimated from observed data. Three approaches to the calculation of confidence intervals are presented--the traditional asymptotic normality theory approach, a bootstrap approach and a new method which produces a conservative approximation based on performing just two simulation runs at carefully selected parameter settings. It is demonstrated that the traditional and bootstrap approaches provide similar degrees of accuracy and that whilst the new method may sometimes be very conservative, it can be calculated in a small fraction of the computational time of the exact methods.},
+  langid = {english}
+}
+
 @article{cheverez-gonzalez2009,
   title = {Admissible {{Locational Marginal Prices}} via {{Laplacian Structure}} in {{Network Constraints}}},
   author = {{Cheverez-Gonzalez}, D. and DeMarco, C.L.},
@@ -135,6 +183,23 @@
   abstract = {Growing shares of variable renewable energy sources (VRES) increase forecast uncertainty and variability, requiring flexibility reserves that adapt to changing operating conditions and reflect the likelihood and severity of forecast deviations. Conventional fixed-rule or Gaussian approaches misrepresent asymmetric, heavy-tailed errors, leading to inefficient procurement or optimistic risk estimates. This paper presents a source-agnostic framework that constructs conditional error distributions for load, wind, and solar from historical deviations or probabilistic forecasts, combines them into a conditional net-load error distribution, and derives upward and downward reserves using coverage- and risk-based criteria. Nonparametric density estimation captures empirical error behavior without a parametric assumption, while a Conditional Value-at-Risk (CVaR)-based metric quantifies expected uncovered deviations. Experiments on a New York Independent System Operator (NYISO)-based synthetic dataset show that the framework meets target coverage with lower reserve volumes than static benchmarks and avoids the tail-risk distortion of Gaussian-based methods. Because reserves are built directly from the resource uncertainty distributions, the framework is transparent and interpretable, and it integrates seamlessly into existing production-cost models as deterministic reserve constraints, avoiding scenario-based stochastic optimization. It is implemented in the Electric Power Research Institute's (EPRI) DynADOR tool for operational reserve scheduling.},
   copyright = {arXiv.org perpetual, non-exclusive license},
   keywords = {Applications (stat.AP),FOS: Computer and information sciences,FOS: Electrical engineering electronic engineering information engineering,Systems and Control (eess.SY)}
+}
+
+@article{creal2013,
+  title = {{{GENERALIZED AUTOREGRESSIVE SCORE MODELS WITH APPLICATIONS}}},
+  author = {Creal, Drew and Koopman, Siem Jan and Lucas, Andr{\'e}},
+  year = 2013,
+  month = aug,
+  journal = {Journal of Applied Econometrics},
+  volume = {28},
+  number = {5},
+  pages = {777--795},
+  issn = {0883-7252, 1099-1255},
+  doi = {10.1002/jae.1279},
+  urldate = {2026-11-18},
+  abstract = {SUMMARY             We propose a class of observation-driven time series models referred to as generalized autoregressive score (GAS) models. The mechanism to update the parameters over time is the scaled score of the likelihood function. This new approach provides a unified and consistent framework for introducing time-varying parameters in a wide class of nonlinear models. The GAS model encompasses other well-known models such as the generalized autoregressive conditional heteroskedasticity, autoregressive conditional duration, autoregressive conditional intensity, and Poisson count models with time-varying mean. In addition, our approach can lead to new formulations of observation-driven models. We illustrate our framework by introducing new model specifications for time-varying copula functions and for multivariate point processes with time-varying parameters. We study the models in detail and provide simulation and empirical evidence. Copyright \copyright{} 2012 John Wiley \& Sons, Ltd.},
+  copyright = {http://onlinelibrary.wiley.com/termsAndConditions\#vor},
+  langid = {english}
 }
 
 @article{cui2012,
@@ -182,6 +247,37 @@
   copyright = {https://creativecommons.org/licenses/by-nc-nd/4.0/}
 }
 
+@article{diks2011,
+  title = {Likelihood-Based Scoring Rules for Comparing Density Forecasts in Tails},
+  author = {Diks, Cees and Panchenko, Valentyn and Van Dijk, Dick},
+  year = 2011,
+  month = aug,
+  journal = {Journal of Econometrics},
+  volume = {163},
+  number = {2},
+  pages = {215--230},
+  issn = {03044076},
+  doi = {10.1016/j.jeconom.2011.04.001},
+  urldate = {2026-12-03},
+  copyright = {https://www.elsevier.com/tdm/userlicense/1.0/},
+  langid = {english}
+}
+
+@article{dordonnat2016,
+  title = {{{GEFCom2014}} Probabilistic Electric Load Forecasting Using Time Series and Semi-Parametric Regression Models},
+  author = {Dordonnat, V. and Pichavant, A. and Pierrot, A.},
+  year = 2016,
+  month = jul,
+  journal = {International Journal of Forecasting},
+  volume = {32},
+  number = {3},
+  pages = {1005--1011},
+  issn = {01692070},
+  doi = {10.1016/j.ijforecast.2015.11.010},
+  urldate = {2026-11-18},
+  langid = {english}
+}
+
 @inproceedings{dowell2016,
   title = {A {{Review}} of Probabilistic Methods for Defining Reserve Requirements},
   booktitle = {2016 {{IEEE Power}} and {{Energy Society General Meeting}} ({{PESGM}})},
@@ -195,6 +291,56 @@
   urldate = {2026-11-13},
   copyright = {https://doi.org/10.15223/policy-029},
   isbn = {978-1-5090-4168-8}
+}
+
+@article{dudek2026,
+  title = {Recent {{Advances}} in {{Probabilistic Electricity Price Forecasting}}: {{A Review}} of {{Methods}} and {{Evaluation Metrics}}},
+  shorttitle = {Recent {{Advances}} in {{Probabilistic Electricity Price Forecasting}}},
+  author = {Dudek, Grzegorz and Piotrowski, Pawe{\l} and Kopyt, Marcin and Baczy{\'n}ski, Dariusz},
+  year = 2026,
+  month = aug,
+  journal = {Energies},
+  volume = {19},
+  number = {15},
+  pages = {3552},
+  publisher = {Multidisciplinary Digital Publishing Institute},
+  issn = {1996-1073},
+  doi = {10.3390/en19153552},
+  urldate = {2026-11-19},
+  abstract = {Electricity price forecasting has traditionally relied on point predictions, which provide a single expected value for each future delivery period. However, the high volatility, spikes, heavy tails, negative prices and regime changes observed in modern electricity markets make point forecasts insufficient for many trading, bidding, storage, scheduling and risk-management decisions. This review focuses on probabilistic electricity price forecasting (PEPF), which represents uncertainty through quantiles, prediction intervals, predictive densities and multivariate scenarios. It systematizes recent developments in post-processing methods, Quantile Regression Averaging, conformal prediction, Bayesian and heteroscedastic models, distributional neural networks, copula-based approaches, normalizing flows, generative models and scenario generation. Particular attention is paid to probabilistic forecast evaluation, including proper scoring rules, calibration diagnostics and statistical testing. The review highlights the transition from marginal uncertainty quantification toward coherent multivariate and decision-oriented forecasting, and identifies open challenges related to calibration, dependence modeling, benchmark design, economic value assessment and reproducibility.},
+  copyright = {https://creativecommons.org/licenses/by/3.0/},
+  langid = {english},
+  keywords = {conformal prediction,electricity price forecasting,energy markets,normalizing flows,prediction intervals,probabilistic forecasting,quantile regression,scenario generation}
+}
+
+@article{fan2012,
+  title = {Short-{{Term Load Forecasting Based}} on a {{Semi-Parametric Additive Model}}},
+  author = {Fan, Shu and Hyndman, Rob J.},
+  year = 2012,
+  month = feb,
+  journal = {IEEE Transactions on Power Systems},
+  volume = {27},
+  number = {1},
+  pages = {134--141},
+  issn = {0885-8950, 1558-0679},
+  doi = {10.1109/TPWRS.2011.2162082},
+  urldate = {2026-11-18},
+  copyright = {https://ieeexplore.ieee.org/Xplorehelp/downloads/license-information/IEEE.html}
+}
+
+@article{fang2019,
+  title = {Introducing {{Uncertainty Components}} in {{Locational Marginal Prices}} for {{Pricing Wind Power}} and {{Load Uncertainties}}},
+  author = {Fang, Xin and Hodge, Bri-Mathias and Du, Ershun and Kang, Chongqing and Li, Fangxing},
+  year = 2019,
+  month = may,
+  journal = {IEEE Transactions on Power Systems},
+  volume = {34},
+  number = {3},
+  pages = {2013--2024},
+  issn = {0885-8950, 1558-0679},
+  doi = {10.1109/TPWRS.2018.2881131},
+  urldate = {2026-11-23},
+  copyright = {https://ieeexplore.ieee.org/Xplorehelp/downloads/license-information/IEEE.html}
 }
 
 @inproceedings{feng2019,
@@ -229,6 +375,21 @@
   copyright = {https://www.aaai.org}
 }
 
+@article{flanders1973,
+  title = {Differentiation {{Under}} the {{Integral Sign}}},
+  author = {Flanders, Harley},
+  year = 1973,
+  month = jun,
+  journal = {The American Mathematical Monthly},
+  volume = {80},
+  number = {6},
+  pages = {615--627},
+  issn = {0002-9890, 1930-0972},
+  doi = {10.1080/00029890.1973.11993339},
+  urldate = {2026-11-23},
+  langid = {english}
+}
+
 @book{fu1997,
   title = {Conditional {{Monte Carlo}}},
   author = {Fu, Michael and Hu, Jian-Qiang},
@@ -255,6 +416,21 @@
   urldate = {2026-11-02},
   abstract = {The multiparametric linear programming (MLP) problem for the right-hand sides (RHS) is to maximize z = c               T               x subject to Ax = b({$\lambda$}), x {$\geqq$} 0, where b({$\lambda$}) be expressed in the form [Formula: see text] where F is a matrix of constant coefficients, and {$\lambda$} is a vector-parameter.                                         The multiparametric linear programming (MLP) problem for the prices or objective function coefficients (OFC) is to maximize z = c               T               (v)x subject to Ax = b, x {$\geqq$} 0, where c(I) can be expressed in the form c(v) = c* + Hv, and where H is a matrix of constant coefficients, and v a vector-parameter.                                         Let B               i               be an optimal basis to the MLP-RHS problem and R               i               be a region assigned to B               i               such that for all {$\lambda$} {$\epsilon$} R               i               the basis B               i               is optimal. Let K denote a region such that K = U               i               R               i               provided that the R               i               for various I do not overlap.                                         The purpose of this paper is to present an effective method for finding all regions R               i               that cover K and do not overlap. This method uses an algorithm that finds all nodes of a finite connected graph. This method uses an algorithm that finds all nodes of a finite connected graph. An analogus method is presented for the MLP-OFC problem.},
   langid = {english}
+}
+
+@article{gelman2006,
+  title = {Prior Distributions for Variance Parameters in Hierarchical Models (Comment on Article by {{Browne}} and {{Draper}})},
+  author = {Gelman, Andrew},
+  year = 2006,
+  month = sep,
+  journal = {Bayesian Analysis},
+  volume = {1},
+  number = {3},
+  pages = {515--534},
+  issn = {1936-0975, 1931-6690},
+  doi = {10.1214/06-BA117A},
+  urldate = {2026-11-18},
+  abstract = {Various noninformative prior distributions have been suggested for scale parameters in hierarchical models. We construct a new folded-noncentral-\$t\$ family of conditionally conjugate priors for hierarchical standard deviation parameters, and then consider noninformative and weakly informative priors in this family. We use an example to illustrate serious problems with the inverse-gamma family of "noninformative" prior distributions. We suggest instead to use a uniform prior on the hierarchical standard deviation, using the half-\$t\$ family when the number of groups is small and in other settings where a weakly informative prior is desired. We also illustrate the use of the half-\$t\$ family for hierarchical modeling of multiple variance parameters such as arise in the analysis of variance.}
 }
 
 @article{genz1992,
@@ -320,6 +496,22 @@
   langid = {english}
 }
 
+@article{gneiting2014,
+  title = {Probabilistic {{Forecasting}}},
+  author = {Gneiting, Tilmann and Katzfuss, Matthias},
+  year = 2014,
+  month = jan,
+  journal = {Annual Review of Statistics and Its Application},
+  volume = {1},
+  number = {1},
+  pages = {125--151},
+  issn = {2326-8298, 2326-831X},
+  doi = {10.1146/annurev-statistics-062713-085831},
+  urldate = {2026-11-18},
+  abstract = {A probabilistic forecast takes the form of a predictive probability distribution over future quantities or events of interest. Probabilistic forecasting aims to maximize the sharpness of the predictive distributions, subject to calibration, on the basis of the available information set. We formalize and study notions of calibration in a prediction space setting. In practice, probabilistic calibration can be checked by examining probability integral transform (PIT) histograms. Proper scoring rules such as the logarithmic score and the continuous ranked probability score serve to assess calibration and sharpness simultaneously. As a special case, consistent scoring functions provide decision-theoretically coherent tools for evaluating point forecasts. We emphasize methodological links to parametric and nonparametric distributional regression techniques, which attempt to model and to estimate conditional distribution functions; we use the context of statistically postprocessed ensemble forecasts in numerical weather prediction as an example. Throughout, we illustrate concepts and methodologies in data examples.},
+  langid = {english}
+}
+
 @misc{heLocationalMarginalPrice2024,
   title = {Is {{Locational Marginal Price All You Need}} for {{Locational Marginal Emission}}?},
   author = {He, Xuan and Tsang, Danny H. K. and Chen, Yize},
@@ -352,6 +544,21 @@
   langid = {english}
 }
 
+@article{hesterberg1995,
+  title = {Weighted {{Average Importance Sampling}} and {{Defensive Mixture Distributions}}},
+  author = {Hesterberg, Tim},
+  year = 1995,
+  month = may,
+  journal = {Technometrics},
+  volume = {37},
+  number = {2},
+  pages = {185--194},
+  issn = {0040-1706, 1537-2723},
+  doi = {10.1080/00401706.1995.10484303},
+  urldate = {2026-11-23},
+  langid = {english}
+}
+
 @inproceedings{hodge2013,
   title = {Short-{{Term Load Forecast Error Distributions}} and {{Implications}} for {{Renewable Integration Studies}}},
   booktitle = {2013 {{IEEE Green Technologies Conference}} ({{GreenTech}})},
@@ -364,6 +571,85 @@
   doi = {10.1109/GreenTech.2013.73},
   urldate = {2026-11-13},
   isbn = {978-0-7695-4966-8 978-1-4673-5191-1}
+}
+
+@article{hong2010,
+  title = {Pathwise {{Estimation}} of {{Probability Sensitivities Through Terminating}} or {{Steady-State Simulations}}},
+  author = {Hong, L. Jeff and Liu, Guangwu},
+  year = 2010,
+  month = apr,
+  journal = {Operations Research},
+  volume = {58},
+  number = {2},
+  pages = {357--370},
+  issn = {0030-364X, 1526-5463},
+  doi = {10.1287/opre.1090.0739},
+  urldate = {2026-11-23},
+  abstract = {A probability is the expectation of an indicator function. However, the standard pathwise sensitivity estimation approach, which interchanges the differentiation and expectation, cannot be directly applied because the indicator function is discontinuous. In this paper, we design a pathwise sensitivity estimator for probability functions based on a result of Hong [Hong, L. J. 2009. Estimating quantile sensitivities. Oper. Res. 57(1) 118--130]. We show that the estimator is consistent and follows a central limit theorem for simulation outputs from both terminating and steady-state simulations, and the optimal rate of convergence of the estimator is n               -2/5               where n is the sample size. We further demonstrate how to use importance sampling to accelerate the rate of convergence of the estimator to n               -1/2               , which is the typical rate of convergence for statistical estimation. We illustrate the performances of our estimators and compare them to other well-known estimators through several examples.},
+  langid = {english}
+}
+
+@article{hong2016,
+  title = {Probabilistic Electric Load Forecasting: {{A}} Tutorial Review},
+  shorttitle = {Probabilistic Electric Load Forecasting},
+  author = {Hong, Tao and Fan, Shu},
+  year = 2016,
+  month = jul,
+  journal = {International Journal of Forecasting},
+  volume = {32},
+  number = {3},
+  pages = {914--938},
+  issn = {01692070},
+  doi = {10.1016/j.ijforecast.2015.11.011},
+  urldate = {2026-11-18},
+  langid = {english}
+}
+
+@article{hong2016a,
+  title = {Probabilistic Energy Forecasting: {{Global Energy Forecasting Competition}} 2014 and Beyond},
+  shorttitle = {Probabilistic Energy Forecasting},
+  author = {Hong, Tao and Pinson, Pierre and Fan, Shu and Zareipour, Hamidreza and Troccoli, Alberto and Hyndman, Rob J.},
+  year = 2016,
+  month = jul,
+  journal = {International Journal of Forecasting},
+  volume = {32},
+  number = {3},
+  pages = {896--913},
+  issn = {01692070},
+  doi = {10.1016/j.ijforecast.2016.02.001},
+  urldate = {2026-11-18},
+  langid = {english}
+}
+
+@inproceedings{hou2020,
+  title = {Chance {{Constraint Tuning}} for {{Optimal Power Flow}}},
+  booktitle = {2020 {{International Conference}} on {{Probabilistic Methods Applied}} to {{Power Systems}} ({{PMAPS}})},
+  author = {Hou, Ashley M. and Roald, Line A.},
+  year = 2020,
+  month = aug,
+  pages = {1--6},
+  publisher = {IEEE},
+  address = {Liege, Belgium},
+  doi = {10.1109/PMAPS47429.2020.9183552},
+  urldate = {2026-11-23},
+  copyright = {https://ieeexplore.ieee.org/Xplorehelp/downloads/license-information/IEEE.html},
+  isbn = {978-1-7281-2822-1}
+}
+
+@article{hyndman2011,
+  title = {Optimal Combination Forecasts for Hierarchical Time Series},
+  author = {Hyndman, Rob J. and Ahmed, Roman A. and Athanasopoulos, George and Shang, Han Lin},
+  year = 2011,
+  month = sep,
+  journal = {Computational Statistics \& Data Analysis},
+  volume = {55},
+  number = {9},
+  pages = {2579--2589},
+  issn = {01679473},
+  doi = {10.1016/j.csda.2011.03.006},
+  urldate = {2026-11-18},
+  copyright = {https://www.elsevier.com/tdm/userlicense/1.0/},
+  langid = {english}
 }
 
 @article{jakeman2011,
@@ -537,6 +823,22 @@
   langid = {english}
 }
 
+@article{lambert2023,
+  title = {Frugal Day-Ahead Forecasting of Multiple Local Electricity Loads by Aggregating Adaptive Models},
+  author = {Lambert, Guillaume and Hamrouche, Bachir and De Vilmarest, Joseph},
+  year = 2023,
+  month = sep,
+  journal = {Scientific Reports},
+  volume = {13},
+  number = {1},
+  pages = {15784},
+  issn = {2045-2322},
+  doi = {10.1038/s41598-023-42488-1},
+  urldate = {2026-12-04},
+  abstract = {Abstract             This paper focuses on day-ahead electricity load forecasting for substations of the distribution network in France; therefore, the corresponding problem lies between the instability of a single consumption and the stability of a countrywide total demand. Moreover, this problem requires to forecast the loads of over one thousand substations; consequently, it belongs to the field of multiple time series forecasting. To that end, the paper applies an adaptive methodology that provided excellent results at a national scale; the idea is to combine generalized additive models with state-space representations. However, extending this methodology to the prediction of over a thousand time series raises a computational issue. It is solved by developing a frugal variant that reduces the number of estimated parameters: forecasting models are estimated only for a few time series and transfer learning is achieved by relying on aggregation of experts. This approach yields a reduction of computational needs and their associated emissions. Several variants are built, corresponding to different levels of parameter transfer, to find the best trade-off between accuracy and frugality. The selected method achieves competitive results compared to individual models. Finally, the paper highlights the interpretability of the models, which is important for operational applications.},
+  langid = {english}
+}
+
 @article{li2007a,
   title = {Continuous {{Locational Marginal Pricing}} ({{CLMP}})},
   author = {Li, Fangxing},
@@ -583,6 +885,21 @@
   langid = {english}
 }
 
+@article{li2019,
+  title = {Distributionally {{Robust Chance-Constrained Optimal Power Flow Assuming Unimodal Distributions With Misspecified Modes}}},
+  author = {Li, Bowen and Jiang, Ruiwei and Mathieu, Johanna L.},
+  year = 2019,
+  month = sep,
+  journal = {IEEE Transactions on Control of Network Systems},
+  volume = {6},
+  number = {3},
+  pages = {1223--1234},
+  issn = {2325-5870, 2372-2533},
+  doi = {10.1109/TCNS.2019.2930872},
+  urldate = {2026-11-23},
+  copyright = {https://ieeexplore.ieee.org/Xplorehelp/downloads/license-information/IEEE.html}
+}
+
 @misc{liangWeatherDrivenFlexibilityReserve2022,
   title = {Weather-{{Driven Flexibility Reserve Procurement}}: {{A NYISO Offshore Wind Power Case Study}}},
   shorttitle = {Weather-{{Driven Flexibility Reserve Procurement}}},
@@ -610,6 +927,21 @@
   urldate = {2026-11-02},
   abstract = {Differentiable rendering has recently opened the door to a number of challenging inverse problems involving photorealistic images, such as computational material design and scattering-aware reconstruction of geometry and materials from photographs. Differentiable rendering algorithms strive to estimate partial derivatives of pixels in a rendered image with respect to scene parameters, which is difficult because visibility changes are inherently non-differentiable.             We propose a new technique for differentiating path-traced images with respect to scene parameters that affect visibility, including the position of cameras, light sources, and vertices in triangle meshes. Our algorithm computes the gradients of illumination integrals by applying changes of variables that remove or strongly reduce the dependence of the position of discontinuities on differentiable scene parameters. The underlying parameterization is created on the fly for each integral and enables accurate gradient estimates using standard Monte Carlo sampling in conjunction with automatic differentiation. Importantly, our approach does not rely on sampling silhouette edges, which has been a bottleneck in previous work and tends to produce high-variance gradients when important edges are found with insufficient probability in scenes with complex visibility and high-resolution geometry. We show that our method only requires a few samples to produce gradients with low bias and variance for challenging cases such as glossy reflections and shadows. Finally, we use our differentiable path tracer to reconstruct the 3D geometry and materials of several real-world objects from a set of reference photographs.},
   langid = {english}
+}
+
+@article{lubin2016,
+  title = {A {{Robust Approach}} to {{Chance Constrained Optimal Power Flow With Renewable Generation}}},
+  author = {Lubin, Miles and Dvorkin, Yury and Backhaus, Scott},
+  year = 2016,
+  month = sep,
+  journal = {IEEE Transactions on Power Systems},
+  volume = {31},
+  number = {5},
+  pages = {3840--3849},
+  issn = {0885-8950, 1558-0679},
+  doi = {10.1109/TPWRS.2015.2499753},
+  urldate = {2026-11-23},
+  copyright = {https://ieeexplore.ieee.org/Xplorehelp/downloads/license-information/IEEE.html}
 }
 
 @article{marcjasz2023,
@@ -641,6 +973,21 @@
   urldate = {2026-11-02},
   copyright = {https://www.elsevier.com/tdm/userlicense/1.0/},
   langid = {english}
+}
+
+@article{mieth2018,
+  title = {Data-{{Driven Distributionally Robust Optimal Power Flow}} for {{Distribution Systems}}},
+  author = {Mieth, Robert and Dvorkin, Yury},
+  year = 2018,
+  month = jul,
+  journal = {IEEE Control Systems Letters},
+  volume = {2},
+  number = {3},
+  pages = {363--368},
+  issn = {2475-1456},
+  doi = {10.1109/LCSYS.2018.2836870},
+  urldate = {2026-11-23},
+  copyright = {https://ieeexplore.ieee.org/Xplorehelp/downloads/license-information/IEEE.html}
 }
 
 @article{mieth2020,
@@ -720,6 +1067,22 @@
   abstract = {This paper is a broad and accessible survey of the methods we have at our disposal for Monte Carlo gradient estimation in machine learning and across the statistical sciences: the problem of computing the gradient of an expectation of a function with respect to parameters defining the distribution that is integrated; the problem of sensitivity analysis. In machine learning research, this gradient problem lies at the core of many learning problems, in supervised, unsupervised and reinforcement learning. We will generally seek to rewrite such gradients in a form that allows for Monte Carlo estimation, allowing them to be easily and efficiently used and analysed. We explore three strategies--the pathwise, score function, and measure-valued gradient estimators--exploring their historical development, derivation, and underlying assumptions. We describe their use in other fields, show how they are related and can be combined, and expand on their possible generalisations. Wherever Monte Carlo gradient estimators have been derived and deployed in the past, important advances have followed. A deeper and more widely-held understanding of this problem will lead to further advances, and it is these advances that we wish to support.},
   archiveprefix = {arXiv},
   keywords = {Computer Science - Machine Learning,Mathematics - Optimization and Control,Statistics - Machine Learning}
+}
+
+@article{muhlpfordt2019,
+  title = {Chance-{{Constrained AC Optimal Power Flow}}: {{A Polynomial Chaos Approach}}},
+  shorttitle = {Chance-{{Constrained AC Optimal Power Flow}}},
+  author = {Muhlpfordt, Tillmann and Roald, Line and Hagenmeyer, Veit and Faulwasser, Timm and Misra, Sidhant},
+  year = 2019,
+  month = nov,
+  journal = {IEEE Transactions on Power Systems},
+  volume = {34},
+  number = {6},
+  pages = {4806--4816},
+  issn = {0885-8950, 1558-0679},
+  doi = {10.1109/TPWRS.2019.2918363},
+  urldate = {2026-11-23},
+  copyright = {https://ieeexplore.ieee.org/Xplorehelp/downloads/license-information/IEEE.html}
 }
 
 @article{narayan2011,
@@ -816,6 +1179,26 @@
   langid = {english}
 }
 
+@article{oconnor2026a,
+  title = {The {{Evolution}} of {{Probabilistic Price Forecasting Techniques}}: {{A Review}} of the {{Day-Ahead}}, {{Intra-Day}}, and {{Balancing Markets}}},
+  shorttitle = {The {{Evolution}} of {{Probabilistic Price Forecasting Techniques}}},
+  author = {O'Connor, Ciaran and Bahloul, Mohamed and Prestwich, Steven and Visentin, Andrea},
+  year = 2026,
+  month = apr,
+  journal = {Energies},
+  volume = {19},
+  number = {8},
+  pages = {1929},
+  publisher = {Multidisciplinary Digital Publishing Institute},
+  issn = {1996-1073},
+  doi = {10.3390/en19081929},
+  urldate = {2026-11-19},
+  abstract = {Electricity price forecasting has become a critical tool for decision-making in energy markets, particularly as the increasing penetration of renewable energy has introduced greater volatility and uncertainty. Historically, research in this field has been dominated by point forecasting methods, which provide single-value predictions but fail to quantify uncertainty. However, as power markets evolve due to renewable integration, smart grids, and regulatory changes, the need for probabilistic forecasting has become more pronounced, offering a more comprehensive approach to risk assessment and market participation. This paper presents a review of probabilistic forecasting methods, tracing their evolution from Bayesian and distribution based approaches to quantile regression techniques to recent developments in conformal prediction. Particular emphasis is placed on advancements in probabilistic forecasting, including validity-focused methods that address key limitations in uncertainty estimation. Additionally, this review extends beyond the day-ahead market to include the intra-day and balancing markets, where forecasting challenges are intensified by higher temporal granularity and real-time operational constraints. We examine state-of-the-art methodologies, key evaluation metrics, and ongoing challenges, such as forecast validity, model selection, and the absence of standardised benchmarks, providing researchers and practitioners with a comprehensive and timely resource for navigating the complexities of modern electricity markets.},
+  copyright = {https://creativecommons.org/licenses/by/3.0/},
+  langid = {english},
+  keywords = {balancing market,conformal prediction,day-ahead market,intra-day market,probabilistic electricity price forecasting,quantile regression}
+}
+
 @misc{oconnorConformalPredictionElectricity2025,
   title = {Conformal {{Prediction}} for {{Electricity Price Forecasting}} in the {{Day-Ahead}} and {{Real-Time Balancing Market}}},
   author = {O'Connor, Ciaran and Bahloul, Mohamed and Rossi, Roberto and Prestwich, Steven and Visentin, Andrea},
@@ -830,6 +1213,23 @@
   abstract = {The integration of renewable energy into electricity markets poses significant challenges to price stability and increases the complexity of market operations. Accurate and reliable electricity price forecasting is crucial for effective market participation, where price dynamics can be significantly more challenging to predict. Probabilistic forecasting, through prediction intervals, efficiently quantifies the inherent uncertainties in electricity prices, supporting better decision-making for market participants. This study explores the enhancement of probabilistic price prediction using Conformal Prediction (CP) techniques, specifically Ensemble Batch Prediction Intervals and Sequential Predictive Conformal Inference. These methods provide precise and reliable prediction intervals, outperforming traditional models in validity metrics. We propose an ensemble approach that combines the efficiency of quantile regression models with the robust coverage properties of time series adapted CP techniques. This ensemble delivers both narrow prediction intervals and high coverage, leading to more reliable and accurate forecasts. We further evaluate the practical implications of CP techniques through a simulated trading algorithm applied to a battery storage system. The ensemble approach demonstrates improved financial returns in energy trading in both the Day-Ahead and Balancing Markets, highlighting its practical benefits for market participants.},
   archiveprefix = {arXiv},
   keywords = {Computer Science - Artificial Intelligence,Computer Science - Machine Learning}
+}
+
+@article{owen2019,
+  title = {Importance Sampling the Union of Rare Events with an Application to Power Systems Analysis},
+  author = {Owen, Art B. and Maximov, Yury and Chertkov, Michael},
+  year = 2019,
+  month = jan,
+  journal = {Electronic Journal of Statistics},
+  volume = {13},
+  number = {1},
+  pages = {231--254},
+  publisher = {{Institute of Mathematical Statistics and Bernoulli Society}},
+  issn = {1935-7524, 1935-7524},
+  doi = {10.1214/18-EJS1527},
+  urldate = {2026-06-25},
+  abstract = {We consider importance sampling to estimate the probability \$\textbackslash mu\$ of a union of \$J\$ rare events \$H\_\textbraceleft j\textbraceright\$ defined by a random variable \$\textbackslash boldsymbol\textbraceleft x\textbraceright\$. The sampler we study has been used in spatial statistics, genomics and combinatorics going back at least to Karp and Luby (1983). It works by sampling one event at random, then sampling \$\textbackslash boldsymbol\textbraceleft x\textbraceright\$ conditionally on that event happening and it constructs an unbiased estimate of \$\textbackslash mu\$ by multiplying an inverse moment of the number of occuring events by the union bound. We prove some variance bounds for this sampler. For a sample size of \$n\$, it has a variance no larger than \$\textbackslash mu(\textbackslash bar\textbraceleft\textbackslash mu\textbraceright -\textbackslash mu)/n\$ where \$\textbackslash bar\textbraceleft\textbackslash mu\textbraceright\$ is the union bound. It also has a coefficient of variation no larger than \$\textbackslash sqrt\textbraceleft (J+J\textasciicircum\textbraceleft -1\textbraceright -2)/(4n)\textbraceright\$ regardless of the overlap pattern among the \$J\$ events. Our motivating problem comes from power system reliability, where the phase differences between connected nodes have a joint Gaussian distribution and the \$J\$ rare events arise from unacceptably large phase differences. In the grid reliability problems even some events defined by \$5772\$ constraints in \$326\$ dimensions, with probability below \$10\textasciicircum\textbraceleft -22\textbraceright\$, are estimated with a coefficient of variation of about \$0.0024\$ with only \$n=10\textbraceleft,\textbraceright 000\$ sample values.},
+  langid = {english}
 }
 
 @article{peng2018,
@@ -862,6 +1262,38 @@
   abstract = {We generalize the generalized likelihood ratio (GLR) method through a novel push-out Leibniz integration approach. Extending the conventional push-out likelihood ratio (LR) method, our approach allows the sample space to be parameter-dependent after the change of variables. Specifically, leveraging the Leibniz integral rule enables differentiation of the parameter-dependent sample space, resulting in a surface integral in addition to the usual LR estimator, which may necessitate additional simulation. Furthermore, our approach extends to cases where the change of variables only locally exists. Notably, the derived estimator includes existing GLR estimators as special cases and is applicable to a broader class of discontinuous sample performances. Moreover, the derivation is streamlined and more straightforward, and the requisite regularity conditions are easier to understand and verify.},
   archiveprefix = {arXiv},
   keywords = {Mathematics - Probability,Statistics - Methodology}
+}
+
+@article{rigby2005,
+  title = {Generalized {{Additive Models}} for {{Location}}, {{Scale}} and {{Shape}}},
+  author = {Rigby, R. A. and Stasinopoulos, D. M.},
+  year = 2005,
+  month = jun,
+  journal = {Journal of the Royal Statistical Society Series C: Applied Statistics},
+  volume = {54},
+  number = {3},
+  pages = {507--554},
+  issn = {0035-9254, 1467-9876},
+  doi = {10.1111/j.1467-9876.2005.00510.x},
+  urldate = {2026-11-18},
+  abstract = {Summary             A general class of statistical models for a univariate response variable is presented which we call the generalized additive model for location, scale and shape (GAMLSS). The model assumes independent observations of the response variable y given the parameters, the explanatory variables and the values of the random effects. The distribution for the response variable in the GAMLSS can be selected from a very general family of distributions including highly skew or kurtotic continuous and discrete distributions. The systematic part of the model is expanded to allow modelling not only of the mean (or location) but also of the other parameters of the distribution of y, as parametric and/or additive nonparametric (smooth) functions of explanatory variables and/or random-effects terms. Maximum (penalized) likelihood estimation is used to fit the (non)parametric models. A Newton--Raphson or Fisher scoring algorithm is used to maximize the (penalized) likelihood. The additive terms in the model are fitted by using a backfitting algorithm. Censored data are easily incorporated into the framework. Five data sets from different fields of application are analysed to emphasize the generality of the GAMLSS class of models.},
+  copyright = {https://academic.oup.com/journals/pages/open\_access/funder\_policies/chorus/standard\_publication\_model},
+  langid = {english}
+}
+
+@article{roald2023,
+  title = {Power Systems Optimization under Uncertainty: {{A}} Review of Methods and Applications},
+  shorttitle = {Power Systems Optimization under Uncertainty},
+  author = {Roald, Line A. and Pozo, David and Papavasiliou, Anthony and Molzahn, Daniel K. and Kazempour, Jalal and Conejo, Antonio},
+  year = 2023,
+  month = jan,
+  journal = {Electric Power Systems Research},
+  volume = {214},
+  pages = {108725},
+  issn = {03787796},
+  doi = {10.1016/j.epsr.2022.108725},
+  urldate = {2026-11-23},
+  langid = {english}
 }
 
 @misc{roaldSecurityConstrainedOptimal2015,
@@ -912,6 +1344,20 @@
   copyright = {https://ieeexplore.ieee.org/Xplorehelp/downloads/license-information/IEEE.html}
 }
 
+@article{sevlian2018,
+  title = {A Scaling Law for Short Term Load Forecasting on Varying Levels of Aggregation},
+  author = {Sevlian, Raffi and Rajagopal, Ram},
+  year = 2018,
+  month = jun,
+  journal = {International Journal of Electrical Power \& Energy Systems},
+  volume = {98},
+  pages = {350--361},
+  issn = {01420615},
+  doi = {10.1016/j.ijepes.2017.10.032},
+  urldate = {2026-12-04},
+  langid = {english}
+}
+
 @inproceedings{song2014,
   title = {Advanced Tutorial: {{Input}} Uncertainty Quantification},
   shorttitle = {Advanced Tutorial},
@@ -925,6 +1371,85 @@
   doi = {10.1109/WSC.2014.7019886},
   urldate = {2026-11-13},
   isbn = {978-1-4799-7486-3 978-1-4799-7484-9}
+}
+
+@article{stott2009,
+  title = {{{DC Power Flow Revisited}}},
+  author = {Stott, Brian and Jardim, Jorge and Alsac, Ongun},
+  year = 2009,
+  month = aug,
+  journal = {IEEE Transactions on Power Systems},
+  volume = {24},
+  number = {3},
+  pages = {1290--1300},
+  issn = {1558-0679},
+  doi = {10.1109/TPWRS.2009.2021235},
+  urldate = {2026-11-19},
+  abstract = {Linear MW-only ldquodcrdquo network power flow models are in widespread and even increasing use, particularly in congestion-constrained market applications. Many versions of these approximate models are possible. When their MW flows are reasonably correct (and this is by no means assured), they can often offer compelling advantages. Given their considerable importance in today's electric power industry, dc models merit closer scrutiny. This paper attempts such a re-examination.},
+  keywords = {Application software,Congestion revenue rights,contingency analysis,dc power flow,economic dispatch,financial transmission rights,Large-scale systems,LMP pricing,Load flow,Load flow analysis,Power generation economics,Power system modeling,Pricing,Reliability theory,Software systems,Testing,unit commitment}
+}
+
+@article{sun2011,
+  title = {Efficient {{Nested Simulation}} for {{Estimating}} the {{Variance}} of a {{Conditional Expectation}}},
+  author = {Sun, Yunpeng and Apley, Daniel W. and Staum, Jeremy},
+  year = 2011,
+  month = aug,
+  journal = {Operations Research},
+  volume = {59},
+  number = {4},
+  pages = {998--1007},
+  issn = {0030-364X, 1526-5463},
+  doi = {10.1287/opre.1110.0932},
+  urldate = {2026-11-23},
+  abstract = {In a two-level nested simulation, an outer level of simulation samples scenarios, while the inner level uses simulation to estimate a conditional expectation given the scenario. Applications include financial risk management, assessing the effects of simulation input uncertainty, and computing the expected value of gathering more information in decision theory. We show that an ANOVA-like estimator of the variance of the conditional expectation is unbiased under mild conditions, and we discuss the optimal number of inner-level samples to minimize this estimator's variance given a fixed computational budget. We show that as the computational budget increases, the optimal number of inner-level samples remains bounded. This finding contrasts with previous work on two-level simulation problems in which the inner- and outer-level sample sizes must both grow without bound for the estimation error to approach zero. The finding implies that the variance of a conditional expectation can be estimated to arbitrarily high precision by a simulation experiment with a fixed inner-level computational effort per scenario, which we call a one-and-a-half-level simulation. Because the optimal number of inner-level samples is often quite small, a one-and-a-half-level simulation can avoid the heavy computational burden typically associated with two-level simulation.},
+  langid = {english}
+}
+
+@article{sundar2019,
+  title = {Chance-{{Constrained Unit Commitment With N-1 Security}} and {{Wind Uncertainty}}},
+  author = {Sundar, Kaarthik and Nagarajan, Harsha and Roald, Line and Misra, Sidhant and Bent, Russell and Bienstock, Daniel},
+  year = 2019,
+  month = sep,
+  journal = {IEEE Transactions on Control of Network Systems},
+  volume = {6},
+  number = {3},
+  pages = {1062--1074},
+  issn = {2325-5870, 2372-2533},
+  doi = {10.1109/TCNS.2019.2919210},
+  urldate = {2026-11-23},
+  copyright = {https://ieeexplore.ieee.org/Xplorehelp/downloads/license-information/IEEE.html}
+}
+
+@article{taylor2007,
+  title = {Short-{{Term Load Forecasting Methods}}: {{An Evaluation Based}} on {{European Data}}},
+  shorttitle = {Short-{{Term Load Forecasting Methods}}},
+  author = {Taylor, James W. and McSharry, Patrick E.},
+  year = 2007,
+  month = nov,
+  journal = {IEEE Transactions on Power Systems},
+  volume = {22},
+  number = {4},
+  pages = {2213--2219},
+  issn = {0885-8950},
+  doi = {10.1109/TPWRS.2007.907583},
+  urldate = {2026-11-18},
+  copyright = {https://ieeexplore.ieee.org/Xplorehelp/downloads/license-information/IEEE.html}
+}
+
+@misc{triebe2025,
+  title = {Extending {{Load Forecasting}} from {{Zonal Aggregates}} to {{Individual Nodes}} for {{Transmission System Operators}}},
+  author = {Triebe, Oskar and Passow, Fletcher and Wittner, Simon and Wagner, Leonie and Arend, Julio and Sun, Tao and Zanocco, Chad and Miltner, Marek and Ghesmati, Arezou and Tsai, Chen-Hao and Bergmeir, Christoph and Rajagopal, Ram},
+  year = 2025,
+  month = sep,
+  number = {arXiv:2510.14983},
+  eprint = {2510.14983},
+  primaryclass = {cs.LG},
+  publisher = {arXiv},
+  doi = {10.48550/arXiv.2510.14983},
+  urldate = {2026-12-04},
+  abstract = {The reliability of local power grid infrastructure is challenged by sustainable energy developments increasing electric load uncertainty. Transmission System Operators (TSOs) need load forecasts of higher spatial resolution, extending current forecasting operations from zonal aggregates to individual nodes. However, nodal loads are less accurate to forecast and require a large number of individual forecasts, which are hard to manage for the human experts assessing risks in the control room's daily operations (operator). In collaboration with a TSO, we design a multi-level system that meets the needs of operators for hourly day-ahead load forecasting. Utilizing a uniquely extensive dataset of zonal and nodal net loads, we experimentally evaluate our system components. First, we develop an interpretable and scalable forecasting model that allows for TSOs to gradually extend zonal operations to include nodal forecasts. Second, we evaluate solutions to address the heterogeneity and volatility of nodal load, subject to a trade-off. Third, our system is manageable with a fully parallelized single-model forecasting workflow. Our results show accuracy and interpretability improvements for zonal forecasts, and substantial improvements for nodal forecasts. In practice, our multi-level forecasting system allows operators to adjust forecasts with unprecedented confidence and accuracy, and to diagnose otherwise opaque errors precisely.},
+  archiveprefix = {arXiv},
+  keywords = {Computer Science - Human-Computer Interaction,Computer Science - Machine Learning,Electrical Engineering and Systems Science - Systems and Control}
 }
 
 @article{uryasev1994,
@@ -941,6 +1466,12 @@
   urldate = {2026-11-02},
   copyright = {https://www.elsevier.com/tdm/userlicense/1.0/},
   langid = {english}
+}
+
+@misc{uw_perform_ny,
+  title = {{{PERFORM}} New York Power Flow Cases (2019 on-Peak, 2019 off-Peak, 2030 on-Peak)},
+  author = {{University of Wisconsin-Madison}},
+  howpublished = {Electric Grid Test Case Repository, Texas A\&M University}
 }
 
 @article{vanackooij2014,
@@ -991,6 +1522,19 @@
   langid = {english}
 }
 
+@article{vehtari2024,
+  title = {Pareto {{Smoothed Importance Sampling}}},
+  author = {Vehtari, Aki and Simpson, Daniel and Gelman, Andrew and Yao, Yuling and Gabry, Jonah},
+  year = 2024,
+  journal = {Journal of Machine Learning Research},
+  volume = {25},
+  number = {72},
+  pages = {1--58},
+  issn = {1533-7928},
+  urldate = {2026-11-23},
+  abstract = {Importance weighting is a general way to adjust Monte Carlo integration to account for draws from the wrong distribution, but the resulting estimate can be highly variable when the importance ratios have a heavy right tail. This routinely occurs when there are aspects of the target distribution that are not well captured by the approximating distribution, in which case more stable estimates can be obtained by modifying extreme importance ratios. We present a new method for stabilizing importance weights using a generalized Pareto distribution fit to the upper tail of the distribution of the simulated importance ratios. The method, which empirically performs better than existing methods for stabilizing importance sampling estimates, includes stabilized effective sample size estimates, Monte Carlo error estimates, and convergence diagnostics. The presented Pareto k\textasciicircum k\textasciicircum\textbackslash hat\textbraceleft k\textbraceright{} finite sample convergence rate diagnostic is useful for any Monte Carlo estimator.}
+}
+
 @article{weron2014,
   title = {Electricity Price Forecasting: {{A}} Review of the State-of-the-Art with a Look into the Future},
   shorttitle = {Electricity Price Forecasting},
@@ -1023,6 +1567,21 @@
   keywords = {Electrical Engineering and Systems Science - Systems and Control}
 }
 
+@article{xie2023,
+  title = {Data-Driven Stochastic Optimization for Power Grids Scheduling under High Wind Penetration},
+  author = {Xie, Wei and Yi, Yuan and Zhou, Zhi and Wang, Keqi},
+  year = 2023,
+  month = feb,
+  journal = {Energy Systems},
+  volume = {14},
+  number = {1},
+  pages = {41--65},
+  issn = {1868-3967, 1868-3975},
+  doi = {10.1007/s12667-021-00486-0},
+  urldate = {2026-11-23},
+  langid = {english}
+}
+
 @article{xie2025,
   title = {Bias Calibration and Error Propagation Adjustment for {{ML-based}} Time Series Forecasting: {{A}} Systematic Study for {{PJM}}'s Electricity Load Forecast amid {{Virginia}}'s Data Center Surge},
   shorttitle = {Bias Calibration and Error Propagation Adjustment for {{ML-based}} Time Series Forecasting},
@@ -1036,6 +1595,22 @@
   doi = {10.1016/j.energy.2025.138411},
   urldate = {2026-11-13},
   langid = {english}
+}
+
+@misc{yiChanceConstrainedDCOptimal2026,
+  title = {Chance-{{Constrained DC Optimal Power Flow Using Constraint-Informed Statistical Estimation}}},
+  author = {Yi, Tianyang and Maldonado, D. Adrian and Subramanyam, Anirudh},
+  year = 2026,
+  month = mar,
+  number = {arXiv:2508.21687},
+  eprint = {2508.21687},
+  primaryclass = {eess.SY},
+  publisher = {arXiv},
+  doi = {10.48550/arXiv.2508.21687},
+  urldate = {2026-11-23},
+  abstract = {Chance-constrained optimization has emerged as a promising framework for managing uncertainties in power systems. This work advances its application to the DC Optimal Power Flow (DC-OPF) model, developing a novel approach to uncertainty modeling and estimation. Current methods typically tackle these problems by first modeling random nodal injections using high-dimensional statistical distributions that scale with the number of buses, followed by deriving deterministic reformulations of the probabilistic constraints. We propose an alternative methodology that exploits the constraint structure to inform the uncertainties to be estimated, enabling significant dimensionality reduction. Rather than learning joint distributions of net-load forecast errors across units, we instead directly model the one-dimensional aggregate system forecast error and two-dimensional line errors weighted by power transfer distribution factors. We evaluate our approach under both Gaussian and non-Gaussian distributions on synthetic and real-world datasets, demonstrating significant improvements in statistical accuracy and optimization performance compared to existing methods.},
+  archiveprefix = {arXiv},
+  keywords = {Electrical Engineering and Systems Science - Systems and Control,Mathematics - Optimization and Control}
 }
 
 @misc{zaffranAdaptiveConformalPredictions2022,

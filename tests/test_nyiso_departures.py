@@ -1,4 +1,4 @@
-"""Estimators of experiments/nyiso_departures against synthetic data with known answers.
+"""Estimators of experiments/departures against synthetic data with known answers.
 
 - lag_models: annual offsets AR(1) over 11 years (phi = 0.6) in 11 units with correlated innovations, plus noise,
   drawn here independently of lag_sim. The raw lag-1 correlation is biased low; the bias-corrected phi_hat is not.
@@ -10,10 +10,11 @@
 
 import numpy as np
 import pandas as pd
+import pytest
 
-from experiments import nyiso_departures as nd
-from experiments.nyiso_errors import ZONES
-from experiments.nyiso_params import daily_sums
+from experiments import departures as nd
+from experiments.dataset import ZONES
+from experiments.params import daily_sums
 
 
 def ar1_panel(rng, phi, U=11, Y=11, c=0.3, s=1.0, noise=0.2):
@@ -26,6 +27,7 @@ def ar1_panel(rng, phi, U=11, Y=11, c=0.3, s=1.0, noise=0.2):
     return s * a.T + noise * rng.standard_normal((U, Y)), np.full((U, Y), noise**2)
 
 
+@pytest.mark.slow
 def test_lag_models_removes_small_sample_bias():
     rng = np.random.default_rng(3)
     phi = 0.6

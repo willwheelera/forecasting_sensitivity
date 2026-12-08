@@ -1,0 +1,2 @@
+texas2k pairz (target summer1619, ell 201.1 km kept from matern52_sharez_nug at nug 0.5): LOYO adopted 1.729  pairz 1.524  diff pairz-adopted -0.206 (paired se 0.091); folds 9; exact-model range 1.40 to 1.57 (n = 9)
+  adopted chi2 102.1/22; B range -10.917 to 2.009; |B|>1: ['COAST|SOUTH B=1.222', 'FWEST|SOUTH B=2.009', 'NORTH|SOUTH B=-10.917']; min eig(B) -10.3611; se_B median 0.256 (min 0.052, max 2.595); adopted implied B = sqrt(beta beta): rms diff 2.193

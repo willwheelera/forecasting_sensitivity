@@ -1,0 +1,560 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{url}
+\urlstyle{tt}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage[font=small]{caption}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{../results/pjm5_steps/}{../results/nyiso_errors/}{../results/grids_figures/}}
+
+\newcommand{\E}{\mathbb{E}}
+% Visible markers for what is left to do.
+\newcommand{\missing}[1]{\textcolor{red!70!black}{[\textbf{missing:} #1]}}
+\newcommand{\unchecked}[1]{\textcolor{orange!80!black}{#1\textsuperscript{[unchecked]}}}
+\newcommand{\status}[1]{\par\smallskip\noindent\textbf{Status.} #1}
+\newcommand{\evidence}[1]{\par\smallskip\noindent\textbf{Evidence.} #1}
+
+\title{Distribution uncertainty in LMP statistics: paper outline}
+\author{}
+\date{Working draft, 2026-12-07}
+
+\begin{document}
+\maketitle
+\vspace{-3em}
+
+\paragraph{How to read this file.}
+Each section gives its claim as draft prose, the evidence (result folders and figures that exist), and its status.
+Red \missing{items like this} mark what is left to do.
+Orange numbers marked \unchecked{like this} come from the markdown outline and were not checked against a \texttt{summary.md}.
+All other numbers are copied from the cited \texttt{summary.md}.
+Errors are raw ISO forecast errors (actual minus ISO forecast) in MW, and prices are in \$/MWh.
+
+\paragraph{Working thesis.}
+People who sample a fitted error distribution rarely ask how well they modelled it.
+Uncertainty in the distribution, in its parameters and in its family, changes price statistics by amounts comparable to the statistics themselves.
+We measure how far the parameters move from the tracking error of 21 years of NYISO and 9 years of ERCOT forecasts, and we show how large the effect on prices is.
+New York and Texas are two scenarios that demonstrate the method.
+The 5-bus example only illustrates the concepts and supports no conclusions.
+
+%==========================================================
+\section{Introduction}
+\label{sec:intro}
+
+\paragraph{Claim.}
+Probabilistic LMP forecasts pass an assumed load-forecast error through the OPF.
+The error model has parameters that drift from year to year, and its family is a choice.
+We know of no prior work that puts intervals on price statistics for the drift of these parameters and the choice of family.
+
+\evidence{\texttt{notes/literature.md}, \texttt{README.md}, the \texttt{lit\_search\_*.md} files, and the search for transformed intervals of 2026-12-03 (read at the level of titles and abstracts only).}
+
+\status{Needs an update.
+\missing{literature refresh: the last search dates from October 2026; the papers on transformed intervals are not read in full; \cite{owen2019} is read only through page 20 and is the closest prior work to our shedding sampler (Section~\ref{sec:methods}); it uses one mixture component per failure event, as we do, but assumes Gaussian injections with linear constraints and has no price events, no skewed or heavy tailed errors and no outer loop over parameters, which this section should say; the sentence on richer bus-correlation models than the one we use; the state of the information cutoff for the forecasts (D-2, to be checked)}}
+
+%==========================================================
+\section{Concepts on the 5-bus example}
+\label{sec:concepts}
+
+\paragraph{Claim.}
+The LMP is constant on regions of load error.
+A price statistic therefore changes only when probability moves across a region edge.
+Parameter changes that push probability across an edge make the statistic nonlinear in the parameters.
+Five statistics follow this rule.
+They are the mean $\E[\lambda]$, the exceedance probability $P(\lambda>c)$, the excess $\E[(\lambda-c)_+]$, the tail mean $T=\E[\lambda\mid\lambda>c]$, and the shedding probability $P(\text{shed})$.
+Write $\theta_0$ for the fitted parameters, and $Q_0$ for the value of a statistic at $\theta_0$, in the unit of that statistic.
+For the exceedance probability $Q_0$ is written $P_0$.
+The number of samples after which parameter uncertainty exceeds sampling error is also introduced here.
+It is $n^*=(\text{variance of one sample})/(\text{variance from parameter uncertainty})$, and Section~\ref{sec:main} gives the details.
+
+\evidence{\path{results/pjm5_steps}, \path{results/pjm5_nested}, and the slides on price regions, draws and $n^*$.
+Figure~\ref{fig:steps} shows the linear estimate of the price change when each parameter changes by its typical amount over one year.}
+
+\begin{figure}[ht]
+\centering
+\includegraphics{fig1_steps.pdf}
+\caption{Price change at the 5-bus example for a typical change of each error-model parameter over one year, by the linear estimate.}
+\label{fig:steps}
+\end{figure}
+
+\paragraph{$n^*$ on the 5-bus example.}
+Table~\ref{tab:nstar5} gives $n^*$ with all parameter groups varied, for the parameter changes labelled NY and ERCOT in \path{results/pjm5_nested/nstar.md}.
+The value $n^*(a)$ uses the linear sd $B$, the sd of the statistic over the parameter uncertainty from the linear response with exact scores, so it has no sampling error.
+The value $n^*(b)$ uses the nested sd, the sd over 2000 nested draws, with its standard error.
+A smaller sd gives a larger $n^*$.
+Every nested sd in the table exceeds the linear $B$, so $n^*(a)$ is larger than $n^*(b)$ in every row.
+
+\begin{table}[ht]
+\centering
+\caption{$n^*$ (number of samples) on the 5-bus example at bus B, all parameter groups varied, with the linear $B$ and the nested sd (both in the unit of $Q_0$). The nested sd and $n^*(b)$ are given $\pm$ one standard error.}
+\label{tab:nstar5}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{llccccc}
+\toprule
+parameter set & statistic & $Q_0$ & $B$ & nested sd & $n^*(a)$ & $n^*(b)$ \\
+\midrule
+NY & $\E[\lambda_B]$ & 23.3 \$/MWh & 0.914 & 1.28 $\pm$ 0.0404 & 49.9 & 25.4 $\pm$ 1.6 \\
+NY & $P(\lambda_B>50)$ & 0.008 & 0.0115 & 0.0163 $\pm$ 0.000557 & 59.9 & 29.8 $\pm$ 2.04 \\
+NY & $\E[(\lambda_B-50)_+]$ & 0.309 \$/MWh & 0.468 & 0.748 $\pm$ 0.0295 & 59.1 & 23.1 $\pm$ 1.82 \\
+ERCOT & $\E[\lambda_B]$ & 23.3 \$/MWh & 1.45 & 2.37 $\pm$ 0.0825 & 19.8 & 7.38 $\pm$ 0.513 \\
+ERCOT & $P(\lambda_B>50)$ & 0.008 & 0.0153 & 0.0281 $\pm$ 0.0011 & 33.7 & 10 $\pm$ 0.781 \\
+ERCOT & $\E[(\lambda_B-50)_+]$ & 0.309 \$/MWh & 0.619 & 1.32 $\pm$ 0.0572 & 33.7 & 7.37 $\pm$ 0.637 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\status{Done for the linear and nested intervals and for $n^*$.
+\missing{one figure that shows linear, nested and shifted-log intervals together on the 5-bus example}
+\missing{the 5-bus steps (bias 0.342 sd, spread 16\%; both match \path{results/pjm5_steps}) differ from the New York and Texas table in Section~\ref{sec:drift}; choose one stated hypothetical setting per figure}
+\missing{the outline quotes no numbers from \texttt{skew1d} or \texttt{toy\_3bus}}}
+
+%==========================================================
+\section{Estimators and checks}
+\label{sec:methods}
+
+\paragraph{Claim.}
+Section~\ref{sec:concepts} needs the change of each statistic with each parameter, and the usual route fails here.
+Pathwise gradients of an LMP are zero almost everywhere, because prices are piecewise constant in net load.
+The score function estimator instead gives the sensitivity to every parameter from the same solves, and it is unbiased.
+Importance sampling draws load errors from a proposal that visits shedding often and reweights them, which makes the probability of shedding, a rare event, affordable to estimate.
+A second importance sampling inside each parameter draw makes the tail mean $T$ affordable in the same way.
+The paper does not claim either importance sampler as a contribution.
+The closest prior work is the importance sampler of Owen, Maximov and Chertkov \cite{owen2019}, discussed in Section~\ref{sec:intro}.
+
+\subsection{Score estimator and exact checks}
+\evidence{Exact one dimensional expectations are in \path{results/toy_3bus}.
+The 28 models of \path{results/pjm5_risk} agree with the exact value to within 3.57 standard errors at most.
+The check of the mean score on New York is in \path{results/ny_nested/nested_all_T_corr3/summary.md}, where the largest $|t|$ is 3.78 for bias.
+On Texas the largest is 1.93 for tail weight.}
+\status{Done on the toy problem and the 5-bus example, and on both grids.}
+
+\subsection{Importance sampling for shedding}
+\label{sec:is}
+\paragraph{Claim.}
+Plain sampling needs far more solves than importance sampling to estimate $P(\text{shed})$ with the same standard error.
+A scan from the forecast load places mixture components, and the proposal mixes them with the nominal law.
+At equal total solves including the scan, the variance ratio against plain sampling is 232.3 $\pm$ 25.9 on New York and 13.1 $\pm$ 0.1 on Texas (\path{results/ny_is_prod}, \path{results/texas2k_is_prod}).
+\evidence{The two folders above, with the optional supporting figure \texttt{fig4\_is\_slide.pdf} in \path{results/grids_figures}.}
+\paragraph{Inner importance sampling for $T$.}
+The tail mean $T=\E[\lambda\mid\lambda>c]$ needs its own importance sampling inside each parameter draw.
+We check it in two ways (\path{results/inner_is_validation/summary.md}).
+The first check is a synthetic nested run on a two bus Gaussian problem with exactly known nested variance (100 draws of 1000 samples, 1500 solves per draw, 10 replicates).
+It compares the estimated nested variance of $T$, after removing the inner noise, with the exact one.
+\missing{under review: with inner importance sampling the noise estimate is 1.1 to 1.9 times too low where the proposal misses an event direction (line-flow rows not in the scan); plain sampling passes the same test}
+The second check compares inner importance sampling with plain sampling of 10000 samples on two Texas parameter draws (Table~\ref{tab:inneris}).
+Importance sampling uses 3 replicates of 1500 solves per draw.
+All four differences are within 1.6 combined standard errors.
+
+\begin{table}[ht]
+\centering
+\caption{Tail mean $T$ (\$/MWh) on two Texas draws, inner importance sampling against plain sampling, with $\pm$ one standard error. $z$ is the difference in units of the combined standard error.}
+\label{tab:inneris}
+\begin{tabular}{cccccc}
+\toprule
+draw & bus & $c$ (\$/MWh) & $T$, importance & $T$, plain & $z$ \\
+\midrule
+64 & 7049 & 38.3 & 75.6 $\pm$ 4.21 & 57 $\pm$ 11.1 & 1.56 \\
+64 & 7293 & 235 & 314 $\pm$ 12.2 & 280 $\pm$ 29.3 & 1.06 \\
+76 & 7049 & 38.3 & 274 $\pm$ 21.9 & 360 $\pm$ 115 & $-0.742$ \\
+76 & 7293 & 235 & 289 $\pm$ 4.93 & 308 $\pm$ 25.2 & $-0.754$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\status{Done on the production setting.
+\missing{the Texas zone rerun (s1619) for the ratio on the current fit}
+\missing{local shedding at low total load on New York is not covered by the proposal; say so in the text}
+\missing{the inner importance sampling validation below is under review (\texttt{experiments/inner\_is\_validation.py}, \path{results/inner_is_validation}); the Texas table is from the current summary and may change}
+\missing{one sentence that caching of region boundaries does not pay on these grids; a method description of the monitored OPF solver (constraint generation on PTDF lines)}}
+
+%==========================================================
+\section{How far the parameters move}
+\label{sec:drift}
+
+\paragraph{Claim.}
+The parameter ranges here feed the nested runs of Section~\ref{sec:main}.
+Bias, spread, correlation, tail weight and skew each change from year to year by more than fitting noise.
+The tracking error $\Delta$ of each parameter sets the range over which we vary it.
+
+\begin{table}[ht]
+\centering
+\caption{Yearly change $\Delta$ of each parameter, from the nested run summaries (zone model, summer hours 16 to 19).}
+\label{tab:delta}
+\begin{tabular}{lcc}
+\toprule
+parameter & New York & Texas \\
+\midrule
+bias (zone sd units) & 0.2988 & 0.4885 \\
+spread ($\log s$ per zone) & 0.1793 & 0.2039 \\
+correlation (Fisher $z$ per pair) & 0.1126 & 0.1237 \\
+tail weight ($1/\nu$ per zone) & 0.06011 & 0.06965 \\
+skew ($g$ per zone) & 0.02391 & 0.04164 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Zone correlation uses the distance model in both grids, fitted to summer hours 16 to 19 (decision of 12-04).
+The fit is imperfect, with reduced $\chi^2$ of 4.53 on New York and 4.63 on Texas.
+The fits are in \path{results/ny_buscorr_frac_s1619} and \path{results/texas2k_buscorr_frac_s1619}.
+The ranges of $\rho$ (the correlation between zones) and of the nugget $\eta$ (the share of bus variance not shared with other buses) absorb that misfit.
+A form that fits one correlation per pair of zones, repaired to the nearest valid correlation matrix by Higham's method, gives the same price intervals on New York within about one standard error.
+
+\evidence{The tracking folders \path{results/nyiso_*_tracking} and \path{results/ercot_*_tracking} (bias, spread, corr, shape), the \path{*_params} folders, \path{nyiso_param_table} and \path{ercot_param_table}.
+Table~\ref{tab:delta} is copied from \path{results/ny_nested/nested_all_T_corr3/summary.md} and \path{results/texas2k_nested/nested_all_T2/summary.md}.
+The nested run folder with the per zone pair correlation form is \path{results/ny_nested/nested_all_T_higham}.}
+
+\status{Done.
+\missing{a home for the summer-peak tail values $1/\nu$ of \unchecked{0.101 and 0.160}}
+\missing{the one line comparing independent and correlated draws across groups (about \unchecked{$-10\%$} on New York; Texas is borderline)}
+\missing{report $-0.46 \pm 0.10$ as the other cross-group quantity: the correlation of bias and spread in the year-to-year departures of the New York fits (\path{results/nyiso_params})}
+\missing{the tracking errors of bias and spread correlate at only 0.048 (\path{results/cross_group_effect})}
+\missing{ERCOT has only 8 year pairs; also the skew-t fits pinned at maximum skew and 4 NYISO cells at the infinite variance edge}}
+
+%==========================================================
+\section{The New York and Texas grids}
+\label{sec:grids}
+
+\paragraph{Claim.}
+The New York scenario is a synthetic grid with 1446 loaded buses in 11 zones.
+The Texas scenario is the texas2k grid with 1165 loaded buses in 8 zones.
+Both use skew-t errors fitted to summer hours 16 to 19 and a bus correlation that decays with distance.
+On New York, the downstate error (NYC plus LONGIL) is lighter in the model than in the data at the 99th percentile (1418 against 1537 MW).
+It is about equal at the 99.9th percentile, where the model is slightly heavier (2004 against 1968 MW).
+The model is also less skewed than the data ($-0.3157$ against $-0.5527$; \path{results/ny_bootstrap/summary.md}).
+The shedding price is 2000 \$/MWh on New York and 5000 \$/MWh on Texas (\texttt{lmpsens/matpower.py}).
+The spill price is 30 \$/MWh on both (\texttt{lmpsens/matpower.py}).
+
+\evidence{\path{results/ny_buscorr*} and \path{results/texas2k_buscorr*}, \path{results/ercot_params}, the tail cells of \texttt{ercot\_params}, and the setup of the nested runs (the LMP at zero forecast error at the test buses: 32.32 \$/MWh at bus 1486 on New York, 183.55 \$/MWh at bus 7293 on Texas).
+Slide figure candidates: \texttt{fig3\_ny\_draws\_slide.pdf}, \texttt{fig3\_tx\_draws\_slide.pdf}, \texttt{fig7\_degenerate\_gap.pdf} in \path{results/grids_figures}.}
+
+\status{Done, with open checks.
+\missing{Texas uses a shape per zone (decision 2026-11-30); say so}
+\missing{Texas price level: $\E[\lambda_{7293}]$ at $\theta_0$ is 307 \$/MWh against the ERCOT 2025 real time hub 99th percentile of \unchecked{142 \$/MWh}; discuss}
+\missing{reconcile the mean degenerate price gap at bus 7293 (the difference of the upper and lower LMP) quoted in the slides as \unchecked{59.5 $\pm$ 1.5} against \unchecked{83.8 $\pm$ 12}}
+\missing{the current Texas nested summary gives $42.7 \pm 1.3$ \$/MWh for this gap at $\theta_0$}
+\missing{\path{results/texas2k_is_prod} gives $58.1 \pm 0.42$ \$/MWh for the same gap under importance sampling}
+\missing{describe the operating point of texas2k: the base case plus a reserve buffer of 4705 MW (\texttt{lmpsens/matpower.py})}
+\missing{fitted 99.9th percentile above the data in 9 of 11 New York zones, as evidence for the heavier model tail (\unchecked{from the family run})}}
+
+%==========================================================
+\section{Main result: distribution uncertainty in price statistics}
+\label{sec:main}
+
+\paragraph{Claim.}
+On both the New York and the Texas scenario, distribution uncertainty gives intervals on the tail price statistics that are about as wide as the statistics themselves.
+Bias and spread drive these intervals.
+Nested sampling, which draws parameters and then samples prices for each draw, is the reference.
+The local interval is the cheap estimate.
+It is a linear response computed from samples at the single fitted point $\theta_0$.
+For a quantity with a lower bound, we draw the local interval on a shifted log scale, which keeps it above the bound.
+The bound is $c$ for $T$ and 0 for the excess.
+For a probability we draw the local interval on a logit scale.
+Comparing the local interval with the nested interval shows whether the cheap local estimate can replace the reference.
+
+\evidence{The current nested runs are \path{results/ny_nested/nested_all_T_corr3} and \path{results/texas2k_nested/nested_all_T2}.
+Both draw $\rho$ and the nugget $\eta$ (Section~\ref{sec:drift}) with bias, spread, tail weight and skew, in 100 outer draws of $R=1000$ samples each.
+Table~\ref{tab:nested} copies the rows for the test buses.
+The nested sd is already corrected for the inner sampling noise.}
+
+\begin{table}[ht]
+\centering
+\caption{Nested sd and linear $B$ with $\pm$ one standard error. Units: \$/MWh for $\E$, probability for $P$.}
+\label{tab:nested}
+\begin{tabular}{llcc}
+\toprule
+grid & statistic & nested sd & linear $B$ \\
+\midrule
+New York & $\E[\lambda_{1486}]$ & 5.44 $\pm$ 0.86 & 2 $\pm$ 0.56 \\
+New York & $P(\lambda_{1486}>32.49)$ & 0.0505 $\pm$ 0.0066 & 0.0413 $\pm$ 0.0019 \\
+New York & $P(\text{shed})$ & 0.00214 $\pm$ 0.00036 & 0.000494 $\pm$ 0.00051 \\
+Texas & $\E[\lambda_{7293}]$ & 387 $\pm$ 44 & 188 $\pm$ 10 \\
+Texas & $P(\lambda_{7293}>234.97)$ & 0.0871 $\pm$ 0.0078 & 0.0724 $\pm$ 0.0028 \\
+Texas & $P(\text{shed})$ & 0.055 $\pm$ 0.0067 & 0.0249 $\pm$ 0.0013 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The linear $B$ for $P(\text{shed})$ on New York, 0.000494 $\pm$ 0.00051, is indistinguishable from 0 at this sample size.
+
+\paragraph{The number of samples worth drawing, $n^*$.}
+Let $n^*=\mathrm{Var}(\text{single sample})/\sigma_{\text{dist}}^2$.
+Here $\mathrm{Var}(\text{single sample})$ is the variance of one sample's contribution to the statistic at $\theta_0$, and $\sigma_{\text{dist}}$ is the sd of the statistic over the parameter uncertainty.
+For $\E[\lambda]$ the contribution is $\lambda$ itself, and for $P(\lambda>c)$ it is the indicator of $\lambda>c$.
+Beyond $n^*$ samples the distribution uncertainty is larger than the sampling error, so more samples do not help.
+We evaluate it with $\sigma_{\text{dist}}$ from the local $B$ and from the nested sd.
+
+Table~\ref{tab:nstar} gives $n^*$ at the first test bus of each grid, from \path{results/ny_nested/nested_all_T_corr3/nstar.md} and \path{results/texas2k_nested/nested_all_T2/nstar.md}.
+The value $n^*(a)$ uses the linear $B$.
+The value $n^*(b)$ uses the nested sd with the inner noise removed.
+Its interval runs from the 5\% to the 95\% quantile of bootstrap resamples of the outer draws and of the samples at $\theta_0$.
+On Texas, $n^*(b)$ is at most 11.8 for the statistics in the table.
+On New York it lies between 35.2 and 160.
+The linear value $n^*(a)$ is larger in every row, because the linear $B$ is smaller than the nested sd.
+The New York $n^*(a)$ for $P(\text{shed})$ rests on a linear $B$ that is indistinguishable from 0.
+
+\begin{table}[ht]
+\centering
+\caption{$n^*$ (number of samples) from the linear $B$ and from the nested draws, with the 5 to 95\% bootstrap interval of $n^*(b)$.}
+\label{tab:nstar}
+\begin{tabular}{llcc}
+\toprule
+grid & statistic & $n^*(a)$ & $n^*(b)$ [5\%, 95\%] \\
+\midrule
+New York & $\E[\lambda_{1486}]$ & 944 & 111 [69.9, 220] \\
+New York & $P(\lambda_{1486}>32.49)$ & 55.6 & 35.2 [24.1, 55.9] \\
+New York & $\E[(\lambda_{1486}-32.49)_+]$ & 939 & 111 [69.3, 243] \\
+New York & $P(\text{shed})$ & 4230 & 160 [99.3, 346] \\
+Texas & $\E[\lambda_{7293}]$ & 24.6 & 5.68 [4.13, 8.93] \\
+Texas & $P(\lambda_{7293}>234.97)$ & 37.8 & 11.8 [9.18, 16.9] \\
+Texas & $\E[(\lambda_{7293}-234.97)_+]$ & 24.9 & 5.7 [4.16, 9.28] \\
+Texas & $P(\text{shed})$ & 24 & 4.83 [3.48, 8.02] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Transformed intervals and cost.}
+Table~\ref{tab:transformed} compares the linear interval, the transformed interval and the nested interval at the first test bus of each grid (\path{results/transformed_intervals/summary.md}).
+The transformed interval uses the same linear sd $B$ on the log scale for $\E$, the excess and $T$, and on the logit scale for probabilities.
+The nested interval is the 5 to 95\% range of the sample means over the $R$ samples of each outer draw.
+Those means include the inner sampling noise, so the nested interval is wider than the range of the true statistic.
+The linear lower end falls below the lower bound for the excess, $T$ and $P(\text{shed})$ on New York, and for all five statistics on Texas (the starred rows of Table~\ref{tab:transformed}).
+The transformed interval stays inside the bound.
+It does not match the nested interval everywhere.
+On Texas, the upper end of the transformed interval for $T$ at bus 7293 is 1.15e4 \$/MWh, above the nested upper end of 5.31e3 \$/MWh.
+The transformed upper ends for the excess and for $P(\text{shed})$ on Texas also exceed the nested ones.
+On New York, the share of nested draw means above the upper end of the interval for $\E[\lambda_{1486}]$ is 0.19 for both the linear and the transformed interval, against 5\% expected (columns ``above'' of \path{results/transformed_intervals/summary.md}).
+The linear $B$ for $T$ includes only bias, spread, tail weight and skew, and omits $\rho$ and the nugget, which the other statistics include.
+
+\begin{table}[ht]
+\centering
+\caption{Value $Q_0$ at $\theta_0$ ($\pm$ one standard error; the summary gives none for $T$) and the linear, transformed and nested 5 to 95\% intervals, at bus 1486 (New York) and bus 7293 (Texas). Units: \$/MWh for $\E$, the excess and $T$; probability for $P$. A star marks a linear lower end below the range of the statistic.}
+\label{tab:transformed}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{llcccc}
+\toprule
+grid & statistic & $Q_0$ & linear & transformed & nested \\
+\midrule
+New York & $\E[\lambda]$ & 34.3 $\pm$ 0.18 & 31 -- 37.6 & 31.2 -- 37.8 & 32.3 -- 49 \\
+New York & $P(\lambda>32.49)$ & 0.0998 $\pm$ 0.00095 & 0.0318 -- 0.168 & 0.0495 -- 0.191 & 0.0536 -- 0.193 \\
+New York & $\E[(\lambda-32.49)_+]$ & 2.08 $\pm$ 0.18 & $-1.22$* -- 5.38 & 0.425 -- 10.2 & 0.00757 -- 16.7 \\
+New York & $T$ & 53.3 & 23.4* -- 83.2 & 37.4 -- 120 & 32.6 -- 149 \\
+New York & $P(\text{shed})$ & 0.00073 $\pm$ 8.5e-05 & $-8.23$e-05* -- 0.00154 & 0.00024 -- 0.00222 & 0 -- 0.00705 \\
+Texas & $\E[\lambda]$ & 307 $\pm$ 2.9 & $-1.52$* -- 616 & 112 -- 839 & 195 -- 1360 \\
+Texas & $P(\lambda>234.97)$ & 0.0994 $\pm$ 0.00095 & $-0.0197$* -- 0.218 & 0.0283 -- 0.294 & 0.019 -- 0.329 \\
+Texas & $\E[(\lambda-234.97)_+]$ & 112 $\pm$ 2.9 & $-193$* -- 417 & 7.25 -- 1720 & 0.384 -- 1160 \\
+Texas & $T$ & 1360 & $-1230$* -- 3950 & 347 -- 11500 & 240 -- 5310 \\
+Texas & $P(\text{shed})$ & 0.0148 $\pm$ 0.00038 & $-0.0261$* -- 0.0558 & 0.000917 -- 0.198 & 0 -- 0.15 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Local sampling costs the same number of solves for every statistic and every parameter group.
+It has three parts.
+The samples at $\theta_0$ are OPF solves at load errors drawn from the fitted model, and give every statistic and the linear $B$ of the groups other than the nugget.
+The nugget solves are 10000 extra paired solves at two nugget values, which give the response to the nugget.
+The face LPs are linear programs that give the upper and lower LMP at degenerate prices.
+The local total is the sum of the three parts.
+Nested sampling costs 100 outer draws times $R=1000$ samples, which is 100000 solves.
+Table~\ref{tab:cost} lists the solves of both methods, and Table~\ref{tab:costse} gives the relative standard error of the interval sd that each method reaches with them.
+The local relative se is indicative only, because the linear $B$ is not bootstrapped over $\theta_0$ and the parameter groups are treated as independent.
+At these budgets, the local method has the smaller relative se on Texas for $\E$, $P(\lambda>c)$ and $P(\text{shed})$, and on New York for $P(\lambda>c)$.
+The nested method has the smaller one on New York for $\E$, $P(\text{shed})$ and $T$, and on Texas for $T$ (0.0522 against 0.0567).
+
+\begin{table}[ht]
+\centering
+\caption{OPF solves of the local and the nested method.}
+\label{tab:cost}
+\begin{tabular}{lccccc}
+\toprule
+grid & samples at $\theta_0$ & nugget solves & face LPs & local total & nested solves \\
+\midrule
+New York & 100000 & 10000 & 219 & 110219 & 100000 \\
+Texas & 100000 & 10000 & 4452 & 114452 & 100000 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[ht]
+\centering
+\caption{Relative se of the interval sd, local (of $B$) and nested (of the deconvolved sd).}
+\label{tab:costse}
+\begin{tabular}{llcc}
+\toprule
+grid & statistic & local & nested \\
+\midrule
+New York & $\E[\lambda_{1486}]$ & 0.28 & 0.159 \\
+New York & $P(\lambda_{1486}>32.49)$ & 0.0455 & 0.13 \\
+New York & $P(\text{shed})$ & 1.04 & 0.167 \\
+New York & $T(\lambda_{1486}>32.49)$ & 0.349 & 0.256 \\
+Texas & $\E[\lambda_{7293}]$ & 0.0537 & 0.114 \\
+Texas & $P(\lambda_{7293}>234.97)$ & 0.039 & 0.0897 \\
+Texas & $P(\text{shed})$ & 0.0536 & 0.121 \\
+Texas & $T(\lambda_{7293}>234.97)$ & 0.0567 & 0.0522 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Exceedance curves.}
+Table~\ref{tab:exceed} gives the exceedance probability at three thresholds, with the nested 5 to 95\% interval over the parameter draws (\path{results/exceedance_curves/summary.md}).
+The thresholds are quantiles of the prices at $\theta_0$.
+The width of the nested interval exceeds $P_0$ at every threshold (compare the two columns of the table), and on Texas its lower end reaches 0 at the 0.98 quantile.
+The nested ends include the inner binomial noise.
+
+\begin{table}[ht]
+\centering
+\caption{Exceedance probability $P(\lambda>c)$ at $\theta_0$ ($\pm$ one se) and nested 5 to 95\% interval, by quantile of the prices at $\theta_0$ (threshold $c$ in \$/MWh).}
+\label{tab:exceed}
+\begin{tabular}{llccc}
+\toprule
+grid, bus & quantile & $c$ & $P_0$ & nested interval \\
+\midrule
+New York, 1486 & 0.80 & 32.3 & 0.174 $\pm$ 0.0012 & 0.101 -- 0.328 \\
+New York, 1486 & 0.90 & 32.5 & 0.0998 $\pm$ 0.000948 & 0.0536 -- 0.193 \\
+New York, 1486 & 0.98 & 32.9 & 0.0164 $\pm$ 0.000401 & 0.0049 -- 0.0592 \\
+Texas, 7293 & 0.80 & 207 & 0.2 $\pm$ 0.00126 & 0.0569 -- 0.414 \\
+Texas, 7293 & 0.90 & 235 & 0.0994 $\pm$ 0.000946 & 0.019 -- 0.329 \\
+Texas, 7293 & 0.98 & 260 & 0.02 $\pm$ 0.000443 & 0 -- 0.201 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\status{Local and nested intervals are done for $\E$, $P(\lambda>c)$, the excess and $P(\text{shed})$ on both grids.
+The tail mean $T$ is in the same summaries (for example New York bus 1486, $T_0$ = 53.3, nested sd 47.5 $\pm$ 12, inner sd 22.4), but inner noise is large.
+\missing{$T$ nested, $n^*$ for $T$ and the transformed intervals for $T$ wait on the \texttt{mix\_bus} runs scheduled for tonight; confirm those runs have no draws with $k=0$}
+\missing{a figure of the full exceedance curves (the summary has 27 thresholds per bus)}
+\missing{the figures: slide versions \texttt{fig1\_bands\_slide.pdf} and \texttt{fig2\_nested\_slide.pdf} are stale and must be redrawn with ``interval'' labels}}
+
+%==========================================================
+\section{Model family and data sampling}
+\label{sec:family}
+
+\paragraph{Claim.}
+Section~\ref{sec:main} varied the parameters of one family, the skew-t.
+This section extends the intervals from parameters to families, in two comparisons.
+First, we replace the skew-t by two other marginal families with matched moments, the Johnson SU and the normal inverse Gaussian.
+In Table~\ref{tab:family}, the three families give mean prices within 1\% of each other on New York and within 19\% on Texas.
+Their $P(\text{shed})$ differs by up to 15\% on New York and by up to 66\% on Texas, so tail statistics differ more than means.
+Second, data sampling is a family of its own, the empirical distribution of the historical errors.
+On New York, the skew-t mean and $P(\text{shed})$ lie inside the 5 to 95\% data sampling intervals.
+On Texas, the skew-t mean 268 \$/MWh lies just inside the interval 267 to 418.7, and its $P(\text{shed})$ of 0.00976 lies just below the interval 0.009874 to 0.03088.
+The data sampling point estimates on Texas are 332.2 \$/MWh and 0.01919.
+
+\evidence{\path{results/ny_family_paired} and \path{results/texas2k_family_paired} (skew-t, Johnson SU, normal inverse Gaussian and the production skew-t on common random numbers) and \texttt{results/\{ny,texas2k\}\_bootstrap}.
+On Texas at bus 7293 the skew-t arm gives $\E[\lambda]$ of 268 $\pm$ 2.4 and the Johnson SU arm 315 $\pm$ 3 \$/MWh, and $P(\lambda>300)$ of 0.0109 $\pm$ 0.00033 against 0.0173 $\pm$ 0.00041 (\path{results/texas2k_family_paired/summary.md}).}
+
+Table~\ref{tab:family} gives the mean price and $P(\text{shed})$ at bus 1486 on New York and bus 7293 on Texas.
+The data sampling interval is the 5 to 95\% range of the two level resampling (years, then days within a year).
+Resampling cannot produce errors larger than those in the record, which limits the data sampling interval for tail statistics.
+The family runs and the data sampling runs use different exceedance and excess thresholds, and the data sampling runs use the nested thresholds 32.49 and 234.97 \$/MWh.
+Only the mean and $P(\text{shed})$ are therefore tabulated.
+
+\begin{table}[ht]
+\centering
+\caption{Mean price (\$/MWh) and $P(\text{shed})$ by error family (mean $\pm$ se) and by data sampling (mean, 5 to 95\% interval).}
+\label{tab:family}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{llcccc}
+\toprule
+grid & statistic & skew-t & Johnson SU & NIG & data sampling \\
+\midrule
+New York & $\E[\lambda_{1486}]$ & 34.5 $\pm$ 0.19 & 34.8 $\pm$ 0.2 & 34.7 $\pm$ 0.2 & 34.1 [32.82, 36.78] \\
+New York & $P(\text{shed})$ & 0.00075 $\pm$ 8.7e-05 & 0.00086 $\pm$ 9.3e-05 & 0.00082 $\pm$ 9.1e-05 & 0.0005329 [3.5e-05, 0.0017] \\
+Texas & $\E[\lambda_{7293}]$ & 268 $\pm$ 2.4 & 315 $\pm$ 3 & 319 $\pm$ 3.1 & 332.2 [267, 418.7] \\
+Texas & $P(\text{shed})$ & 0.00976 $\pm$ 0.00031 & 0.0158 $\pm$ 0.00039 & 0.0162 $\pm$ 0.0004 & 0.01919 [0.009874, 0.03088] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Sources: \path{results/ny_family_paired}, \path{results/texas2k_family_paired}, \path{results/ny_bootstrap}, \path{results/texas2k_bootstrap}.
+The data sampling summaries compare against the current nested runs.
+
+\paragraph{Planned figure.}
+For each statistic ($\E$, $P(\lambda>c)$, excess, $T$, $P(\text{shed})$) and each price bus, draw the nested parameter interval as a bar and the other families as points.
+A second bar shows the data sampling interval.
+The figure will carry one panel per statistic.
+
+\status{The exact moment check passes for every arm on both grids: the largest $|\mathrm{sd}-1|$ over zones is 2.6e-07 on Texas and 4.7e-11 on New York for the skew-t arm.
+The left tail index of the fitted skew-t is at most 4 in four of the eight Texas zones (COAST, EAST, NCENT and SCENT), so the fourth moment is infinite there and a sample sd is dominated by noise.
+\missing{explain why the fitted skew-t shape gives fewer shed events than the other families on Texas ($P(\text{shed})$ 0.00976 $\pm$ 0.00031 against 0.0158 and 0.0162)}
+\missing{the comparison figure itself; the New York family result is on bus 1486 only, so decide whether all four buses are needed}
+\missing{the data sampling interval for the excess goes below 0 and needs the shifted log}
+\missing{the tail front fits and which families they use on New York}}
+
+%==========================================================
+\section{Limits}
+\label{sec:limits}
+
+\paragraph{Claim.}
+The study covers one period, a DC-OPF, load errors only, and summer hours 16 to 19.
+The grids are synthetic and are not ISO clearing models.
+The intervals cover parameter drift and the choice of family.
+They do not cover events rarer than the record, such as summer heat extremes.
+Winter Storm Uri lies outside the summer cell and is excluded from the ERCOT fits.
+We leave a model of storm frequency and error size to the next paper, on parameters for every ISO with public data.
+
+\status{Text only.}
+
+%==========================================================
+\section{Discussion: a battery decision}
+\label{sec:battery}
+
+\paragraph{Claim.}
+The battery decision is the context that motivates the five price statistics of Section~\ref{sec:concepts}.
+A battery operator decides every hour of every day and wants a strategy that wins in the long run.
+The relevant uncertainty is then in the expected value, not in the day to day fluctuation.
+The example compares two choices at New York bus 1486 over the four hours 16 to 19, so $N = 4$.
+Committing the stored energy pays a fixed $K$ \$/day per MWh of storage.
+Keeping it means selling in the first hour with price above the threshold $c_0 = 34.99$ \$/MWh, the best threshold at $\theta_0$, or else at the end of the window at $b = 32$ \$/MWh.
+Keeping pays $V(\theta)=q\,T+(1-q)\,b$, where $q = 1-(1-P(\lambda>c_0))^N$ is the probability that some hour exceeds $c_0$, and $T=\E[\lambda\mid\lambda>c_0]$.
+At the fitted parameters, keeping pays $V_0 = V(\theta_0) = 40.17 \pm 0.68$.
+The commitment is therefore the better choice for $K>40.17$ and the worse choice for $K<40.17$.
+We call $K = V_0$ the flip point of the fitted parameters.
+The nested draws show how often an error distribution drawn from the parameter uncertainty of Section~\ref{sec:drift} lies on the other side of the threshold $K$.
+Table~\ref{tab:battery} gives these shares.
+We do not do a decision loss analysis, which needs a full dispatch strategy.
+
+\begin{table}[ht]
+\centering
+\caption{Share of the 100 outer nested draws in which keeping the battery beats a fixed payment $K$ (\$/day per MWh), with $\pm$ one standard error.}
+\label{tab:battery}
+\begin{tabular}{lcc}
+\toprule
+$K$ & choice at $\theta_0$ (keep if $V_0>K$) & share of draws preferring keep \\
+\midrule
+40.17 (flip point $V_0$) & indifferent ($V_0=K$) & 0.440 $\pm$ 0.050 \\
+42.98 (midpoint $K_{\mathrm{mid}}$) & commit & 0.360 $\pm$ 0.048 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Many draws lie on the other side of the threshold, but most of those crossings come from inner sampling noise and not from parameter uncertainty.
+At $K=40.17$, 44 of the 100 draws prefer keeping, and only 10 of those 44 exceed $K$ by more than 2 inner standard errors.
+The inner standard error of a draw is the standard error of its $V$ over the $R$ samples of that draw.
+The midpoint $K_{\mathrm{mid}}$ is halfway between $V_0$ and the average of the draw values of $V$, 45.80 $\pm$ 2.26.
+The sd of $V$ over the draws, with inner noise removed, is 20.48 $\pm$ 3.15.
+The sampling se of $V_0$ is 0.68 with $n_0=100000$ samples at $\theta_0$.
+The battery $n^*$ is $n_0\,\mathrm{se}(V_0)^2/\sigma_{\mathrm{dist}}^2$, where $\sigma_{\mathrm{dist}}=20.48$ is the sd of $V$ over the draws.
+It is the number of hour pooled samples at $\theta_0$ after which the sampling se of $V_0$ equals $\sigma_{\mathrm{dist}}$.
+An hour pooled sample is one hour price sample, and the hours of the window are treated as independent draws of the one-hour price.
+Here $n^*=110$, with a 5 to 95\% bootstrap interval of 74 to 212.
+This count is in hour price samples, not in days of payoff, so it is not comparable with the sd of one day's payoff, 113.9 $\pm$ 6.1 \$/day per MWh.
+To check whether a different threshold would be preferred, compare $c_0$ with $c_\mathrm{alt}=33.22$ \$/MWh, the best threshold of the median draw.
+The payoff order of the two thresholds reverses in 0.420 $\pm$ 0.049 of the draws, which is 42 draws.
+Of those 42, 39 are within 2 inner standard errors, so most reversals cannot be told apart from inner noise.
+
+\evidence{Decision of 12-04 (\texttt{notes/discussion\_log.md}), \texttt{battery\_threshold.py}.}
+
+\status{Computed from the current nested run \path{results/ny_nested/nested_all_T_corr3/battery/summary.md}.
+\missing{the markdown outline \texttt{notes/paper\_outline.md} still has the older hold against sell text for this section and needs the same update}
+\missing{before submission, rerun every calculation so that all numbers are current}}
+
+\bibliographystyle{plain}
+\bibliography{../references}
+
+\end{document}

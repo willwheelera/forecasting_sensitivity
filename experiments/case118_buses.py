@@ -108,6 +108,7 @@ def compare():
     rows = []
     for model, tag in RUNS.items():
         d = OUT.parent / "case118_nested" / tag
+        run_rc(RUNS, model)
         de, cm = pd.read_parquet(d / "delta.parquet"), pd.read_parquet(d / "compare.parquet")
         al = cm[cm.variant == "all"].set_index("q")
         for _, r_ in de.iterrows():
@@ -161,18 +162,17 @@ def write_summary(t):
         L.append(f"| {b} | {role} | {r_.sd:.2f} | {r_.levels} | {r_.r2_total:.2f} | {r_.r2_best1:.2f} ({int(r_.best1)}) | "
                  f"{r_.r2_best3:.2f} ({r_.best3}) | {r_.r2_all:.2f} | {q.split('>')[1].rstrip(')')} | {P0:.4f} |")
     L += ["\nThresholds sit between two price levels with P(λ > c) near 4% at θ0. Bus 103 has no upper tail (its price "
-          "is at the top level 96.5% of the time and drops otherwise), so its event is P(λ103 > 28) ≈ 0.965; its band "
+          "is at the top level 96.5% of the time and drops otherwise), so its event is P(λ103 > 28) ≈ 0.965; its interval "
           "equals that of the 3.5% drop event. At buses 49, 10, 75, 106 and 112 the 4% event is the same set of price "
-          "regions (the two highest-load regions), so those P rows share one band; bus 89's event (3.0%) is one of the "
+          "regions (the two highest-load regions), so those P rows share one interval; bus 89's event (3.0%) is one of the "
           "two.\n",
           "## 2. Runs\n",
           "experiments/case118_nested.py, tags " + ", ".join(f"{m} = results/case118_nested/{g}/" for m, g in RUNS.items())
           + "; B = 100 θ draws × R = 1,000, delta run n = 100,000, variants all and bias; seeds in each summary.md "
-          "(base 20264000 / 20265000 / 20266000). Parameter-uncertainty sizes, identical for every model: bias Δ_b 0.23, "
-          "Cov(b) = Δ_b² C (results/nyiso_bias_tracking/hour_summary.md); spread Δ_s 0.14 on log s, r 0.30 "
-          "(results/nyiso_spread_tracking/hour_summary.md, hour targets); ρ on Fisher z, Δ_z 0.118 scaled by a_i a_j, "
-          "between-pair 0.33 (rho_delta.parquet); tail Δ(1/ν) 0.045, r 0.24 and skew Δg 0.029, r 0.48 "
-          "(results/nyiso_shape_tracking/summary.md; t and skew-t only). Base shapes: ν 7.708 (t, skew-t), g 0.0095 "
+          "(base 20264000 / 20265000 / 20266000). Parameter-uncertainty sizes, identical for every model: bias Δ_b from nyiso_param_table 'b, zones pooled', "
+          "Cov(b) = Δ_b² C; " + delta_text(run_rc(RUNS, "gauss")) + " (run record rc.parquet = cn.grid_reference_changes(): "
+          "nyiso_param_table/tracking.parquet, nyiso_spread_tracking hour_pooled, rho_delta); "
+          + shape_text(run_rc(RUNS, "skewt")) + ". Base shapes: ν 7.708 (t, skew-t), g 0.0095 "
           "(skew-t).\n",
           "## 3. Per bus\n",
           "Q(θ0) ± se; B corrected (delta method) in total and by group; σ_I nested with the total-bias control "
@@ -208,6 +208,7 @@ def allbus():
     rows = []
     for model, tag in ALLBUS.items():
         d = OUT.parent / "case118_nested" / tag
+        run_rc(ALLBUS, model)
         de, cm = pd.read_parquet(d / "delta.parquet"), pd.read_parquet(d / "compare.parquet")
         ev = pd.read_parquet(d / "events.parquet").set_index("q")
         al = cm[cm.variant == "all"].set_index("q")
@@ -229,11 +230,10 @@ def allbus():
     t.to_parquet(OUT_ALL / "allbus.parquet", index=False)
     a = t[t.group == "all"].copy()
     a["z_ratio"] = (a.ratio - 1) / a.se_ratio
-    L = ["# Delta-method band against nested sampling at every 118-bus price, three error models\n",
+    L = ["# Delta-method interval against nested sampling at every 118-bus price, three error models\n",
          "Runs (experiments/case118_nested.py --buses all, B = 1000 θ draws × R = 1,000, delta run n = 100,000, variants "
          "all and bias): " + ", ".join(f"{m} results/case118_nested/{g}/" for m, g in ALLBUS.items()) + "; base seeds "
-         "20268000 / 20269000 / 20270000 (all seeds in each summary.md). Δ: bias 0.23 (Cov ∝ C), spread 0.14 r 0.30, "
-         "ρ Fisher z 0.118 scaled by a_i a_j, between-pair 0.33; t / skew-t also tail 0.045 r 0.24, skew 0.029 r 0.48 "
+         "20268000 / 20269000 / 20270000 (all seeds in each summary.md). Δ: " + delta_text(run_rc(ALLBUS, "gauss")) + "; t / skew-t also " + shape_text(run_rc(ALLBUS, "skewt")) + " "
          "(sources in each run's summary). Statistics: E[λ_i] at every bus whose price moves at θ0 and P(λ_i > c_i), c_i "
          "between price levels with the rarer side near 4% (the seven earlier thresholds fixed, the rest chosen in the "
          "Gaussian run and reused for t and skew-t); P rows kept once per distinct event (set of price regions, up to "
@@ -285,7 +285,7 @@ def allbus():
     if len(tg):
         tot = t[t.group == "all"].set_index(["model", "q"]).B
         share = tg.assign(share=[(r_.B / tot[(r_.model, r_.q)]) ** 2 for _, r_ in tg.iterrows()])
-        L += ["\n## Tail and skew bands\n", "| model | group | median B² share | max B² share (statistic) |", "|---|---|---|---|"]
+        L += ["\n## Tail and skew intervals\n", "| model | group | median B² share | max B² share (statistic) |", "|---|---|---|---|"]
         for (model, grp), d in share.groupby(["model", "group"], sort=False):
             L.append(f"| {model} | {grp} | {d.share.median():.4f} | {d.share.max():.4f} ({d.loc[d.share.idxmax(), 'q']}) |")
     L += shedding_lines(*shedding())
@@ -302,6 +302,23 @@ def allbus():
 VOLL = 1000.0  # $/MWh, load-shedding price (lmpsens.matpower.from_matpower)
 
 
+def run_rc(runs, model):
+    """Parameter model recorded in the run folder of `model` (cn.load_run_rc: raises if missing or not the current model)."""
+    return cn.load_run_rc(OUT.parent / "case118_nested" / runs[model], model)
+
+
+def shape_text(rc):
+    """Tail and skew Delta and r of a t / skew-t record, as prose."""
+    return (f"tail Δ(1/ν) {rc['delta']['tail']:.4f}, r {rc['r']['tail']:.2f}, skew Δg {rc['delta']['skew']:.4f}, "
+            f"r {rc['r']['skew']:.2f} (nyiso_shape_tracking; t and skew-t only)")
+
+
+def delta_text(rc):
+    """Delta sizes of a run's recorded parameter model rc (case118_nested rc.parquet), as prose."""
+    return (f"bias Δ_b {rc['delta']['bias']:.3f} (Cov ∝ C), spread Δ_s {rc['delta']['spread']:.3f} on log s, r {rc['r']['spread']:.3f}, "
+            f"ρ Fisher z Δ_z {rc['delta']['rho']:.3f} scaled by a_i a_j, between-pair {rc['r']['rho']:.2f}")
+
+
 def shedding():
     """Samples at the load-shedding price in the all-bus runs, from each run's regions.parquet (region -> LMP at every
     bus) and the saved region ids (delta_samples, nested_samples); no OPF solves. A sample counts at bus i if
@@ -311,11 +328,10 @@ def shedding():
     Returns (summary rows, per-bus rows, effect rows) as DataFrames; writes shedding_*.parquet."""
     inp = cn.nyiso_inputs()
     m = cn.base_model(inp)
-    rc = cn.reference_changes("tracked", 0.23, True, "scaled")
-    Vt = cn.total_bias_var(m, rc)
     srows, brows, erows = [], [], []
     for model, tag in ALLBUS.items():
         d = OUT.parent / "case118_nested" / tag
+        Vt = cn.total_bias_var(m, run_rc(ALLBUS, model))
         rg = pd.read_parquet(d / "regions.parquet").set_index("region")
         L = rg.filter(like="lmp_")
         buses = np.array([int(c[4:]) for c in L.columns])

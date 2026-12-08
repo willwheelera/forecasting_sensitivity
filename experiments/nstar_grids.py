@@ -1,0 +1,180 @@
+"""n* for the NY and Texas grid cases from results/<case>_nested/<TAG[case]>/ (no OPF solves).
+
+n* = Var(single-sample quantity at theta0) / sigma_dist^2: the number of Monte Carlo samples at which the sampling se
+equals the sd from distribution (parameter) uncertainty.
+  single-sample variance (samples.parquet, theta0, n = 100000): E[lam]: Var(lam); P(lam > c): p(1 - p), c the 0.9 sample
+    quantile (as grid_cases.nested_main); P(shed): p(1 - p), shed > 1e-6 MW; E[(lam - c)+]: Var((lam - c)+); up - dn: Var(up - dn).
+    T = c + E[(lam-c)+] / P: Var(((lam-c)+ - (T-c) 1{lam>c})) / P^2 (influence function); its (a) B is the four-group
+    gradient-cache B (no rho, nug; cross_group_effect.linear_B), (b) uses the T_b rows (draws with no exceeder dropped).
+  (a) sigma_dist = B, the local linear-response sd: sqrt(sum of B2 over bias, spread, tail, skew) from delta.parquet
+      (the groups of the nested 'all' variant; B2 summed signed, as in summary.md).
+  (b) sigma_dist^2 = Var_b(Qbar_b) - mean_b(s2_b) / R over the outer draws (nested.parquet, R inner samples each),
+      i.e. case118_nested.nested_variance without the clip at 0; se of the variance, and a bootstrap over outer draws
+      (seed [SEED, 0], N_BOOT resamples) for the se of n*(b). flag_b = 1 if variance < 2 se (not clearly positive).
+Output: results/<case>_nested/<TAG[case]>/nstar.parquet and nstar.md. Units: E, excess in $/MWh; P unitless."""
+import argparse
+import pathlib
+import re
+
+import numpy as np
+import pandas as pd
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+SEED = 20263001
+N_BOOT = 2000
+N_BOOT_V = 300  # resamples of the theta0 samples for the uncertainty of var1
+GROUPS = ("bias", "spread", "tail", "skew")
+BUS_CASES = {"ny": ("ny", "New York"), "texas2k": ("texas2k", "Texas (2k)")}
+
+
+def binary_var(ind):
+    """(n,) 0/1 indicator -> p (1 - p), the single-sample variance of P."""
+    p = ind.mean()
+    return p * (1 - p)
+
+
+def tail_mean_var(x, c):
+    """(n,) prices, threshold c -> single-sample variance of T = c + E[(x-c)+] / P(x>c): Var(((x-c)+ - (T-c) 1{x>c})) / P^2
+    (influence function of the ratio; the variance of one sample's contribution, as Var(lam) is for E)."""
+    ex, ind = np.maximum(x - c, 0), x > c
+    p = ind.mean()
+    return (ex - ex.mean() / p * ind).var(ddof=1) / p**2
+
+
+def single_sample_var(name, s, thr):
+    """Var of the single-sample quantity `name` from samples frame s (theta0 draws); thr: {bus: c}. Returns float."""
+    if name == "P(shed)":
+        return binary_var(s.shed_mw.to_numpy() > 1e-6)
+    m = re.fullmatch(r"P\(λ(\d+)>[\d.]+\)", name)
+    if m:
+        return binary_var(s[f"lmp_{m[1]}"].to_numpy() > thr[m[1]])
+    m = re.fullmatch(r"T\(λ(\d+)>[\d.]+\)", name)
+    if m:
+        return tail_mean_var(s[f"lmp_{m[1]}"].to_numpy(), thr[m[1]])
+    m = re.fullmatch(r"E\[\(λ(\d+)−[\d.]+\)\+\]", name)
+    if m:
+        return np.maximum(s[f"lmp_{m[1]}"].to_numpy() - thr[m[1]], 0).var(ddof=1)
+    m = re.fullmatch(r"E\[λ_(up|dn) (\d+)\]", name)
+    if m:
+        return s[f"lmp_{m[1]}_{m[2]}"].to_numpy().var(ddof=1)
+    m = re.fullmatch(r"E\[λ_up−λ_dn (\d+)\]", name)
+    if m:
+        return (s[f"lmp_up_{m[1]}"] - s[f"lmp_dn_{m[1]}"]).to_numpy().var(ddof=1)
+    m = re.fullmatch(r"E\[λ(\d+)\]", name)
+    if m:
+        return s[f"lmp_{m[1]}"].to_numpy().var(ddof=1)
+    raise ValueError(f"single_sample_var: unrecognised statistic name {name!r}")
+
+
+def var1_resampled(name, s, thr, rng, n_boot=N_BOOT_V):
+    """Single-sample variance of `name` on n_boot bootstrap resamples of the theta0 samples (rows of s) -> (n_boot,); the
+    threshold thr stays at its theta0 value."""
+    cols = [c for c in s.columns if c != "sample"]
+    s = s[cols].reset_index(drop=True)
+    return np.array([single_sample_var(name, s.iloc[rng.integers(0, len(s), len(s))], thr) for _ in range(n_boot)])
+
+
+def T0(x, c):
+    """(n,) prices, threshold c -> tail mean E[x | x > c] = c + mean((x-c)+) / P(x>c)."""
+    return c + np.maximum(x - c, 0).mean() / (x > c).mean()
+
+
+def deconvolved_var(Qbar, s2, R):
+    """(B,) draw means, (B,) inner sample variances -> Var_b(Qbar) - mean(s2) / R and its se (psi terms, sd / sqrt(B))."""
+    n = len(Qbar)
+    psi = (Qbar - Qbar.mean()) ** 2 * n / (n - 1) - s2 / R
+    return psi.mean(), psi.std(ddof=1) / np.sqrt(n)
+
+
+def nstar_b(var1, Qbar, s2, R, rng, n_boot=N_BOOT, var1_boot=None):
+    """n*(b) = var1 / deconvolved variance, with a bootstrap over the B outer draws (Qbar[idx], vectorised) and, if var1_boot
+    (m,) is given, over the theta0 samples too (a random one of its values per resample). Resamples with v <= 0 are kept
+    (n* = inf there). Returns v, se_v, n*, q05(n*), q95(n*) of the resamples, share of resamples with v <= 0."""
+    n = len(Qbar)
+    v, se_v = deconvolved_var(Qbar, s2, R)
+    idx = rng.integers(0, n, (n_boot, n))
+    Q, S = Qbar[idx], s2[idx]
+    vb = ((Q - Q.mean(axis=1, keepdims=True)) ** 2).sum(axis=1) / (n - 1) - S.mean(axis=1) / R
+    v1 = var1 if var1_boot is None else var1_boot[rng.integers(0, len(var1_boot), n_boot)]
+    ns = np.where(vb > 0, v1 / np.where(vb > 0, vb, 1), np.inf)
+    lo, hi = np.quantile(ns, [0.05, 0.95])
+    return v, se_v, (var1 / v if v > 0 else np.nan), lo, hi, (vb <= 0).mean()
+
+
+TAG = {"ny": "nested_all_T_corr3", "texas2k": "nested_all_T2"}  # s1619 fit; NY with correlated same-zone groups
+
+
+def run_case(case):
+    d = ROOT / "results" / f"{case}_nested" / TAG[case]
+    from experiments import cross_group_effect
+    cross_b2 = cross_group_effect.cross_b2 if cross_group_effect.draw_r(case) else None  # no corr_pairs: independent B
+    delta, nested, s = (pd.read_parquet(d / f"{f}.parquet") for f in ("delta", "nested", "samples"))
+    buses = [c[4:] for c in s.columns if c.startswith("lmp_") and c[4:].isdigit()]
+    thr = {b: np.quantile(s[f"lmp_{b}"].to_numpy(), 0.9) for b in buses}
+    rng = np.random.default_rng([SEED, 0 if case == "ny" else 1])
+    rows = []
+    for q in nested.q.unique():
+        g = nested[(nested.q == q) & nested.Qbar.notna()].sort_values("draw")  # T draws with no exceeder are NaN (dropped)
+        Qbar, s2, R = g.Qbar.to_numpy(), g.s2.to_numpy(), g.R.iloc[0]
+        dq = delta[(delta.q == q) & delta.group.isin(GROUPS)]
+        if q.startswith("T("):  # no delta rows: four-group B2 from the gradient cache (no rho, nug)
+            B2 = cross_group_effect.linear_B(case, [q], None, GROUPS).B_ind.iloc[0] ** 2
+            Q0 = T0(s[f"lmp_{q[3:].split('>')[0]}"].to_numpy(), thr[q[3:].split('>')[0]])
+        else:
+            B2, Q0 = dq.B2.sum(), dq.Q0.iloc[0]
+        B_ind = np.sqrt(B2) if B2 > 0 and not np.isnan(B2) and "up−λ_dn" not in q else np.nan
+        B2c = B2 + (cross_b2(case, [q], groups=GROUPS)[0] if cross_b2 else 0.0)
+        B = np.sqrt(B2c) if B2c > 0 and not np.isnan(B2c) and "up−λ_dn" not in q else np.nan
+        var1 = single_sample_var(q, s, thr)
+        v1b = var1_resampled(q, s, thr, rng)
+        v, se_v, nb, nb_lo, nb_hi, p_neg = nstar_b(var1, Qbar, s2, R, rng, var1_boot=v1b)
+        rows.append(dict(case=case, quantity=q, Q0=Q0, sd1=np.sqrt(var1), var1=var1, B=B, B_ind=B_ind,
+                         var_nested=v, se_var_nested=se_v, sd_nested=np.sqrt(max(v, 0)),
+                         sd_nested_se=se_v / (2 * np.sqrt(v)) if v > 0 else np.nan,
+                         nstar_a=var1 / B**2 if B > 0 else np.nan, nstar_b=nb, nstar_b_q05=nb_lo, nstar_b_q95=nb_hi, se_var1=v1b.std(ddof=1),
+                         share_v_nonpos=p_neg, flag_b=int(v < 2 * se_v), R=R, B_draws=len(Qbar), seed=SEED))
+    out = pd.DataFrame(rows)
+    out.to_parquet(d / "nstar.parquet", index=False)
+    f = lambda x: f"{x:.3g}"
+    L = [f"# n* for {case} ({TAG[case]}, variant all)", "",
+         f"n* = Var(single sample at theta0) / sigma_dist^2. (a) sigma_dist = B (linear response, sqrt of summed B2 over bias, spread, tail, skew; NY: plus the cross terms of the correlated pairs drawn in the nested run, B (independent) without them); "
+         f"(b) sigma_dist^2 = Var_b(Qbar_b) - mean(s2_b)/R (inner sampling noise removed; {out.B_draws.iloc[0]} outer draws, R = {int(out.R.iloc[0])}); n*(b) interval = 5% and 95% quantiles of "
+         f"{N_BOOT} bootstrap resamples of the outer draws together with {N_BOOT_V} resamples of the theta0 samples (uncertainty of var1); resamples with variance <= 0 give n* = inf and are kept (share in the last column; seed [{SEED}, case index]). flag = deconvolved variance < 2 se. Units: E and excess $/MWh, P unitless; "
+         "Q0, single-sample sd, B, nested sd in those units. T(...) rows: single-sample variance by the influence function of c + E/P, B from the gradient cache.", "",
+         "| case | quantity | Q0 | single-sample sd | B | B (independent) | nested sd (deconv.) ± se | n* (a) | n* (b) [q05, q95] | share resamples v <= 0 | flag |", "|---|---|---|---|---|---|---|---|---|---|---|"]
+    for r in out.itertuples():
+        L.append(f"| {case} | {r.quantity} | {f(r.Q0)} | {f(r.sd1)} | {f(r.B)} | {f(r.B_ind)} | {f(r.sd_nested)} ± {f(r.sd_nested_se)} | {f(r.nstar_a)} | "
+                 f"{f(r.nstar_b)} [{f(r.nstar_b_q05)}, {f(r.nstar_b_q95)}] | {r.share_v_nonpos:.3f} | {'not clearly > 0' if r.flag_b else ''} |")
+    (d / "nstar.md").write_text("\n".join(L) + "\n")
+    return out
+
+
+def run_pjm5():
+    """n* of the 5-bus example from results/pjm5_nested/table.parquet -> nstar.md there (no solves). Region masses are exact
+    quadrature, so Var(single sample) and the linear B have no Monte Carlo error: (a) n* = var1 / B^2 has none;
+    (b) n* = var1 / sd^2 with sd the nested sd of the exact-integral draws (no inner noise to remove), se by the delta method
+    from the bootstrap se of sd (pjm5_nested): se(n*) = 2 n* sd_se / sd. n* is NaN (not defined) where B or sd is 0."""
+    d = ROOT / "results" / "pjm5_nested"
+    t = pd.read_parquet(d / "table.parquet")
+    t = t.assign(nstar_a=np.where(t.B > 0, t.var1 / np.where(t.B > 0, t.B, 1) ** 2, np.nan),
+                 nstar_b=np.where(t.sd > 0, t.var1 / np.where(t.sd > 0, t.sd, 1) ** 2, np.nan))
+    t["nstar_b_se"] = 2 * t.nstar_b * t.sd_se / t.sd
+    L = ["# n* on the 5-bus example (pjm5_nested, exact integrals)", "",
+         "n* = Var(single sample at theta0) / sigma_dist^2. (a) sigma_dist = B, the linear sd (exact scores, no MC error, so no se); "
+         f"(b) sigma_dist = nested sd over the {int(t.draws.iloc[0])} draws (no inner noise to remove: exact region masses), se of n*(b) = 2 n* sd_se / sd "
+         "with sd_se the bootstrap se of pjm5_nested. Units: E and excess $/MWh, P unitless. n* is not defined (blank) where B or the nested sd is 0.", "",
+         "| set | variant | statistic | Q0 | B | nested sd ± se | n* (a) | n* (b) ± se |", "|---|---|---|---|---|---|---|---|"]
+    f = lambda x: "" if pd.isna(x) else f"{x:.3g}"
+    for r in t.itertuples():
+        L.append(f"| {r.set} | {r.variant} | {r.stat} | {f(r.Q0)} | {f(r.B)} | {f(r.sd)} ± {f(r.sd_se)} | {f(r.nstar_a)} | {f(r.nstar_b)} ± {f(r.nstar_b_se)} |")
+    (d / "nstar.md").write_text("\n".join(L) + "\n")
+    return t
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--cases", default="ny,texas2k,pjm5", help="comma list of ny, texas2k, pjm5")
+    for c in ap.parse_args().cases.split(","):
+        o = run_pjm5() if c == "pjm5" else run_case(c)
+        if c != "pjm5":
+            print(o[["quantity", "Q0", "sd1", "B", "sd_nested", "nstar_a", "nstar_b", "nstar_b_q05", "nstar_b_q95", "share_v_nonpos"]].to_string(float_format=lambda x: f"{x:.3g}"))

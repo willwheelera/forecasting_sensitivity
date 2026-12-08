@@ -211,14 +211,27 @@ def refs_1d(net, skip=()):
     return rows
 
 
-def explored(net, dim):
-    """Explored regions and their signed intersections: (ext RegionMap, sign, LMP_B of each)."""
+def explore_map(net, dim, forecast=FORECAST):
+    """(rm RegionMap, std): price regions of the dim-D error plane explored from `forecast` (5,) MW.
+
+    std is always the base 10% of the base loads, so moving the forecast changes only where the boundaries lie."""
     P, std, _ = fx.setup(dim)
-    rm = regions.explore(net, FORECAST, P, np.array([-fx.BOX_SD * std, fx.BOX_SD * std]), fx.cross_rule(std, dim),
+    rm = regions.explore(net, forecast, P, np.array([-fx.BOX_SD * std, fx.BOX_SD * std]), fx.cross_rule(std, dim),
                          seed=fx.SEED)
+    return rm, std
+
+
+def extend_map(rm):
+    """(ext RegionMap with the signed pairwise intersections added, sign (J,))."""
     ov = regions.overlaps(rm)
     ext = regions.RegionMap(rm.regions + [q for *_, q in ov], rm.box, rm.solves)
-    sign = np.r_[np.ones(len(rm.regions)), [s for s, *_ in ov]]
+    return ext, np.r_[np.ones(len(rm.regions)), [s for s, *_ in ov]]
+
+
+def explored(net, dim, forecast=FORECAST):
+    """Explored regions and their signed intersections: (ext RegionMap, sign, LMP_B of each, std)."""
+    rm, std = explore_map(net, dim, forecast)
+    ext, sign = extend_map(rm)
     return ext, sign, np.array([r.lmp[PRICE_BUS] for r in ext.regions]), std
 
 

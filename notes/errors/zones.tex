@@ -1,0 +1,285 @@
+% Section file, input by lmp_sensitivity.tex (Section~\ref{sec:nyiso}).
+
+\subsection{Zones}
+\label{sec:zones}
+
+\subsubsection{Zones differ}
+
+The zones differ in bias and in spread far beyond sampling error (Figure~\ref{fig:zones}).
+To test this, let $x_z$ be a statistic in zone $z$ with standard error $\mathrm{se}_z$.
+Let $\bar x$ be the mean of the $x_z$ weighted by $1/\mathrm{se}_z^2$.
+The heterogeneity statistic is $Q = \sum_{z} \big((x_z - \bar x)/\mathrm{se}_z\big)^2$, which adds up the squared distances of the zones from $\bar x$ in units of their standard errors.
+If the 11 zones shared one value, $Q$ would follow a chi-square distribution with 10 degrees of freedom (df), with mean 10 and sd about 4.5.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r r r r r}
+\toprule
+ & bias (\%) & sd (\%) & bias/sd & skew & excess kurtosis \\
+\midrule
+$Q$ (df $= 10$) & 42059 & 6341 & 18431 & 65 & 214 \\
+\bottomrule
+\end{tabular}
+\caption{Heterogeneity of each statistic across the 11 zones, treating zones as independent.}
+\label{tab:Q}
+\end{table}
+
+\clearpage
+\begin{figure}[!t]
+  \centering
+  \includegraphics{fig1_zones.pdf}
+  \caption{Bias, sd, skew and excess kurtosis of the day-ahead error in each zone, all 7627 days, with $\pm 1$ standard-error bars.}
+  \label{fig:zones}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Bias and sd.} The bias runs from 0.37\% of load in NYC to 12.64\% in MHKVL. The sd runs from 3.43\% in NYC to 8.45\% in MILLWD.
+  \item \textbf{Skew and kurtosis.} Both differ less than bias and sd, though still more than sampling error allows ($Q = 65$ and $214$). Skew runs from $-1.34$ in LONGIL to $+0.35$ in MILLWD. Excess kurtosis runs from 0.66 in MHKVL to 15.64 in LONGIL.
+  \item \textbf{Size.} The error sd in MW grows as load$^{0.75}$ across zones (a fit of $\log \mathrm{sd}$ on $\log$ mean load). An exponent of 1 would mean a constant relative sd, and 0.5 would hold if a zone were a sum of independent small loads.
+\end{itemize}
+
+The zone biases differ by far more than sampling error allows ($Q = 42059$ and $18431$ for bias and bias/sd, df $= 10$).
+Using another zone's bias can be off by several percentage points of load, since zone biases run from 0.37\% to 12.64\%.
+Skew and kurtosis are zone-specific as well.
+The error distribution at a location should therefore be built from that location's own history.
+
+\subsubsection{Correlation between zones}
+
+Zones also differ in how their errors move together (Figure~\ref{fig:corr}).
+The median correlation over all pairs is 0.28, and the pairs range from 0.02 to 0.68.
+
+\clearpage
+\begin{figure}[!t]
+  \centering
+  \includegraphics{fig3_correlation.pdf}
+  \caption{Correlation of hourly errors between zones, all 7627 days.}
+  \label{fig:corr}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Neighbours.} Errors in neighbouring zones are strongly correlated, with 0.68 for NYC and LONGIL, 0.64 for GENESE and CENTRL, and 0.59 for DUNWOD with each of NYC and LONGIL.
+  \item \textbf{Distant zones.} The correlation of WEST with each of HUDVL, MILLWD, DUNWOD, NYC and LONGIL is 0.16 to 0.22. The correlation of NORTH with the other zones runs from 0.02 to 0.14.
+  \item \textbf{Seasons.} The median correlation is 0.33 in winter, 0.28 in spring, 0.28 in summer and 0.25 in autumn.
+\end{itemize}
+
+Both the pair correlations and their year-to-year $\sigma_{\mathrm{yr}}$ are dimensionless correlations, so they can be compared directly.
+The pairs range from 0.02 to 0.68, a range of 0.66, while the $\sigma_{\mathrm{yr}}$ of one pair is 0.081 to 0.105.
+Pairs therefore differ from each other by 6 to 8 times the year-to-year change of a pair, so each correlation should come from the pair of locations involved.
+
+\subsubsection{Stability by zone}
+
+Figure~\ref{fig:zonetail} shows how the tail weight and the year-to-year variation differ between zones.
+The year-to-year sd of the bias is far larger in MHKVL, and larger in NORTH, than elsewhere.
+The year-to-year sd of $s$ differs by a factor of 3.8 between zones.
+
+\clearpage
+\begin{figure}[!t]
+  \centering
+  \includegraphics{fig10_zones_tail.pdf}
+  \caption{Left: $1/\nu$ pooled over years by zone, with $\pm 1$ standard error. Right: year-to-year sd of $b$ and of $s$ by zone, pooled over the four seasons.}
+  \label{fig:zonetail}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Tail weight.} The pooled $1/\nu$ over a whole year runs from 0.071 in MHKVL to 0.236 in LONGIL. Section~\ref{sec:tailzone} tests the differences between zones.
+  \item \textbf{Bias.} The $\sigma_{\mathrm{yr}}$ of $b$ is 0.797 in MHKVL and 0.523 in NORTH, against 0.133 to 0.333 in the other zones. The bias of MHKVL in October falls from 16.54\% of load in 2017 to 5.91\% in 2025.
+  \item \textbf{Spread.} The $\sigma_{\mathrm{yr}}$ of $s$ runs from 0.084 in WEST to 0.318 in NORTH.
+\end{itemize}
+
+\subsection{Distance and zone size}
+\label{sec:distance}
+
+The error correlation between two zones falls with the distance between them, and a term for zone size accounts for much of what distance alone leaves unexplained.
+The hourly error correlations follow distance (Figure~\ref{fig:distance}).
+The year-to-year departures of $s$ also fall with distance, and those of $b$ do not.
+
+\clearpage
+\begin{figure}[!t]
+  \centering
+  \includegraphics{fig1_corr_distance.pdf}
+  \caption{Top left: hourly and within-month error correlation of the 55 zone pairs against distance. Top right: correlation of year-to-year departures. Bottom left: four decay shapes, distance only. Bottom right: size factor $a$ against mean load.}
+  \label{fig:distance}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Top left.} Each point is one pair, and the bars are $\pm 1$ standard error. The lines are $c_0 \exp(-d/d_0)$, where $d_0$ is the decay length in km.
+  \item \textbf{Top right.} The points scatter widely around the lines. The fit explains 41\% of the variance for $s$ and 11\% for $b$ (Section~\ref{sec:distdep}).
+  \item \textbf{Bottom left.} The four shapes fit about equally well, and no pair is closer than 26 km, so the data do not show which shape is right at $d = 0$.
+  \item \textbf{Bottom right.} The factor $a_i$ is the share of a zone's error sd that comes from the smooth regional part (Section~\ref{sec:sizeterm}). Larger zones have a larger $a_i$.
+\end{itemize}
+
+\subsubsection{Correlation against distance}
+
+Each zone has an approximate load centre, a city that stands in for it (Table~\ref{tab:centres}).
+The centres are chosen by hand and are not load-weighted centroids.
+The 55 zone pairs are 26 km apart at the closest (DUNWOD and NYC) and 502 km at the farthest (WEST and LONGIL), with a median of 265 km.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l l r r}
+\toprule
+zone & place & latitude & longitude \\
+\midrule
+WEST & Buffalo & 42.886 & $-78.878$ \\
+GENESE & Rochester & 43.157 & $-77.616$ \\
+CENTRL & Syracuse & 43.048 & $-76.147$ \\
+NORTH & Plattsburgh & 44.699 & $-73.453$ \\
+MHKVL & Utica & 43.100 & $-75.233$ \\
+CAPITL & Albany & 42.653 & $-73.756$ \\
+HUDVL & Poughkeepsie & 41.700 & $-73.921$ \\
+MILLWD & Millwood & 41.193 & $-73.794$ \\
+DUNWOD & Yonkers & 40.931 & $-73.899$ \\
+NYC & lower Manhattan & 40.713 & $-74.006$ \\
+LONGIL & Hicksville & 40.768 & $-73.525$ \\
+\bottomrule
+\end{tabular}
+\caption{Approximate load centre of each zone, in degrees.}
+\label{tab:centres}
+\end{table}
+
+The Mantel test measures how strongly pair correlations follow pair distances.
+It correlates the 55 pair correlations with the 55 distances, and it takes its $p$-value from 9999 random relabelings of the zones.
+Table~\ref{tab:distfit} gives the Mantel correlation.
+It also gives the exponential fit $c(d) = c_0 \exp(-d/d_0)$, where $d$ is the distance and $d_0$ the decay length, both in km.
+The standard errors in the table come from a leave-one-zone-out jackknife, because pairs that share a zone are not independent.
+Distance alone explains 62\% of the variance in the hourly correlations ($R^2$).
+The residual sd of 0.100 is far larger than the 0.015 sampling standard error of a pair correlation, so distance is not the only factor.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r r r r r r}
+\toprule
+correlation & $c_0$ & $d_0$ (km) & $R^2$ & residual sd & Mantel $r$ & $p$ \\
+\midrule
+hourly errors & $0.605 \pm 0.110$ & $335 \pm 110$ & 0.62 & 0.100 & $-0.78$ & 0.0001 \\
+within month & $0.585 \pm 0.099$ & $422 \pm 150$ & 0.59 & 0.095 & $-0.77$ & 0.0001 \\
+\bottomrule
+\end{tabular}
+\caption{Exponential fit of pair correlation against distance, 55 pairs, with jackknife standard errors. The rms sampling standard error of a pair correlation is 0.015 for hourly errors and 0.017 within month.}
+\label{tab:distfit}
+\end{table}
+
+No single pair or zone removes the decay of correlation with distance, but MILLWD moves the fit most (Table~\ref{tab:dropout}).
+The largest residual belongs to DUNWOD and MILLWD, which are 30 km apart and have a correlation of 0.26 against a fitted 0.55.
+Dropping that pair moves $c_0$ from 0.605 to 0.649 and $R^2$ from 0.62 to 0.69.
+Dropping all pairs of NORTH, MILLWD or DUNWOD moves $c_0$ between 0.576 and 0.707, $d_0$ between 289 and 434 km, and $R^2$ between 0.62 and 0.72.
+The largest change comes from the pairs of MILLWD, which give $c_0 = 0.707$ and $R^2 = 0.72$.
+Dropping all pairs closer than 60 km changes the fit by a similar amount, with $c_0$ at 0.712 and $d_0$ at 279 km instead of 335 km.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r r r}
+\toprule
+refit without & $c_0$ & $d_0$ (km) & $R^2$ \\
+\midrule
+nothing & 0.605 & 335 & 0.62 \\
+DUNWOD and MILLWD & 0.649 & 307 & 0.69 \\
+pairs closer than 60 km & 0.712 & 279 & 0.63 \\
+all NORTH pairs & 0.576 & 434 & 0.63 \\
+all MILLWD pairs & 0.707 & 289 & 0.72 \\
+all DUNWOD pairs & 0.636 & 320 & 0.62 \\
+\bottomrule
+\end{tabular}
+\caption{Exponential fit of the hourly error correlation after dropping pairs.}
+\label{tab:dropout}
+\end{table}
+
+\subsubsection{Size term}
+\label{sec:sizeterm}
+
+A zone's size changes its correlations with other zones.
+The local noise of a zone grows with its load, but more slowly than the smooth regional part, so the noise is larger relative to the regional part in small zones.
+The size model below makes this precise.
+
+\begin{definition}[size model]\label{def:size}
+Let $L_i$ be the mean load of zone $i$ in MW, and let $\gamma$ and $\eta$ be constants.
+The error of zone $i$ is the sum of a regional part and a local part.
+The regional part has an sd of $\gamma L_i$ and a correlation $c(d_{ij})$ between zones $i$ and $j$.
+The local part has a variance of $\eta^2 L_i$ and is independent between zones.
+\end{definition}
+
+\begin{proposition}\label{prop:size}
+Under the size model, the error correlation between zones $i$ and $j$ is
+\begin{equation}
+\rho_{ij} = c(d_{ij})\, a_i a_j, \qquad a_i^2 = \frac{1}{1 + \kappa / L_i}, \qquad \kappa = \eta^2 / \gamma^2 .
+\end{equation}
+\end{proposition}
+
+\begin{proof}
+The variance of the error of zone $i$ is $\gamma^2 L_i^2 + \eta^2 L_i$, and the covariance of zones $i$ and $j$ is $\gamma^2 L_i L_j\, c(d_{ij})$.
+Dividing gives the correlation, with $a_i = \gamma L_i / \sqrt{\gamma^2 L_i^2 + \eta^2 L_i}$.
+\end{proof}
+
+Table~\ref{tab:size} compares four shapes of $c(d)$, each fitted with and without the size term.
+With the size term, the fit fixes $c_0 = 1$, because the size factor $a_i$ already scales every correlation below 1, and the only free parameter is $\kappa$.
+The quality measure is leave-one-zone-out prediction.
+Each zone's 10 pair correlations are predicted from a fit to the other 45 pairs, and the table gives the rms error over the 110 predictions.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r r r}
+\toprule
+shape of $c(d)$ & rms, distance only & rms, with size term & $\kappa$ (MW) \\
+\midrule
+exponential & 0.1142 & 0.0832 & $672 \pm 115$ \\
+Matérn 3/2 & 0.1118 & 0.0843 & $960 \pm 128$ \\
+Matérn 5/2 & 0.1123 & 0.0863 & $1025 \pm 145$ \\
+Gaussian & 0.1147 & 0.0918 & $1129 \pm 186$ \\
+\bottomrule
+\end{tabular}
+\caption{Leave-one-zone-out prediction error of the pair correlation, hourly errors. The exponential has slope $-c_0/d_0$ at $d = 0$, and the other three shapes are flat there.}
+\label{tab:size}
+\end{table}
+
+For the exponential shape, the size term lowers the prediction error from 0.1142 to 0.0832 and gives $\kappa = 672 \pm 115$ MW.
+The next comparison uses the held-out sum of squares instead of the rms error and leaves out the size term.
+Its values for the other shapes differ from that of the exponential by $-0.0053 \pm 0.0062$ (Matérn 3/2), $-0.0043 \pm 0.0084$ (Matérn 5/2) and $+0.0013 \pm 0.0123$ (Gaussian).
+Each difference is within about one standard error of zero.
+With the size term, the exponential has the lowest prediction error of the four shapes.
+Freeing $c_0$ in the exponential fit with the size term gives $c_0 = 1.00 \pm 0.12$, which is consistent with 1.
+
+The sds of the zones give a separate estimate of $\kappa$ that uses no correlations.
+Fitting $\mathrm{sd}_i^2 = \gamma^2 L_i^2 + \eta^2 L_i$ to the 11 zone sds gives $\kappa = 1370$ MW.
+This is the same order as 672 MW, and it is a rough check only, because the relative sd of a zone differs for reasons other than size (MHKVL, for example).
+
+\subsubsection{Year-to-year departures}
+\label{sec:distdep}
+
+The year-to-year departures of $s$ from its seasonal curve are more strongly correlated between nearby zones, and those of $b$ are not.
+A zone's departure in a given month and year is the parameter fitted to that month's errors minus the zone's seasonal curve for that month.
+For $s$, the departure is a relative change in the sd.
+Each between-zone correlation of departures is corrected for the correlation of the sampling noise in the two fitted parameters.
+Table~\ref{tab:distdep} shows that distance explains 11\% of the variance of the departures of $b$ and 41\% of those of $s$.
+The Mantel $p$ is 0.36 for $b$ and 0.0086 for $s$.
+The exponential fit for $s$ has $c_0 = 0.872$ and a decay length of 151 km.
+The standard error of a pair's departure correlation is 0.21, much larger than the 0.015 for hourly errors, so the test for $b$ has less power.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r r r r r}
+\toprule
+departure of & $R^2$ & residual sd & rms se & Mantel $r$ & $p$ \\
+\midrule
+$b$ & 0.11 & 0.341 & 0.212 & $-0.13$ & 0.3578 \\
+$s$ & 0.41 & 0.319 & 0.209 & $-0.44$ & 0.0086 \\
+\bottomrule
+\end{tabular}
+\caption{Exponential fit of the departure correlation against distance, 55 pairs, weighted by $1/\mathrm{se}^2$.}
+\label{tab:distdep}
+\end{table}
+
+The bias of a zone does not vary smoothly across space either.
+The bias $b$ fitted to a zone's whole record runs from 0.11 in NYC to 2.00 in MHKVL.
+The Mantel correlation between $|b_i - b_j|$ and distance is $-0.01$ ($p = 0.964$), so nearby zones do not have closer values of $b$.
+
+\subsubsection{Consequence for small areas}
+
+Small areas have a larger error sd as a percentage of their load.
+Under the size model, the error sd of an area with mean load $L$ divided by $L$ is proportional to $\sqrt{1 + \kappa / L}$.
+Hence the zone error sds in percent of mean load, given in Section~\ref{sec:zones}, are larger for small zones than for large zones, and part of the difference between zones is size and not location.

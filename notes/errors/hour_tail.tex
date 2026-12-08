@@ -1,0 +1,288 @@
+% Section file, input by lmp_sensitivity.tex (Section~\ref{sec:nyiso}).
+
+\subsection{Hour and season}
+\label{sec:hourseason}
+
+\subsubsection{Hour of day}
+
+The distribution depends on the hour of the day, mostly through the spread (Figure~\ref{fig:hours}).
+A difference between two hour blocks counts as an effect of the hour when it exceeds the $\sigma_{\mathrm{yr}}$ of both blocks, that is, when it is larger than the year-to-year variation of either.
+For $1/\nu$, the test of a difference between blocks uses twice the standard error of the pooled estimate in place of $\sigma_{\mathrm{yr}}$ (Section~\ref{sec:tailblock}).
+
+\clearpage
+\begin{figure}[!t]
+  \centering
+  \includegraphics{fig4_hours.pdf}
+  \caption{$s$, $b$, $1/\nu$ and $\rho$ by 4-hour block (local time, hour beginning), one line per season; the spread panel shows the error sd in \% of load. The bands are $\pm \sigma_{\mathrm{yr}}$ for $s$, $b$ and $\rho$, and $\pm 1$ standard error of the estimate pooled over the 21 season-years for $1/\nu$.}
+  \label{fig:hours}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Spread.} In spring, the error sd is 4.9\% of load at 12--15 h and 3.1\% at 0--3 h, so the sd at 12--15 h is 55\% larger.
+    In $\log s$ the gap is 0.439, which exceeds the year-to-year $\sigma_{\mathrm{yr}}$ of $\log s$ in both blocks (0.237 at 12--15 h and 0.185 at 0--3 h).
+    Spring, winter and autumn have their highest spread at 12--15 h, and summer at 16--19 h.
+  \item \textbf{Bias.} In summer, $b$ runs from 0.351 at 20--23 h to 0.785 at 4--7 h. The gap of 0.434 is below $\sigma_{\mathrm{yr}}$ of 0.436 and 0.508 in those blocks, so the hour dependence of $b$ is not clearly beyond year-to-year variation.
+  \item \textbf{Tail weight.} In autumn, $1/\nu$ is 0.185 at 0--3 h and 0.147 at 12--15 h. The standard error is 0.014 at 0--3 h and 0.011 at 12--15 h, so the gap of 0.038 is 2.1 times the combined standard error of 0.018. Summer is nearly flat, from 0.111 to 0.130.
+  \item \textbf{Correlation.} In winter, $\rho$ runs from 0.299 at 8--11 h to 0.413 at 16--19 h. The gap of 0.114 is about the size of $\sigma_{\mathrm{yr}}$ (0.118 at 8--11 h and 0.119 at 16--19 h), so the hour dependence of $\rho$ is not clearly beyond year-to-year variation.
+\end{itemize}
+
+\subsubsection{Season and month}
+
+Table~\ref{tab:season} gives the seasonal means.
+The error sd is lowest in winter and highest in summer.
+The bias in units of sd is 0.91 in winter and 0.55 in summer.
+The gaps in $b$, $s$ and $1/\nu$ between seasons exceed the year-to-year variation (Figure~\ref{fig:variation}).
+The median over zones of the mean $b$ is 0.895 in winter and 0.481 in summer, a gap of 0.41.
+That gap exceeds $\sigma_{\mathrm{yr}}$ of 0.370 in winter and 0.381 in summer.
+The median of the mean $\log s$ is $-3.398$ in winter and $-3.066$ in summer, which is an error sd of 3.3\% and 4.7\% of load.
+The sd is therefore 39\% larger in summer, and the gap in $\log s$ of 0.332 exceeds $\sigma_{\mathrm{yr}}$ of 0.158 in winter and 0.143 in summer.
+The pooled $1/\nu$ is 0.150 in winter and 0.185 in autumn, a gap of 0.035.
+That gap is twice its combined standard error of 0.016.
+The mean $\rho$ is 0.382 in winter and 0.278 in summer, a gap of 0.104.
+That gap is about the size of $\sigma_{\mathrm{yr}}$ of 0.105 in winter and 0.081 in summer.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r r r r r r}
+\toprule
+season & days & bias (\%) & sd (\%) & bias/sd & skew & excess kurtosis \\
+\midrule
+winter & 1895 & 3.79 & 4.06 & 0.91 & 0.13 & 9.65 \\
+spring & 1910 & 3.75 & 4.88 & 0.73 & 0.18 & 3.89 \\
+summer & 1932 & 3.07 & 5.45 & 0.55 & $-0.28$ & 4.43 \\
+autumn & 1890 & 3.56 & 4.75 & 0.73 & $-0.28$ & 9.10 \\
+\bottomrule
+\end{tabular}
+\caption{Error statistics by season over all 21 season-years, as the mean over the 11 zones. Standard errors are 0.04 to 0.06 on bias and 0.05 to 0.08 on sd.}
+\label{tab:season}
+\end{table}
+
+\clearpage
+\begin{figure}[!t]
+  \centering
+  \includegraphics{fig2_months.pdf}
+  \caption{Bias, sd, skew and excess kurtosis by calendar month, mean over zones; thin lines are single years and the bold line is the mean over years.}
+  \label{fig:months}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Year-to-year variation.} The thin lines show the year-to-year scatter in percent of load.
+  \item \textbf{Skew.} The skew is $-0.28$ in summer and autumn and $+0.18$ in spring, a range of 0.46 between seasons, which is smaller than its year-to-year $\sigma_{\mathrm{yr}}$ of 0.524 to 0.968.
+  \item \textbf{Kurtosis.} One month, January 2006, has a mean excess kurtosis of 26.01 with a standard error of 11.15, so a single event can dominate the excess kurtosis of a month.
+\end{itemize}
+
+Because the seasonal gaps of $b$ and $s$ exceed their $\sigma_{\mathrm{yr}}$, a model for a given month should use history from the same season.
+The bias has the largest year-to-year variation compared with its estimation error ($\mathrm{se}/\sigma_{\mathrm{yr}}$ of 0.42, against 0.71 to 1.81 for $s$, skew, excess kurtosis, $\rho$ and $1/\nu_k$).
+
+\subsubsection{Neighbouring months}
+\label{sec:months}
+
+The parameters change gradually from month to month (Figure~\ref{fig:monthsteps}).
+Because of this, the seasons can be three-month blocks (winter is December to February).
+For each pair of adjacent months, the distance is the difference of the monthly means divided by their combined standard error, taken as a root mean square over zones.
+A distance near 1 means the two months are indistinguishable.
+The median distance over all parameters and month pairs is 1.4, only a little above the value of 1 for indistinguishable months, and 6 of the 48 values reach 2.0.
+
+\begin{figure}[!t]
+  \centering
+  \includegraphics{fig8_months.pdf}
+  \caption{$b$, $s$, $1/\nu$ and $\rho$ by calendar month, median over zones, with $\pm 1$ standard error; the spread panel is in \% of load. Grey lines are single zones (zone pairs for $\rho$).}
+  \label{fig:monthsteps}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Seasonal swing.} The median $b$ falls from 1.015 in January to 0.427 in July, and the error sd rises from 3.1\% of load in January to 4.9\% in July. The median $1/\nu$ rises from 0.088 in January to 0.152 in August, and $\rho$ falls from 0.406 in January to 0.257 in October.
+  \item \textbf{No jump.} The largest distances are 2.3 for $s$ between September and October, 2.2 for $b$ between September and October, and 2.2 for $s$ between May and June. These are steps along a slow trend, and no month boundary stands out.
+  \item \textbf{Year-to-year sd.} By month, $\sigma_{\mathrm{yr}}$ runs from 0.325 to 0.469 for $b$, 0.117 to 0.262 for $s$ and 0.080 to 0.115 for $\rho$. For $1/\nu$ it is 0.000 in every month (Section~\ref{sec:tailfloor}). These match the seasonal values of Figure~\ref{fig:variation}.
+\end{itemize}
+
+\subsection{Tail weight}
+\label{sec:tailweight}
+
+The tail weight $1/\nu$ of the day-ahead errors, pooled over zones and years, is 0.150 to 0.185 over a whole day by season and 0.103 to 0.185 within 4-hour blocks.
+All of these are below the 0.25 of the model ($\nu = 4$).
+Zones differ more, from 0.062 (MHKVL in autumn) to 0.298 (LONGIL in autumn), and only LONGIL and NYC in autumn exceed 0.25.
+
+\subsubsection{Likelihood and pooling}
+
+The estimate of $1/\nu$ in one cell is the maximum-likelihood value.
+The errors of the cell are standardised by their mean and sd, and the log-likelihood of the unit-variance Student-$t$ is maximised over a grid of $1/\nu$.
+The alternative $1/\nu_k$ is the Student-$t$ value that matches the measured excess kurtosis.
+
+The likelihood estimate is more precise than the kurtosis for two reasons.
+Excess kurtosis depends on the fourth power of the errors, so a handful of the largest errors dominate it and its sampling error is large.
+With heavy tails the variance of the kurtosis estimate is even infinite for $\nu \le 8$.
+The likelihood uses the shape of the whole distribution, and each error counts in proportion to what it says about $\nu$.
+
+The estimate also gains from pooling the 21 years of a season into one estimate.
+Pooling increases the data.
+The standard error of the pooled estimate is computed from the autocorrelation of the errors, so errors that are correlated within a day count as less than independent data.
+Pooling is justified when $1/\nu$ changes little from year to year, which Section~\ref{sec:tailfloor} tests.
+Figure~\ref{fig:variation} shows that kurtosis varies widely between years, with a $\sigma_{\mathrm{yr}}$ of 0.000 to 14.539 against seasonal medians over zones of 1.910 to 3.517.
+
+\subsubsection{Synthetic check}
+\label{sec:tailsynth}
+
+Table~\ref{tab:tailsynth} shows how much pooling improves the estimate on synthetic data.
+Every year and zone has Student-$t$ errors with $\nu = 8$ ($1/\nu = 0.125$), constant $b$ and $s$, and heavy errors that cluster within a day.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l l r r r r}
+\toprule
+estimator & cell & mean & spread & se & $\sigma_{\mathrm{yr}}$ \\
+\midrule
+$1/\nu$ & month-year & 0.095 & 0.073 & 0.064 & 0.036 \\
+$1/\nu_k$ & month-year & 0.074 & 0.054 & 0.038 & 0.038 \\
+$1/\nu$ & season-year & 0.112 & 0.049 & 0.042 & 0.025 \\
+$1/\nu_k$ & season-year & 0.098 & 0.043 & 0.033 & 0.028 \\
+$1/\nu$ & pooled over years, per zone & 0.116 & 0.015 & 0.013 & \\
+$1/\nu$ & pooled over years and zones & 0.117 & 0.006 & 0.004 & \\
+\bottomrule
+\end{tabular}
+\caption{Estimates of $1/\nu$ on synthetic data with a true value of 0.125. The spread is the sd across years for a cell, across zones for the per-zone row, and across seasons for the last row.}
+\label{tab:tailsynth}
+\end{table}
+
+\begin{itemize}
+  \item \textbf{Single cells.} Both estimators are biased low in a season-year (0.112 and 0.098) and more so in a month-year (0.095 and 0.074).
+  \item \textbf{Floor.} The se of a season-year (0.042 for $1/\nu$) is below the sd of its estimates across years (0.049). The $\sigma_{\mathrm{yr}}$ found is therefore 0.025 where the true value is 0.
+  \item \textbf{Pooling.} Pooled over the years of a season, the estimate is 0.116 with a se of about 0.013 per zone, against the true 0.125. Pooled over zones as well, it is 0.117 with a se of 0.004.
+\end{itemize}
+
+\subsubsection{Tails by hour}
+\label{sec:tailblock}
+
+Figure~\ref{fig:qqblocks} compares the tails of the six 4-hour blocks, pooled over zones and years.
+
+\clearpage
+\begin{figure}[!t]
+  \centering
+  \includegraphics{fig6_qq_blocks.pdf}
+  \caption{Standardised errors of each 4-hour block, as the difference between empirical and Gaussian quantiles, with the Student-$t$ curve for $\nu = 6.0$.}
+  \label{fig:qqblocks}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Reading the plot.} A flat line at 0 is a Gaussian. A line that rises on the right or falls on the left has heavier tails.
+  \item \textbf{Blocks.} The 20--23 h block has the lightest tail on both sides.
+\end{itemize}
+
+Table~\ref{tab:tailblock} gives $1/\nu$ pooled over zones and over the 21 years of each season.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r r r r r r r}
+\toprule
+ & 0--3 h & 4--7 h & 8--11 h & 12--15 h & 16--19 h & 20--23 h & whole day \\
+\midrule
+winter & 0.129 & 0.133 & 0.131 & 0.103 & 0.121 & 0.119 & 0.150 \\
+spring & 0.149 & 0.126 & 0.123 & 0.125 & 0.133 & 0.154 & 0.169 \\
+summer & 0.130 & 0.112 & 0.119 & 0.116 & 0.111 & 0.111 & 0.167 \\
+autumn & 0.185 & 0.149 & 0.145 & 0.147 & 0.171 & 0.182 & 0.185 \\
+\bottomrule
+\end{tabular}
+\caption{Maximum-likelihood $1/\nu$ pooled over zones and years. The standard errors are 0.009 to 0.023 for a block and 0.008 to 0.013 for the whole day.}
+\label{tab:tailblock}
+\end{table}
+
+\begin{itemize}
+  \item \textbf{Winter and summer.} The blocks differ by at most 0.030, about twice the standard error of a block.
+  \item \textbf{Spring and autumn.} The night blocks are heavier than the morning blocks. In spring, $1/\nu$ is 0.154 at 20--23 h and 0.123 at 8--11 h. In autumn, it is 0.185 at 0--3 h and 0.145 at 8--11 h.
+  \item \textbf{Whole day.} The whole-day value is at least as high as every block of its season (0.150 against at most 0.133 in winter, and 0.185 against at most 0.185 in autumn). Mixing hours with different spread fattens the tails. The model treats each hour separately, so it should use the block values.
+  \item \textbf{Model.} The block values correspond to $\nu$ of about 5.4 to 9.7, lighter-tailed than the $\nu = 4$ of the model.
+\end{itemize}
+
+\subsubsection{Zone differences}
+\label{sec:tailzone}
+
+Zones differ significantly in $1/\nu$ (left panel of Figure~\ref{fig:zonetail}).
+The heterogeneity $Q$ is 23.4 to 166.1 across seasons and 215.3 for the whole year, against a 95\% critical value of 18.3 for 10 degrees of freedom.
+The standard errors of a zone value are 0.014 to 0.024 in a season and 0.008 to 0.011 for the year.
+The years of a season are therefore pooled, but the zones are kept separate.
+The all-zone values of Table~\ref{tab:tailblock} are averages over zones that differ.
+
+Figure~\ref{fig:qq} shows how the tails of each zone compare with its fitted Student-$t$.
+
+\clearpage
+\begin{figure}[!t]
+  \centering
+  \includegraphics{fig5_qq.pdf}
+  \caption{Standardised errors of each zone against Gaussian quantiles (blue), with the fitted unit-variance Student-$t$ (orange).}
+  \label{fig:qq}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Tail weight.} The fitted $\nu$ runs from 14.2 in MHKVL to 4.2 in LONGIL, and is 6.0 for all zones.
+  \item \textbf{Fit.} In the lower tail of GENESE, CENTRL, NYC and LONGIL, the data are lighter than the fitted curve, so one symmetric Student-$t$ fits the two tails unevenly.
+\end{itemize}
+
+\subsubsection{Year-to-year change}
+\label{sec:tailfloor}
+
+The $\sigma_{\mathrm{yr}}$ of $1/\nu$ in the NYISO data is 0.058 in winter, 0.011 in spring, 0.000 in summer and 0.000 in autumn, from the whole-day estimate of each season-year.
+On synthetic data with a constant $1/\nu$, the curve method of Section~\ref{sec:taumethod} returns a $\sigma_{\mathrm{yr}}$ of 0.025 (Table~\ref{tab:tailsynth}).
+The value 0.025 is the floor that sampling noise alone produces.
+The NYISO values are 2.3, 0.4, 0 and 0 times the floor.
+Only winter therefore exceeds the floor, and only by a factor of 2.3.
+The month-level estimate, which fits a seasonal curve through the monthly values, gives a $\sigma_{\mathrm{yr}}$ of 0.000 in all 12 months, winter months included.
+The data therefore show no clear year-to-year change in $1/\nu$, and a constant $1/\nu$ per season is a reasonable model.
+
+\subsection{Comparison with the model}
+
+\subsubsection{Parameter steps}
+\label{sec:steps}
+
+% STALE: the 90-day estimation sds (0.085, 0.109, 0.061, 0.0625) come from the pjm5_estimation results and were not rechecked.
+Section~\ref{sec:estscale} measures how well the parameters can be estimated from 90 days of data.
+Table~\ref{tab:steps} compares those 90-day estimation sds with the year-to-year sd $\sigma_{\mathrm{yr}}$ of the same parameters.
+The bias varies from year to year by 4.0 to 4.5 times its 90-day estimation sd (0.085, for independent errors).
+It also varies by 2.6 to 2.8 times the measured sampling se of one season-year of data (0.131 to 0.143).
+A bias fitted on past data therefore predicts the next year's bias poorly.
+Spread and $\rho$ vary by amounts comparable to their 90-day estimation sd.
+The year-to-year variation of $1/\nu$ is 0.000 to 0.058, at most as large as its 90-day estimation sd of 0.0625, so estimation error from 90 days, not year-to-year change, limits how well $1/\nu$ can be predicted.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r r}
+\toprule
+parameter & estimation sd at 90 days (Section~\ref{sec:estscale}) & year-to-year $\sigma_{\mathrm{yr}}$ (Figure~\ref{fig:variation}) \\
+\midrule
+$b$ (bias in sd units) & 0.085 & 0.344 to 0.381 \\
+$s$ & 0.109 & 0.143 to 0.193 \\
+$\rho$ & 0.061 & 0.081 to 0.105 \\
+$1/\nu$ & 0.0625 & 0.000 to 0.058 \\
+\bottomrule
+\end{tabular}
+\caption{Estimation sd of each parameter from 90 days at the reference setting, against its year-to-year $\sigma_{\mathrm{yr}}$ in the NYISO data. The bias of 2.73 MW at B is 0.085 of the 32 MW error sd, and $1/\nu$ is $\Delta\nu/\nu^2$ with $\Delta\nu = 1$ at $\nu = 4$.}
+\label{tab:steps}
+\end{table}
+
+Table~\ref{tab:compare} compares the sd, tail weight, bias and skew of the model with the measured NYISO zones.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l l l}
+\toprule
+statistic & model & measured, 11 zones \\
+\midrule
+sd (\% of load) & 10 & 3.43 to 8.45 \\
+$1/\nu$ & 0.25 ($\nu = 4$) & 0.103 to 0.185 by 4-hour block, 0.150 to 0.185 whole day \\
+bias/sd & 0.67 (reference bias) & 0.69 on average, 0.11 to 2.00 by zone \\
+skew & 0 & $-1.34$ to $+0.35$ \\
+\bottomrule
+\end{tabular}
+\caption{Error model against the measured NYISO zones.}
+\label{tab:compare}
+\end{table}
+
+\begin{itemize}
+  \item \textbf{Spread and tails.} The model has a larger sd than every zone, and heavier tails than every block and season pooled over zones.
+  \item \textbf{Skew.} Measured errors are skewed, mostly to the negative side, and the seasonal skew is negative in summer and autumn and positive in winter and spring. The Gaussian and Student-$t$ models are symmetric.
+  \item \textbf{Bias.} The reference bias of 0.67 sd, the size Hodge, Lew and Milligan report for NYISO (Section~\ref{sec:estscale}), is close to the zone average of 0.69. It lies between NYC at 0.11 and MHKVL at 2.00.
+\end{itemize}

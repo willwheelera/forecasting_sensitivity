@@ -1,12 +1,12 @@
-"""Figure for the parameter-uncertainty band at 118-bus prices, from results/case118_buses/compare.parquet
+"""Figure for the parameter-uncertainty interval at 118-bus prices, from results/case118_buses/compare.parquet
 (experiments/case118_buses.py).
 
 Run:  uv run python figures/case118_buses.py [--png]
 
-Left: each group's band B as a fraction of the total band (groups add in quadrature), log scale. Bias, spread and rho
+Left: each group's interval B as a fraction of the total interval (groups add in quadrature), log scale. Bias, spread and rho
 from the Gaussian model; tail and skew exist only under skew-t, so those are fractions of the skew-t total.
-Right: the total band under t and skew-t relative to the Gaussian total (100-draw delta runs), and the Gaussian nested
-sigma_I (control variate, ±1 se, 1000 draws) divided by the delta-method B of the same 1000-draw run. The P rows at buses 49, 10, 75, 106, 112 are one event (bands agree within 1%), shown
+Right: the total interval under t and skew-t relative to the Gaussian total (100-draw delta runs), and the Gaussian nested
+sigma_I (control variate, ±1 se, 1000 draws) divided by the delta-method B of the same 1000-draw run. The P rows at buses 49, 10, 75, 106, 112 are one event (intervals agree within 1%), shown
 once from bus 49. Figures are saved as PDF, then shown; --png also writes PNG copies.
 """
 
@@ -52,7 +52,7 @@ def main(formats):
     plots.row_dots(axes[0], labels, series, rules=RULES)
     axes[0].set_xscale("log")
     axes[0].set_xlim(2e-3, 1.4)
-    axes[0].set_xlabel("group band / total band")
+    axes[0].set_xlabel("group interval / total interval")
     axes[0].legend(loc="lower center", bbox_to_anchor=(0.5, 1.0), fontsize=6, ncol=3, columnspacing=0.8, handletextpad=0.2)
     n = pd.read_parquet(ROOT_NESTED / "compare.parquet").query("variant == 'all'").set_index("q").loc[stats]
     nested = (n.sigI_cv / n.B).values  # both from the same 1000-draw run

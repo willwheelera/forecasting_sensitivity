@@ -1,0 +1,109 @@
+% Section file, input by lmp_sensitivity.tex (Section~\ref{sec:grids}).
+\subsubsection{New York shedding}
+\label{sec:grids-is-ny}
+
+On the New York grid, shedding has probability $0.000282 \pm 1.7\times10^{-5}$ under the skew-$t$ model, from a plain run of $10^6$ samples with 282 shedding samples.
+Importance sampling with $10^5$ samples agrees with that run and has a variance ratio of $237.0 \pm 26.4$ per sampling solve (Section~\ref{sec:grids-is}).
+The numbers come from \texttt{results/ny\_is\_prod/summary.md} and \texttt{results/ny\_is\_zone/summary.md}.
+
+The scan takes 2053 OPF solves in all, in 11 to 14 s.
+Table~\ref{tab:grids-ny-scan} lists its three parts, with thresholds in standard deviations (sd) of the bus error.
+
+\begin{table}[!htbp]
+\centering
+\small
+\begin{tabular}{l r l}
+\toprule
+Part & Solves & Result \\
+\midrule
+Single-bus scan & 1470 & 4 of 1446 loaded buses shed below 30 sd \\
+Common-shift scan & 13 & shedding from 1.95 sd at all buses \\
+Conditional scan & 570 & $P(\text{shed}\mid s) = \Phi(-20.2 + 5.63\,s)$ \\
+\bottomrule
+\end{tabular}
+\caption{Forecast-based scan for the New York grid. The buses that shed are 1502, 904, 242 and 903, at 23.91, 24.38, 25.31 and 29.06 sd.}
+\label{tab:grids-ny-scan}
+\end{table}
+
+No single bus sheds before 23.91 sd, and all buses shifted together shed from 1.95 sd.
+Shedding is therefore a common-mode event, so the proposal needs the component $q_c$, which moves all buses together.
+The mode of $\varphi(s)\Phi(a+bs)$ is 3.63 and its standard deviation is 0.292, so $q_c$ has location 3.63 and scale 0.438.
+
+Table~\ref{tab:grids-ny-is} gives the shedding probability and the mean price at bus 1486.
+The importance-sampling runs use $10^5$ samples and the plain run $10^6$.
+
+\begin{table}[!htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{l r r r r r r}
+\toprule
+Run & $P(\text{shed}) \pm$ se & $\E[\lambda] \pm$ se & Solves & ESS frac. & Event ESS & Max $w$ \\
+\midrule
+IS $t$ & $0.000858 \pm 3.1\times10^{-5}$ & $34.4 \pm 0.1$ & $10^5$ & 0.499 & 778 & 5.33 \\
+IS skew-$t$ & $0.000285 \pm 3.4\times10^{-6}$ & $33.2 \pm 0.1$ & $10^5$ & 0.5 & 6410 & 5.82 \\
+Plain skew-$t$ & $0.000282 \pm 1.7\times10^{-5}$ & $33.2 \pm 0.037$ & $10^6$ & 1 & 282 & 1 \\
+\bottomrule
+\end{tabular}
+\caption{Shedding probability and mean price $\E[\lambda]$ at bus 1486 (\$/MWh), New York grid, raw ISO forecast errors. The ESS fraction is $(\sum w)^2/(n\sum w^2)$. The event ESS is the same quantity over the shedding samples only.}
+\label{tab:grids-ny-is}
+\end{table}
+
+A plain run exists only for the skew-$t$ model, so only the skew-$t$ importance run can be checked against it.
+That run agrees with the plain run within the standard errors on both quantities.
+The variance ratio of the skew-$t$ importance run to the plain run is $237.0 \pm 26.4$ at equal sampling solves.
+With the 2053 scan solves counted, it is $232.3 \pm 25.9$.
+The $t$ and skew-$t$ rows differ because they are different error families, which Section~\ref{sec:grids-is-family} compares.
+
+\todo{The skew-$t$ rows here (shedding probability 0.000282, mean price 33.2 \$/MWh) differ from the $\theta_0$ run of Table~\ref{tab:grids-ny} (0.00073, 34.3 \$/MWh). The cause found is that the importance runs used the earlier pooled correlation fit and the nested runs use the s1619 fit; the s1619 \texttt{is\_prod} reruns are in \texttt{notes/job\_queue.md}.}
+
+Table~\ref{tab:grids-ny-updn} gives the upper price $\lambda^{\mathrm{up}}$ and the lower price $\lambda^{\mathrm{dn}}$ at bus 1486, as defined in Section~\ref{sec:grids-updn}.
+
+\begin{table}[!htbp]
+\centering
+\small
+\begin{tabular}{l r r r r r}
+\toprule
+Run & $\E[\lambda^{\mathrm{up}}]$ & $\E[\lambda^{\mathrm{dn}}]$ & Max gap & Dual-face LPs & Failed \\
+\midrule
+IS $t$ & 34.4 & 34.4 & 0.4548 & 103\,704 & 0 \\
+IS skew-$t$ & 33.2 & 33.2 & 0.2076 & 77\,157 & 0 \\
+Plain skew-$t$ & 33.2 & 33.2 & 0.02764 & 846 & 0 \\
+\bottomrule
+\end{tabular}
+\caption{Upper and lower price at bus 1486 (\$/MWh), New York grid. Max gap is the largest $\lambda^{\mathrm{up}}-\lambda^{\mathrm{dn}}$ over the samples. The dual-face LPs are extra to the sampling solves.}
+\label{tab:grids-ny-updn}
+\end{table}
+
+The two prices have the same mean in every run.
+The mean gap is of order $10^{-7}$ \$/MWh, and the largest gap is 0.4548 \$/MWh.
+No dual-face LP failed.
+Charging and discharging therefore see the same price at bus 1486, and shedding creates no split between them there.
+The shedding probability is about 0.03\% under the skew-$t$ model, and it barely moves the mean price at this bus.
+The shedding probability itself is uncertain at the level of the intervals of Section~\ref{sec:grids-nested}.
+
+The zone-direction mixture of Section~\ref{sec:grids-is} reaches the same probability with $3\times10^4$ sampling solves instead of $10^5$.
+Its variance per sampling solve, $n\,\mathrm{se}^2$, is about 2.3 times lower than that of the skew-$t$ importance run of Table~\ref{tab:grids-ny-is}, which has $n = 10^5$ and $\mathrm{se} = 3.4\times10^{-6}$.
+The scan solves below are not counted in that comparison.
+It uses 30\,000 sampling solves, of which 3000 form the pilot, and its scans add 2053 and 5500 solves, for 37\,553 in all.
+The result is $0.000299 \pm 4.1\times10^{-6}$ with an ESS fraction of 0.201 and a largest weight of 8.11.
+The mean price is $33.2 \pm 0.37$ \$/MWh and 11\,148 samples shed.
+No shed sample came from the nominal model $p$.
+Table~\ref{tab:grids-ny-zone} gives the weights of the components that matter.
+
+\begin{table}[!htbp]
+\centering
+\small
+\begin{tabular}{l r r r r}
+\toprule
+Component & $\omega_1$ & $\omega_2$ & $\bar\omega$ & Shed hits \\
+\midrule
+$q_{\mathrm{prod}}$ & 0.500 & 0.022 & 0.070 & 0 \\
+common direction & 0.250 & 0.594 & 0.559 & 8598 \\
+zone NYC & 0.025 & 0.126 & 0.116 & 1435 \\
+zone LONGIL & 0.025 & 0.067 & 0.063 & 424 \\
+\bottomrule
+\end{tabular}
+\caption{Weights of the zone mixture for New York, before the pilot ($\omega_1$), after it ($\omega_2$) and averaged over all samples ($\bar\omega$). The other eight zones have $\omega_2$ between 0.021 and 0.032, and NORTH has no hit and is dropped.}
+\label{tab:grids-ny-zone}
+\end{table}

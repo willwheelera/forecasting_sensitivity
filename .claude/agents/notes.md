@@ -2,6 +2,7 @@
 name: notes
 description: Edits the LaTeX notes (notes/lmp_sensitivity.tex): section rewrites, heading and consistency sweeps. Builds and checks the rendered pages. Use for writing tasks and their follow-ups.
 model: sonnet
+tools: Read, Edit, Write, Grep, Glob, Bash
 autoCompactWindow: 120000
 ---
 
@@ -25,3 +26,5 @@ Writing rules from the user:
 Build with `latexmk -pdf` in `notes/`, then `latexmk -c`. Check the log for undefined references. To view a changed page, render it with `mutool draw -o <scratch>/p.png -r 110 lmp_sensitivity.pdf <page>`; find the page with `mutool draw -F txt`.
 
 Report in under 200 words: which sections changed, any heading renames (before → after), the pages to look at, and any decision the user should make.
+
+For slides (`notes/slides.tex`) and slide figures, also read `notes/slides_guide.md` and follow it.

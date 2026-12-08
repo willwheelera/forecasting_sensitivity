@@ -5,7 +5,7 @@ Run:  uv run python figures/case118_allbus.py [--png]
 
 Left: sigma_I / B (±1 se) of the P(lambda > c) events against the probability of the rarer side of the event,
 min(Q0, 1 - Q0), log scale, for the three error models. Right: sigma_I / B of the 117 bus means E[lambda_i] per model.
-Ratio 1 means the delta-method band B equals the nested spread sigma_I; above 1 the band is too small.
+Ratio 1 means the delta-method interval B equals the nested spread sigma_I; above 1 the interval is too small.
 Figures are saved as PDF, then shown; --png also writes PNG copies.
 """
 

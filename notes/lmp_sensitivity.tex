@@ -2,6 +2,8 @@
 \usepackage[margin=1in]{geometry}
 \usepackage{amsmath,amssymb,amsthm}
 \usepackage{booktabs}
+\usepackage{xcolor}
+\newcommand{\todo}[1]{{\color{red}[TODO: #1]}}
 \usepackage{graphicx}
 \usepackage{tikz}
 \usetikzlibrary{calc}
@@ -40,13 +42,14 @@
 A battery operator planning tomorrow needs the distribution of tomorrow's nodal price, not a single forecast.
 Model-based price forecasts get that distribution by passing an assumed load-forecast error through the OPF.
 These notes ask how much the answer depends on the assumed error model, through its bias, spread, correlation and tail shape, and which of those four features matter for the price risk a battery is exposed to.
+The method is developed on the PJM 5-bus and IEEE 118-bus networks and then run on the New York and Texas grids (Section~\ref{sec:grids}).
 Motivation, literature and plan are in \texttt{README.md}.
 
 \section{Network and price regions}
 \label{sec:pjm5}
 
-All model problems use one setup, the base case, on the PJM 5-bus network of Li \cite{li2007a}.
-The base case raises Solitude's offer at bus C from \$30 to \$100/MWh and moves the forecast load from Li's 300/300/300\,MW at B/C/D to 320/220/260\,MW (800\,MW in total).
+All model problems use one setup, the 5-bus example, on the PJM 5-bus network of Li \cite{li2007a}.
+The 5-bus example raises Solitude's offer at bus C from \$30 to \$100/MWh and moves the forecast load from Li's 300/300/300\,MW at B/C/D to 320/220/260\,MW (800\,MW in total).
 The other offers are Li's.
 With Solitude at \$30, every region of probability above 0.001 had an LMP at B of at most \$33.51/MWh, so the price had no spike to study.
 With Solitude at \$100, two expensive price regions lie within reach of the forecast error (Section~\ref{sec:oppoint}).
@@ -102,13 +105,13 @@ The price we track is $\lambda = \lambda_B$, the LMP at bus B, which has load bu
   \draw[thick, -latex] ($(C)+(0.45,0)$) -- ++(0,1.0) node[lbl, right] {load $\ell_C$};
   \draw[thick, -latex] ($(D)+(-0.45,0)$) -- ++(0,-1.0) node[lbl, below] {load $\ell_D$};
 \end{tikzpicture}
-\caption{PJM 5-bus network of \cite{li2007a} with the base-case offers; Solitude offers \$100/MWh here and \$30 in Li's setup. Generators carry their offer (\$/MWh) and capacity (MW), lines their reactance (p.u.), and only lines A--B and D--E have limits (red).}
+\caption{PJM 5-bus network of \cite{li2007a} with the offers of the 5-bus example; Solitude offers \$100/MWh here and \$30 in Li's setup. Generators carry their offer (\$/MWh) and capacity (MW), lines their reactance (p.u.), and only lines A--B and D--E have limits (red).}
 \label{fig:pjm5}
 \end{figure}
 
 \clearpage
 Figure~\ref{fig:pjm5} shows the network and Table~\ref{tab:pjm5} the generators of Li's setup in merit order.
-Li's offers span only \$10--35/MWh, and the base-case offers span \$10--100/MWh.
+Li's offers span only \$10--35/MWh, and those of the 5-bus example span \$10--100/MWh.
 
 \begin{table}[htbp]
 \centering
@@ -256,7 +259,7 @@ The \$119.87 price of the 985--995\,MW region exceeds Solitude's \$100 offer in 
 \subsection{Choice of forecast}
 \label{sec:oppoint}
 
-The base-case forecast, 320/220/260\,MW at B/C/D, puts two expensive price regions within reach of the forecast error.
+The forecast of the 5-bus example, 320/220/260\,MW at B/C/D, puts two expensive price regions within reach of the forecast error.
 The error at each bus is independent with standard deviation 10\% of that bus's forecast load, which is 32\,MW at bus B.
 The distance from the forecast to the facet of an output or flow $q$, in standard deviations of the error, is
 \begin{equation}
@@ -306,13 +309,13 @@ Figure~\ref{fig:regionmaps} shows the three forecasts of Table~\ref{tab:dist} as
   \item \textbf{What they share.} Each forecast lies in the region where Sundance and Brighton are marginal and D--E binds ($\lambda_B = 23.68$).
   \item \textbf{Left, 360/220/220\,MW.} The Sundance facet is 0.5 and the line A--B facet (the vertical boundary) 0.9 standard deviations away.
   \item \textbf{Middle, 340/220/240\,MW.} Moving load from B to D puts the two facets at 0.7 and 1.5 standard deviations.
-  \item \textbf{Right, the base case, 320/220/260\,MW.} The two facets are at 1.0 and 2.1 standard deviations, so the expensive regions lie outside the 2-standard-deviation ellipse.
+  \item \textbf{Right, the 5-bus example, 320/220/260\,MW.} The two facets are at 1.0 and 2.1 standard deviations, so the expensive regions lie outside the 2-standard-deviation ellipse.
 \end{itemize}
 
 Table~\ref{tab:scan} shows how the forecast changes the price distribution, for eight of the 15 scanned forecasts.
 At 800\,MW, moving load from the equal split 267/267/267 to 360/220/220 and then 440/180/180 raises the probability of congestion on line A--B from 0.00 to 0.18 and then 0.59.
 The standard deviation of $\lambda_B$ rises from 3.9 to 25.8 and then 40.1\,\$/MWh.
-The scanned forecasts with 360\,MW or more at B therefore congest line A--B with probability 0.18 or more, whereas the base case, with load shifted to D, reaches the expensive regions only in the tail.
+The scanned forecasts with 360\,MW or more at B therefore congest line A--B with probability 0.18 or more, whereas the 5-bus example, with load shifted to D, reaches the expensive regions only in the tail.
 
 \begin{table}[htbp]
 \centering
@@ -333,7 +336,7 @@ total & B / C / D & regions & largest & $\lambda_B$ in those regions & $P$(A--B 
 900 & 495 / 202 / 202 & 5 & 0.62 & 15, 23.68, 84.08, 119.87, 120.1 & 0.95 & 25.2 \\
 \bottomrule
 \end{tabular}
-\caption{Operating-point scan, a selection of the 15 points in \texttt{summary.md}, with 3-D independent Gaussian errors of 10\% of each bus forecast and 8192 samples per point (seed 20261029). A region is counted if its probability exceeds 1\%, and regions are identified by their $\lambda_B$. The base-case forecast, 320/220/260\,MW, is not a scanned point.}
+\caption{Operating-point scan, a selection of the 15 points in \texttt{summary.md}, with 3-D independent Gaussian errors of 10\% of each bus forecast and 8192 samples per point (seed 20261029). A region is counted if its probability exceeds 1\%, and regions are identified by their $\lambda_B$. The forecast of the 5-bus example, 320/220/260\,MW, is not a scanned point.}
 \label{tab:scan}
 \end{table}
 
@@ -345,7 +348,7 @@ Each boundary contributes its price jump times the probability flux across it (P
 For a bias, or for scaling all errors by the same factor, that flux is the density integrated over the boundary times a constant (Proposition~\ref{prop:locscale}).
 When the regions are not known, the likelihood ratio estimates the same derivatives from sampled prices, and reweighting reuses one set of OPF solves for other error models, provided the sampling distribution has the heavier tails (Section~\ref{sec:sampling}).
 These results hold for a DC-OPF with linear offer costs and any number $k$ of uncertain loads.
-The separate 3-bus toy notes (\texttt{notes/toy\_3bus.tex}) check them in one dimension, where everything is known exactly; Section~\ref{sec:flux} checks them in two and three dimensions on the base case of Section~\ref{sec:pjm5}.
+The separate 3-bus toy notes (\texttt{notes/toy\_3bus.tex}) check them in one dimension, where everything is known exactly; Section~\ref{sec:flux} checks them in two and three dimensions on the 5-bus example of Section~\ref{sec:pjm5}.
 The sensitivities do not depend on the error model chosen; Section~\ref{sec:models} introduces the models used in the examples.
 
 \subsection{Constant price regions have zero gradient}
@@ -561,12 +564,12 @@ The 3-D check of Section~\ref{sec:fluxmethod} uses the volume form with random d
 \begin{figure}[!t]
   \centering
   \includegraphics{fig2_rays.pdf}
-  \caption{Rays from the mean in a separate 5-bus example, with price regions at bus 2 (\$/MWh) in the plane of the two uncertain loads, and a standard Gaussian that sets the weights only. Left: quadrature nodes, coloured by price (volume form). Right: arrows at the boundary crossings (facet form).}
+  \caption{Rays from the mean in a separate DC-OPF example, with price regions at bus 2 (\$/MWh) in the plane of the two uncertain loads, and a standard Gaussian that sets the weights only. Left: quadrature nodes, coloured by price (volume form). Right: arrows at the boundary crossings (facet form).}
   \label{fig:rays}
 \end{figure}
 
 \subsubsection{Ray example}
-Figure~\ref{fig:rays} applies the algorithm to a separate DC-OPF example, not the base case of Section~\ref{sec:pjm5}.
+Figure~\ref{fig:rays} applies the algorithm to a separate DC-OPF example, not the 5-bus example of Section~\ref{sec:pjm5}.
 The example uses the PJM 5-bus topology with limits, offers and loads of its own, and numbers the buses 1 to 5.
 Every region and price comes from an OPF solve.
 \begin{itemize}
@@ -635,6 +638,7 @@ The \emph{baseline} $b$ is any constant: since $\E_\theta[s] = 0$ it leaves the 
 \end{equation}
 We set $b$ to the leave-one-out mean of the other $N-1$ prices, which makes the estimator the sample covariance of $\lambda$ and $s$ and exactly unbiased.
 The estimator needs only the price at each sample (one OPF solve per distinct region, then cached), no derivative of the OPF, and gives every parameter from the same solves.
+This is the likelihood-ratio estimator of Glynn \cite{glynn1990}.
 
 \subsubsection{Importance reweighting}
 Errors $\xi_i$ are drawn once from a \emph{proposal} $q$ and the OPF is solved once for each.
@@ -643,6 +647,7 @@ Any other error model $p$ is then evaluated without new solves by weighting each
   \E_p[\lambda] \approx \frac1N \sum_i w_i\, \lambda(\xi_i), \qquad w_i = \frac{p(\xi_i)}{q(\xi_i)}
 \end{equation}
 (the sampling route of \cite[eq.~4.2]{narayan2011}).
+Feng and Song \cite{feng2019} reuse samples across parameter values in the same way.
 The \emph{effective sample size}
 \begin{equation}
   \mathrm{ESS} = \frac{(\sum_i w_i)^2}{\sum_i w_i^2} \in [1, N]
@@ -682,19 +687,19 @@ Given the event, the $\xi_i$ are independent draws from $q$ restricted to the co
 
 So an interval ``estimate $\pm 1.96$\,se'' is valid only once $n\,q(R)$ is large enough that misses are rare, or when $\Delta_R$ is small next to the se.
 
-\subsection{KL band on the expected price}
+\subsection{KL interval on the expected price}
 \label{sec:band}
 
 The largest and smallest expected price over \emph{every} error model within Kullback--Leibler (KL) divergence $\eta$ of a fitted one follow from the region probabilities alone, by a one-dimensional root search with no sampling (Proposition~\ref{prop:kl}).
 
-Let $P$ be a fitted error model. The \emph{KL band} at radius $\eta$ is
+Let $P$ be a fitted error model. The \emph{KL interval} at radius $\eta$ is
 \begin{equation}
   \Bigl[\inf_{Q:\,\KL(Q\|P)\le\eta} \E_Q[\lambda],\ \sup_{Q:\,\KL(Q\|P)\le\eta} \E_Q[\lambda]\Bigr],
   \qquad \KL(Q\|P) = \E_Q\!\left[\log \tfrac{dQ}{dP}\right],
 \end{equation}
 over \emph{every} distribution $Q$ with $\KL(Q\|P)\le\eta$, with no parametric restriction.
 
-\begin{proposition}[the band from region probabilities]\label{prop:kl}
+\begin{proposition}[the interval from region probabilities]\label{prop:kl}
 Let $\lambda$ take finitely many values $\lambda_i$ on regions with probabilities $\pi_i = P(R_i) > 0$, and let $Q_t$ be the exponential tilt $Q_t(d\xi) \propto e^{t\lambda(\xi)} P(d\xi)$.
 If $\eta < -\log P(\lambda = \max_i \lambda_i)$, the supremum is
 \begin{equation}
@@ -710,12 +715,12 @@ This leaves $\E_Q[\lambda]$ unchanged and cannot raise the KL divergence (data-p
 Maximising $\sum_i q_i\lambda_i$ over $\sum_i q_i \log(q_i/\pi_i) \le \eta$ gives $q_i \propto \pi_i e^{t\lambda_i}$ (Lagrangian duality, as in Donsker--Varadhan).
 \end{proof}
 
-The band's worst case multiplies $p$ by a different constant on each price region, so it ``knows'' where the breakpoints are; the band bounds what any model within $\eta$ could do and is conservative.
+The interval's worst case multiplies $p$ by a different constant on each price region, so it ``knows'' where the breakpoints are; the interval bounds what any model within $\eta$ could do and is conservative.
 For small $\eta$,
 \begin{equation}
   \E_P[\lambda] \pm \sqrt{2\eta\,\mathrm{Var}_P[\lambda]} ,
 \end{equation}
-which is symmetric; a large price jump in a rare region, such as VOLL, makes the exact band lopsided.
+which is symmetric; a large price jump in a rare region, such as VOLL, makes the exact interval lopsided.
 
 \section{Error models and prices}
 \label{sec:models}
@@ -1104,16 +1109,39 @@ The best-first search is not implemented.
 \subsection{Sensitivities of the expected price}
 \label{sec:expsens}
 
-The bias dominates the expected price when each parameter changes by a plausible amount.
-Per unit, the sensitivities cannot be compared, because they have different units.
-The change sizes used here are a choice: a bias of 1 sd (32\,MW at B), an error 10\% wider, and a change of 0.1 in $\rho$.
-With the sensitivities of Table~\ref{tab:flux}, the changes in $E$ for the 3-D Gaussian at $\rho = 0$ are
-\begin{align}
-  \text{bias of 1 sd (32\,MW) at B:} &\quad 32 \times 0.091 \approx +\$2.9/\text{MWh}, \\
-  \text{error 10\% wider:} &\quad 0.1 \times 3.83 \approx +\$0.38/\text{MWh}, \\
-  \rho \text{ from 0 to 0.1:} &\quad 0.1 \times 0.861 \approx +\$0.09/\text{MWh}.
-\end{align}
-Section~\ref{sec:estscale} replaces this choice with the standard error with which 90 days of forecast errors determine each parameter.
+The bias moves the expected price more than the spread or the correlation does.
+Table~\ref{tab:expsens} shows this for one tracking error in each parameter, in the 2-D case with errors at buses B and D.
+Here $E = \E[\lambda_B]$ and $\partial E/\partial\theta$ is the sensitivity of Table~\ref{tab:flux} to the parameter $\theta$.
+The tracking errors are those of Table~\ref{tab:thetagroups}: $\Delta_b = 0.23$ bus sd for the bias (32\,MW at B, 26\,MW at D), $\Delta_s = 0.14$ in $\log s$ for the spread, and $\Delta_z = 0.118$ in Fisher $z$ for the correlation.
+The Student-$t$ rows use the same tracking sizes.
+Each entry is the change in $E$ (\$/MWh), the sensitivity times the tracking error.
+Define $a = 32\,\partial E/\partial\mathrm{bias}_B$ and $b = 26\,\partial E/\partial\mathrm{bias}_D$, the changes in $E$ from a bias of one sd at B and at D.
+The bias errors at B and D have covariance $\Delta_b^2 C$, where $C$ is the $2\times 2$ error correlation matrix with off-diagonal entry $\rho$.
+The bias change is then $0.23\sqrt{a^2 + b^2 + 2\rho a b}$.
+The spread change is $0.14\,|\partial E/\partial\log s|$.
+The correlation change is $0.118\,(1-\rho^2)\,|\partial E/\partial\rho|$.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r r r r}
+\toprule
+errors & $\rho$ & bias & spread & correlation \\
+\midrule
+Gaussian & 0   & 0.51 & 0.24 & 0.08 \\
+Gaussian & 0.5 & 0.66 & 0.23 & 0.04 \\
+Gaussian & 0.9 & 0.78 & 0.26 & 0.01 \\
+$t$ & 0   & 0.42 & 0.28 & 0.05 \\
+$t$ & 0.5 & 0.55 & 0.27 & 0.03 \\
+$t$ & 0.9 & 0.64 & 0.26 & 0.00 \\
+\bottomrule
+\end{tabular}
+\caption{Change in $\E[\lambda_B]$ (\$/MWh) for one tracking error in each parameter, 2-D. ``$t$'': Student-$t$, $\nu = 4$.}
+\label{tab:expsens}
+\end{table}
+
+The bias change is the largest in every row, from 1.5 times the spread change (Student-$t$, $\rho = 0$: 0.42 against 0.28) to 3.0 times (Gaussian, $\rho = 0.9$: 0.78 against 0.26).
+The correlation change is small.
 \clearpage
 \begin{figure}[!t]
   \centering
@@ -1161,7 +1189,7 @@ Figure~\ref{fig:sens} plots the sensitivities of Table~\ref{tab:flux} against th
   These signs match the expected price itself, which falls with $\rho$ in 2-D (Gaussian 23.54 to 23.08\,\$/MWh) and rises in 3-D (23.90 to 25.80\,\$/MWh).
   \item \textbf{Tail index.} The sensitivity to $\nu$ stays between $-0.133$ and $-0.098$ in 2-D, and in 3-D it rises with $\rho$ from $-0.078$ to $+0.184$.
   \item \textbf{Units.} The panels have different units, so their sizes are not comparable.
-  Section~\ref{sec:estscale} puts them on one scale.
+  Table~\ref{tab:expsens} puts them on one scale.
 \end{itemize}
 
 \subsection{Contributions by boundary}
@@ -1328,6 +1356,8 @@ Open:
 \end{itemize}
 Probabilistic LMPs from critical regions are in \cite{bo2009,ji2015,ji2017}.
 The surface-integral form of a probability's derivative is Uryas'ev's \cite{uryasev1994}.
+Flanders \cite{flanders1973} gives the general rule: when the region moves, the derivative of an integral over it gains a flux term through its boundary.
+Hong and Liu \cite{hong2010} give the same boundary form for the derivative of a probability.
 The Gaussian polyhedral case and the spherical-radial method are Henrion and M\"oller \cite{henrion2012} and van Ackooij and Henrion \cite{vanackooij2014}.
 The mathematics in these references is the derivative of a probability or expectation over polyhedral regions as a sum of surface integrals over their boundaries.
 We have not found these results applied to prices, that is, to the sensitivity of an LMP statistic to the forecast-error model, with each region boundary weighted by its price jump.
@@ -1819,1506 +1849,17 @@ Figure~\ref{fig:tailindex} shows the spike tail of $\lambda_B$ against the tail 
 
 \begin{itemize}
   \item Recompute the tail quantities at each fitted $\hat\theta$ (by reweighting the stored samples, without new solves) instead of extrapolating linearly.
-  \item Add entropic (exponentially tilted) tail measures, smooth in $\theta$, linked to the KL band of Section~\ref{sec:band}.
+  \item Add entropic (exponentially tilted) tail measures, smooth in $\theta$, linked to the KL interval of Section~\ref{sec:band}.
   \item Fit the skewed error family, and fit real forecast errors (RTS-GMLC).
 \end{itemize}
 
-\section{Measured load-forecast errors}
-\label{sec:nyiso}
-
-This section measures how the parameters of the error model change from year to year.
-The data are 4007 days of NYISO day-ahead load-forecast errors in 11 zones, from January 2015 to December 2025.
-Bias varies most from year to year relative to its estimation error (Section~\ref{sec:variation}).
-The zones, the hours of the day and the seasons each differ in some parameters (Sections~\ref{sec:zones} and~\ref{sec:hourseason}).
-The tail weight $1/\nu$ is estimated by pooling the 11 years of a season (Section~\ref{sec:tailweight}).
-Section~\ref{sec:steps} compares the year-to-year variations with the estimation sd of Section~\ref{sec:estscale}.
-
-\subsection{Data and errors}
-
-The forecast is the NYISO ISO load forecast (\texttt{isolf}) and the actual load is the hourly integrated load (\texttt{palIntegrated}), both from the public archive at \url{http://mis.nyiso.com/public/csv/}.
-The data cover 11 zones from January 2015 to December 2025, which is 4007 complete days.
-The zones, in NYISO's codes, are WEST (West), GENESE (Genesee), CENTRL (Central), NORTH (North), MHKVL (Mohawk Valley), CAPITL (Capital), HUDVL (Hudson Valley), MILLWD (Millwood), DUNWOD (Dunwoodie), NYC (New York City) and LONGIL (Long Island).
-Days with a daylight-saving change are dropped.
-
-The seasons are calendar quarters.
-Winter is January to March, spring is April to June, summer is July to September and autumn is October to December.
-Each season then lies within one calendar year, and every season has 11 years of data.
-The quarters have 982, 1001, 1012 and 1012 days.
-Section~\ref{sec:months} shows that the parameters change gradually through the year, with no jump at a quarter boundary.
-
-The error at hour $t$ is the actual load minus the day-ahead forecast, in MW.
-The forecast for day $d$ is the one issued at about 07:30 on day $d-1$, so its lead is 16.5 to 40.5 hours.
-A time-stamp check confirms that forecast and actual loads are aligned.
-Shifting the forecast by one hour raises the error sd, averaged over zones, from 4.77\% of mean load at shift 0 to 6.39\% at $-1$ h and 6.10\% at $+1$ h.
-
-\begin{figure}[!t]
-  \centering
-  \includegraphics{fig0_data.pdf}
-  \caption{(a) Actual and day-ahead load in New York City for one week. (b) Density of the standardised errors of all zones and hours on a log scale, with the Gaussian and the fitted Student-$t$.}
-  \label{fig:data}
-\end{figure}
-
-\begin{itemize}
-  \item \textbf{Forecast and actual.} In panel (a), the day-ahead forecast follows the daily cycle of the actual load, and the error is the gap between the two curves.
-  \item \textbf{Standardised error.} In panel (b), each error has the mean of its cell subtracted and is divided by the sd of its cell, where a cell is one zone, season, year and 4-hour block.
-  \item \textbf{Tails.} The Gaussian density falls below the data beyond about 3 standard deviations.
-  \item \textbf{Fitted Student-$t$.} The Student-$t$ curve has unit variance and a $1/\nu$ of 0.124, the median of the 24 season and block values pooled over zones and years (Section~\ref{sec:tailblock}).
-  \item \textbf{Pooling.} Panel (b) pools all zones and all hours. The quantile--quantile (Q--Q) plots of Section~\ref{sec:tailzone} show how the tails differ by zone and by hour.
-\end{itemize}
-
-Bias is the mean error and sd is the standard deviation of the error, both as a percentage of the zone's mean load.
-Skew and excess kurtosis describe the shape of the error distribution.
-Excess kurtosis is 0 for a Gaussian and is larger when the tails are heavier.
-Hourly errors are strongly autocorrelated.
-Their autocorrelation, averaged over zones, is 0.94 at 1 h, 0.55 at 6 h and 0.42 at 24 h.
-An hour is therefore not an independent sample.
-The standard errors of the whole-sample statistics come from a bootstrap that resamples whole days (400 resamples, seed 20261110).
-
-\subsection{Year-to-year variation}
-\label{sec:variation}
-
-\subsubsection{Size of the variation}
-
-``The model'' below is the error model of Section~\ref{sec:errormodels}, and each of its parameters is estimated from the data.
-The parameter $b$ is the bias divided by the error sd.
-The fitted level of the spread is the error sd as a percentage of the zone's mean load.
-The parameter $s$ multiplies this fitted sd, so a change of the sd by a factor $x$ is $s = x$ relative to the fitted value.
-The year-to-year $\sigma_{\mathrm{yr}}$ of the spread is therefore a relative change in the sd, and it is directly a change in $s$.
-The parameter $1/\nu$ is the tail weight of the Student-$t$ distribution, estimated by maximum likelihood (Section~\ref{sec:tailweight}).
-The parameter $1/\nu_k$ is the tail weight of the Student-$t$ distribution whose excess kurtosis equals the measured one.
-The parameter $\rho$ is the correlation of the errors of two zones, measured for each of the 55 zone pairs.
-Skew and excess kurtosis are also tracked.
-
-The year-to-year sd $\sigma_{\mathrm{yr}}$ of a parameter is the spread of its true value from one year to the next in the same season.
-Each year's estimate carries sampling noise, so $\sigma_{\mathrm{yr}}$ is the spread of the estimates after the sampling variance is subtracted (Sections~\ref{sec:acfse} and~\ref{sec:taumethod}).
-Figure~\ref{fig:variation} compares $\sigma_{\mathrm{yr}}$ with the standard error of one season-year of data.
-A parameter whose $\sigma_{\mathrm{yr}}$ is well above that standard error changes from year to year by more than one year of data can resolve.
-
-\clearpage
-\begin{figure}[!t]
-  \centering
-  \includegraphics{fig9_variation.pdf}
-  \caption{Year-to-year sd (blue) and standard error of one season-year (orange) for each parameter, by season, whole day, pooled over zones (over zone pairs for $\rho$).}
-  \label{fig:variation}
-\end{figure}
-
-\begin{itemize}
-  \item \textbf{Bias.} The $\sigma_{\mathrm{yr}}$ of $b$ is 0.335 to 0.439, about 2.2 to 3.4 times the standard error of one season-year (0.123 to 0.149). Bias is the parameter that one year of data resolves best relative to its variation.
-  \item \textbf{Spread, tail weight and correlation.} The $\sigma_{\mathrm{yr}}$ is 0.091 to 0.154 for $s$, 0.013 to 0.061 for $1/\nu$ and 0.071 to 0.101 for $\rho$. For $s$ and $\rho$ the standard error of one season-year is similar (0.084 to 0.137 and 0.078 to 0.089), and for $1/\nu$ it is larger than $\sigma_{\mathrm{yr}}$ (0.065 to 0.067).
-  \item \textbf{Shape moments.} The $\sigma_{\mathrm{yr}}$ is 0.369 to 0.945 for skew and 0.514 to 8.394 for excess kurtosis. Kurtosis is largest in autumn, where one month, December 2016, dominates (Section~\ref{sec:months}). The kurtosis-matched $1/\nu_k$ has a $\sigma_{\mathrm{yr}}$ of 0.019 to 0.044.
-  \item \textbf{Precision.} The ratio of the standard error of one season-year to $\sigma_{\mathrm{yr}}$ is 0.39 for $b$ and 0.69 to 1.65 for the other parameters (rms over zones and seasons).
-\end{itemize}
-
-\subsubsection{Standard errors}
-\label{sec:acfse}
-
-The standard error of an estimate comes from the day-to-day autocorrelation of the daily values that the estimate averages.
-To first order, each estimate is the average over the days of a cell of one daily value.
-That daily value is the day's mean of the standardised error $z$ for $b$ and of $(z^2-1)/2$ for $s$, the score in $s$ at $s = 1$.
-For $\rho$ it is the day's mean of $z_i z_j$ for zones $i$ and $j$.
-For $1/\nu$ it is the day's slope of the log-likelihood at the fitted value.
-For skew and kurtosis it is built from $z^3$ and $z^4$.
-If the days were independent, the standard error would be the sd of the daily values divided by $\sqrt{n}$ for $n$ days.
-Neighbouring days are correlated, so fewer than $n$ days carry independent information.
-
-The integrated autocorrelation time $\tau_{\mathrm{int}}$ is the number of correlated days that carry the information of one independent day, so $n$ days carry that of about $n/\tau_{\mathrm{int}}$ independent days.
-With $r_k$ the correlation of the daily values $k$ days apart, $\tau_{\mathrm{int}}$ is
-\begin{equation}
-  \tau_{\mathrm{int}} = 1 + 2\sum_{k=1}^{M} r_k .
-\end{equation}
-The window $M$ is the smallest number of days with $M \ge 5\,\tau_{\mathrm{int}}$, capped at 30 days (Sokal's rule).
-The $r_k$ are pooled over years and zones (over zone pairs for $\rho$).
-They come from series centred within each season-year, with the seasonal shape common to all years removed, a sum of 3 harmonics of the annual cycle.
-The same $r_k$ serve month cells, which at about 30 days are too short to estimate $r_k$ themselves.
-The standard error of $\tau_{\mathrm{int}}$ comes from 200 resamples of the 11 calendar years.
-
-The variance inflation of an $n$-day mean is $f(n) = 1 + 2\sum_{k \le \min(M,\,n-1)}(1 - k/n)\,r_k$, the factor by which correlation raises the variance above the independent case.
-Centring a cell on its own mean biases each estimated $r_k$ downward by about $f/n$.
-The corrected value is $r_k = r_k^{\mathrm{raw}}(1 - f/n) + f/n$, with $f$ and the window found by iteration.
-The standard error of a cell is then
-\begin{equation}
-  \mathrm{se} = \mathrm{se}_{1\text{-day}}\,\sqrt{\frac{f(n)}{1 - f(n)/n}} .
-\end{equation}
-The $\mathrm{se}_{1\text{-day}}$ is the standard error that treats days as independent.
-It is a Poisson bootstrap over single days (200 replicates, seed 20261131), in which each day gets a random weight drawn from a Poisson distribution with mean 1.
-
-\begin{figure}[!t]
-  \centering
-  \includegraphics{fig11_acf.pdf}
-  \caption{Autocorrelation of the daily values at lags of 1 to 30 days, pooled over years and zones. The dashed line marks the window $M$, and the label gives $\tau_{\mathrm{int}}$ with its standard error.}
-  \label{fig:acf}
-\end{figure}
-
-\begin{itemize}
-  \item \textbf{Bias.} The autocorrelation is 0.405 at 1 day, and $\tau_{\mathrm{int}}$ is 2.09 $\pm$ 0.21 days (window $M = 11$).
-  \item \textbf{Spread and correlation.} The $\tau_{\mathrm{int}}$ is 2.34 $\pm$ 0.42 days for $s$ ($M = 12$) and 1.61 $\pm$ 0.09 days for $\rho$ ($M = 9$).
-  \item \textbf{Tail weight.} The $\tau_{\mathrm{int}}$ of $1/\nu$ is 3.12 $\pm$ 0.32 days ($M = 16$), the longest of the four.
-  \item \textbf{Shape moments.} Skew and kurtosis are close to independent from day to day, with $\tau_{\mathrm{int}}$ of 1.18 and 1.57 days.
-\end{itemize}
-
-Table~\ref{tab:rmsse} compares the three standard errors for $b$, $s$, $1/\nu$ and $\rho$.
-For season-years, the autocorrelation-based standard error is 1.3 to 1.8 times the 1-day one, which matches $\sqrt{\tau_{\mathrm{int}}}$ of each parameter.
-The 7-day column is a block bootstrap with $L = 7$ days, the method that Section~\ref{sec:blocks} drops.
-
-\begin{table}[htbp]
-\centering
-\small
-\begin{tabular}{l r r r r r r}
-\toprule
- & \multicolumn{3}{c}{season-year} & \multicolumn{3}{c}{month-year} \\
-\cmidrule(lr){2-4} \cmidrule(lr){5-7}
-parameter & 1-day & autocorr. & 7-day & 1-day & autocorr. & 7-day \\
-\midrule
-$b$ & 0.101 & 0.147 & 0.143 & 0.167 & 0.248 & 0.265 \\
-$s$ & 0.073 & 0.112 & 0.098 & 0.101 & 0.155 & 0.141 \\
-$1/\nu$ & 0.038 & 0.067 & 0.048 & 0.060 & 0.103 & 0.069 \\
-$\rho$ & 0.064 & 0.082 & 0.079 & 0.098 & 0.126 & 0.119 \\
-\bottomrule
-\end{tabular}
-\caption{Root-mean-square standard error of one cell by method (1-day, autocorrelation-based, and 7-day block), whole day.}
-\label{tab:rmsse}
-\end{table}
-
-\subsubsection{Why not blocks}
-\label{sec:blocks}
-
-The block bootstrap was tried first and dropped, because its standard error keeps growing with block length.
-A block is a run of $L$ consecutive days kept together in the bootstrap, so the correlation between nearby days stays in the resampled data.
-Figure~\ref{fig:reblock} shows the standard error for $L$ from 1 to 60 days, divided by its value at $L = 1$.
-The block standard error grows with $L$ for every parameter, and for one season-year it is still growing at 30 to 45 days.
-Growth beyond about 7 days means that long blocks pick up slow drift within a season, which is not sampling noise.
-The block standard error therefore has no stable value, and the autocorrelation window replaces the choice of $L$.
-
-\begin{figure}[!t]
-  \centering
-  \includegraphics{fig7_reblocking.pdf}
-  \caption{Standard error against block length $L$, as a ratio to its value at $L = 1$. (a) Parameters of one season-year. (b) $1/\nu$ for one season-year and pooled over years.}
-  \label{fig:reblock}
-\end{figure}
-
-\begin{itemize}
-  \item \textbf{Bias.} The standard error of $b$ for one season-year grows from 0.099 at $L = 1$ to 0.143 at $L = 7$ and 0.227 at $L = 45$.
-  \item \textbf{Other parameters.} Skew and kurtosis change little with $L$. Spread, correlation and the tail weights grow by a factor of 1.2 to 1.5 at $L = 45$.
-  \item \textbf{Pooled tail weight.} The standard error of $1/\nu$ pooled over years and zones grows from 0.0066 at $L = 1$ to 0.0093 at $L = 7$ and 0.0146 at $L = 45$.
-  \item \textbf{Limit.} A season-year holds about 90 days, so the standard error at the longest blocks is itself uncertain.
-\end{itemize}
-
-\subsubsection{Seasonal curve and departures}
-\label{sec:taumethod}
-
-The year-to-year sd is measured as the spread of month-year estimates around a smooth seasonal curve.
-Each parameter is estimated in every cell, that is, for each zone, month, year and hour block.
-Let $\hat\theta$ be the estimate of a cell with standard error $\mathrm{se}$, and $m = 1,\dots,12$ the month.
-The seasonal curve of one zone, parameter and hour block is
-\begin{equation}
-  \theta(m) = c + \sum_{h=1}^{H}\big(a_h \cos ht + b_h \sin ht\big), \qquad t = 2\pi(m - 0.5)/12 .
-\end{equation}
-It is fitted by weighted least squares through the 132 month-year estimates (11 years of 12 months).
-Each estimate gets the weight $1/(\mathrm{se}^2 + \sigma_{\mathrm{yr}}^2)$.
-The $\sigma_{\mathrm{yr}}$ in the weight is re-estimated at each iteration.
-The departure of a cell is $d = \hat\theta - \theta(m)$.
-The year-to-year sd is then
-\begin{equation}
-  \sigma_{\mathrm{yr}} = \sqrt{\max\!\big(0,\; \textstyle\sum d^2/(n-p) - \mathrm{mean}\,\mathrm{se}^2\big)} ,
-\end{equation}
-with $n = 132$ cells and $p = 2H+1$ curve parameters.
-The curve's own standard error is a jackknife over years, leaving out all months of a year together.
-
-The number of harmonics $H$ is the smallest one whose leave-one-year-out prediction error is within one standard error of the best $H$'s.
-Table~\ref{tab:harm} lists the chosen $H$ for each parameter.
-\begin{table}[htbp]
-\centering
-\small
-\begin{tabular}{l r r r r r r r}
-\toprule
-parameter & $b$ & $\rho$ & $s$ & $1/\nu_k$ & skew & excess kurtosis & $1/\nu$ \\
-\midrule
-$H$ & 2 & 2 & 1 & 1 & 3 & 1 & 0 \\
-\bottomrule
-\end{tabular}
-\caption{Number of harmonics $H$ chosen for each parameter.}
-\label{tab:harm}
-\end{table}
-
-Figure~\ref{fig:curve} shows the curve for the bias of three zones.
-
-\clearpage
-\begin{figure}[!t]
-  \centering
-  \includegraphics{fig12_seasonal_curve.pdf}
-  \caption{Bias divided by sd against calendar month in three zones, with the seasonal curve $\pm$ one standard error.}
-  \label{fig:curve}
-\end{figure}
-
-\begin{itemize}
-  \item \textbf{Dots.} Each grey dot is one month-year estimate.
-  \item \textbf{Curve.} The blue line is the fitted curve and its band is one jackknife standard error.
-  \item \textbf{Quarters.} The orange dashed lines are the mean of each quarter, which is what the season-level analysis uses.
-  \item \textbf{Size.} For $b$ over all zones, the raw sd of the departures is 0.477 and the rms standard error of a month is 0.248, which leaves $\sigma_{\mathrm{yr}} = 0.408$.
-\end{itemize}
-
-\begin{figure}[!t]
-  \centering
-  \includegraphics{fig13_departure_persistence.pdf}
-  \caption{Correlation of the departures against the number of months apart, by parameter.}
-  \label{fig:persist}
-
-\begin{itemize}\small
-  \item \textbf{Bias.} The persistence falls from 0.84 at 1 month to 0.66 at 6 months, so most of a year's offset is shared by all its months.
-  \item \textbf{Spread and correlation.} The persistence falls from 0.59 to 0.33 for $s$ and from 0.52 to 0.17 for $\rho$.
-  \item \textbf{Tail weight.} The persistence is 0.46 at 1 month and 0.56 at 6 months for $1/\nu_k$, with no clear trend.
-  \item \textbf{Skew.} The persistence is 0.27 at 1 month and 0.15 at 6 months, and near 0 in between.
-\end{itemize}
-\end{figure}
-
-The implied season sd is $\sigma_{\mathrm{yr}}\sqrt{(3 + 4c_1 + 2c_2)/9}$ for the three months of a season, the sd of a 3-month average of departures with lag correlations $c_1$ and $c_2$.
-The implied season sd equals $\sigma_{\mathrm{yr}}$ if the offset is the same in all three months, and $\sigma_{\mathrm{yr}}/\sqrt{3}$ if the months are independent.
-Table~\ref{tab:compare-yr} compares the curve-based values with the season-based ones, and for $b$, $s$ and $\rho$ the two methods differ by at most 0.04.
-Skew and excess kurtosis from moments are rough, and a likelihood fit of the Jones--Faddy skew-$t$ distribution, now in the \texttt{lmpsens} library, will replace them.
-
-\begin{table}[htbp]
-\centering
-\small
-\begin{tabular}{l r r r r}
-\toprule
-parameter & season-based & curve $\sigma_{\mathrm{yr}}$ & implied season sd & $c_1$ \\
-\midrule
-$b$ & 0.374 & 0.408 & 0.382 & 0.84 \\
-$s$ & 0.117 & 0.155 & 0.127 & 0.59 \\
-$\rho$ & 0.088 & 0.094 & 0.076 & 0.52 \\
-$1/\nu_k$ & 0.034 & 0.038 & 0.031 & 0.46 \\
-$1/\nu$ & 0.040 & 0.000 & & \\
-skew & 0.627 & 0.482 & 0.331 & 0.27 \\
-excess kurtosis & 4.530 & 2.439 & 1.668 & 0.26 \\
-\bottomrule
-\end{tabular}
-\caption{Year-to-year sd by two methods, whole day. The season-based value uses season-year cells, and the curve value uses month-year cells.}
-\label{tab:compare-yr}
-\end{table}
-
-For $1/\nu$ the standard error of a month-year cell (0.103) exceeds the sd of the estimates around the curve (0.097), so $\sigma_{\mathrm{yr}} = 0.000$ and no persistence can be computed.
-The year-to-year sd of $1/\nu$ is therefore taken at season level.
-
-\subsubsection{Check on synthetic data}
-
-The standard error and the $\sigma_{\mathrm{yr}}$ are checked on synthetic Gaussian errors.
-The first check uses errors with persistence from day to day, so the exact standard error of a cell is known.
-Each day's error has a part that is constant within the day and follows an AR(1) process across days, with coefficient 0.7 and weight 0.5.
-The rest is an hourly AR(1) process with coefficient 0.9.
-The data have 12 years and 11 zones, and every parameter is constant.
-Table~\ref{tab:acfsynth} shows that, for month cells of 30 days, the autocorrelation-based standard error is within about 1\% of the empirical sd for $b$, $s$ and $\rho$.
-The standard error is 10 to 15\% low for skew and kurtosis, which single events dominate.
-The 1-day standard error is far too small for $b$, at 0.164 against 0.342.
-
-\begin{table}[htbp]
-\centering
-\small
-\begin{tabular}{l r r r r}
-\toprule
-parameter & autocorr. se & 1-day se & exact sd & empirical sd \\
-\midrule
-$b$ & 0.341 & 0.164 & 0.312 & 0.342 \\
-$s$ & 0.132 & 0.091 & 0.137 & 0.132 \\
-skew & 0.244 & 0.223 & 0.361 & 0.272 \\
-excess kurtosis & 0.382 & 0.371 & 0.602 & 0.421 \\
-$\rho$ & 0.175 & 0.124 & 0.194 & 0.176 \\
-\bottomrule
-\end{tabular}
-\caption{Standard error of a month cell on synthetic data with day-to-day persistence.}
-\label{tab:acfsynth}
-\end{table}
-
-The second check draws $b$ anew each year from a Gaussian of mean 0.5 and sd 0.3.
-It draws the error sd anew each year log-normally, with median 0.05 of load and a relative sd of 0.15, which is a year-to-year change in $s$.
-Skew, kurtosis and $\rho$ are held constant, and the hourly errors have an autocorrelation of 0.9.
-Table~\ref{tab:synth} shows that $\sigma_{\mathrm{yr}}$ recovers the known variation of $b$ and $s$.
-For the constant parameters the correct $\sigma_{\mathrm{yr}}$ is 0, and the values found are 0.066 for skew, 0.143 for kurtosis, 0.011 for $1/\nu_k$, 0.000 for $1/\nu$ and 0.028 for $\rho$.
-A measured $\sigma_{\mathrm{yr}}$ near these values is indistinguishable from zero.
-The column se (one month) gives the standard error of one month of synthetic data.
-Gaussian errors have no heavy tails, so Section~\ref{sec:tailsynth} repeats the check for $1/\nu$ with Student-$t$ errors.
-
-\begin{table}[htbp]
-\centering
-\small
-\begin{tabular}{l r r r}
-\toprule
-parameter & $\sigma_{\mathrm{yr}}$ found & true sd across years & se (one month) \\
-\midrule
-$b$ & 0.282 & 0.279 & 0.172 \\
-$s$ & 0.141 & 0.139 & 0.079 \\
-skew & 0.066 & 0 & 0.191 \\
-excess kurtosis & 0.143 & 0 & 0.294 \\
-$1/\nu_k$ & 0.011 & 0 & 0.021 \\
-$1/\nu$ & 0.000 & 0 & 0.043 \\
-$\rho$ & 0.028 & 0 & 0.110 \\
-\bottomrule
-\end{tabular}
-\caption{Synthetic check of $\sigma_{\mathrm{yr}}$, month cells, whole day.}
-\label{tab:synth}
-\end{table}
-
-\subsection{Zones}
-\label{sec:zones}
-
-\subsubsection{Zones differ}
-
-The zones differ in bias and in spread far beyond sampling error (Figure~\ref{fig:zones}).
-To test this, let $x_z$ be a statistic in zone $z$ with standard error $\mathrm{se}_z$.
-Let $\bar x$ be the mean of the $x_z$ weighted by $1/\mathrm{se}_z^2$.
-The heterogeneity statistic is $Q = \sum_{z} \big((x_z - \bar x)/\mathrm{se}_z\big)^2$, which adds up the squared distances of the zones from $\bar x$ in units of their standard errors.
-If the 11 zones shared one value, $Q$ would follow a chi-square distribution with 10 degrees of freedom (df), with mean 10 and sd about 4.5.
-
-\begin{table}[htbp]
-\centering
-\small
-\begin{tabular}{l r r r r r}
-\toprule
- & bias (\%) & sd (\%) & bias/sd & skew & excess kurtosis \\
-\midrule
-$Q$ (df $= 10$) & 20326 & 2996 & 7904 & 284 & 314 \\
-\bottomrule
-\end{tabular}
-\caption{Heterogeneity of each statistic across the 11 zones, treating zones as independent.}
-\label{tab:Q}
-\end{table}
-
-\clearpage
-\begin{figure}[!t]
-  \centering
-  \includegraphics{fig1_zones.pdf}
-  \caption{Bias, sd, skew and excess kurtosis of the day-ahead error in each zone, all 4007 days, with $\pm 1$ standard-error bars.}
-  \label{fig:zones}
-\end{figure}
-
-\begin{itemize}
-  \item \textbf{Bias and sd.} The bias runs from 0.38\% of load in NYC to 13.16\% in MHKVL. The sd runs from 3.18\% in NYC to 7.23\% in MILLWD.
-  \item \textbf{Skew and kurtosis.} Both differ less than bias and sd, though still more than sampling error allows ($Q = 284$ and $314$). Skew runs from $-1.69$ in NORTH to $+0.32$ in HUDVL. Excess kurtosis runs from 0.44 in MHKVL to 9.88 in LONGIL.
-  \item \textbf{Size.} The error sd in MW grows as load$^{0.76}$ across zones (a fit of $\log \mathrm{sd}$ on $\log$ mean load). An exponent of 1 would mean a constant relative sd, and 0.5 would hold if a zone were a sum of independent small loads.
-\end{itemize}
-
-The zone biases differ by far more than sampling error allows ($Q = 20326$ and $7904$ for bias and bias/sd, df $= 10$).
-Using another zone's bias can be off by several percentage points of load, since zone biases run from 0.38\% to 13.16\%.
-Skew and kurtosis are zone-specific as well.
-The error distribution at a location should therefore be built from that location's own history.
-
-\subsubsection{Correlation between zones}
-
-Zones also differ in how their errors move together (Figure~\ref{fig:corr}).
-The median correlation over all pairs is 0.25, and the pairs range from $-0.01$ to 0.66.
-
-\clearpage
-\begin{figure}[!t]
-  \centering
-  \includegraphics{fig3_correlation.pdf}
-  \caption{Correlation of hourly errors between zones, all 4007 days.}
-  \label{fig:corr}
-\end{figure}
-
-\begin{itemize}
-  \item \textbf{Neighbours.} Errors in neighbouring zones are strongly correlated, with 0.66 for NYC and LONGIL, 0.64 for GENESE and CENTRL, and 0.58 and 0.59 for DUNWOD with NYC and LONGIL.
-  \item \textbf{Distant zones.} The correlation of WEST with each of HUDVL, MILLWD, DUNWOD, NYC and LONGIL is 0.12 to 0.20. The correlation of NORTH with the other zones runs from $-0.01$ to 0.21.
-  \item \textbf{Seasons.} The median correlation is 0.30 in winter, 0.22 in spring, 0.23 in summer and 0.27 in autumn.
-\end{itemize}
-
-The pairs range from $-0.01$ to 0.66, far wider than the year-to-year $\sigma_{\mathrm{yr}}$ of 0.071 to 0.101, so each correlation should come from the pair of locations involved.
-
-\subsubsection{Stability by zone}
-
-Figure~\ref{fig:zonetail} shows how the tail weight and the year-to-year variation differ between zones.
-The year-to-year sd of the bias is far larger in MHKVL than elsewhere.
-The year-to-year sd of $s$ differs by a factor of 10 between zones.
-
-\clearpage
-\begin{figure}[!t]
-  \centering
-  \includegraphics{fig10_zones_tail.pdf}
-  \caption{Left: $1/\nu$ pooled over years by zone, with $\pm 1$ standard error. Right: year-to-year sd of $b$ and of $s$ by zone, pooled over the four seasons.}
-  \label{fig:zonetail}
-\end{figure}
-
-\begin{itemize}
-  \item \textbf{Tail weight.} The pooled $1/\nu$ over a whole year runs from 0.077 in MHKVL to 0.248 in LONGIL. Section~\ref{sec:tailzone} tests the differences between zones.
-  \item \textbf{Bias.} The $\sigma_{\mathrm{yr}}$ of $b$ is 0.942 in MHKVL against 0.147 to 0.355 in the other zones. The bias of MHKVL in October falls from 16.54\% of load in 2017 to 5.91\% in 2025.
-  \item \textbf{Spread.} The $\sigma_{\mathrm{yr}}$ of $s$ runs from 0.022 in LONGIL to 0.216 in NORTH.
-\end{itemize}
-
-\subsection{Distance and zone size}
-\label{sec:distance}
-
-The error correlation between two zones falls with the distance between them, and a term for zone size accounts for much of what distance alone leaves unexplained.
-The hourly error correlations follow distance (Figure~\ref{fig:distance}), and the year-to-year departures of $b$ and $s$ do not.
-
-\clearpage
-\begin{figure}[!t]
-  \centering
-  \includegraphics{fig1_corr_distance.pdf}
-  \caption{Top left: hourly and within-month error correlation of the 55 zone pairs against distance. Top right: correlation of year-to-year departures. Bottom left: four decay shapes, distance only. Bottom right: size factor $a$ against mean load.}
-  \label{fig:distance}
-\end{figure}
-
-\begin{itemize}
-  \item \textbf{Top left.} Each point is one pair, and the bars are $\pm 1$ standard error. The lines are $c_0 \exp(-d/d_0)$, where $d_0$ is the decay length in km.
-  \item \textbf{Top right.} The points scatter widely around the lines, and the fits explain little (Section~\ref{sec:distdep}).
-  \item \textbf{Bottom left.} The four shapes fit about equally well, and no pair is closer than 26 km, so the data do not show which shape is right at $d = 0$.
-  \item \textbf{Bottom right.} The factor $a_i$ is the share of a zone's error sd that comes from the smooth regional part (Section~\ref{sec:sizeterm}). Larger zones have a larger $a_i$.
-\end{itemize}
-
-\subsubsection{Correlation against distance}
-
-Each zone has an approximate load centre, a city that stands in for it (Table~\ref{tab:centres}).
-The centres are chosen by hand and are not load-weighted centroids.
-The 55 zone pairs are 26 km apart at the closest (DUNWOD and NYC) and 502 km at the farthest (WEST and LONGIL), with a median of 265 km.
-
-\begin{table}[htbp]
-\centering
-\small
-\begin{tabular}{l l r r}
-\toprule
-zone & place & latitude & longitude \\
-\midrule
-WEST & Buffalo & 42.886 & $-78.878$ \\
-GENESE & Rochester & 43.157 & $-77.616$ \\
-CENTRL & Syracuse & 43.048 & $-76.147$ \\
-NORTH & Plattsburgh & 44.699 & $-73.453$ \\
-MHKVL & Utica & 43.100 & $-75.233$ \\
-CAPITL & Albany & 42.653 & $-73.756$ \\
-HUDVL & Poughkeepsie & 41.700 & $-73.921$ \\
-MILLWD & Millwood & 41.193 & $-73.794$ \\
-DUNWOD & Yonkers & 40.931 & $-73.899$ \\
-NYC & lower Manhattan & 40.713 & $-74.006$ \\
-LONGIL & Hicksville & 40.768 & $-73.525$ \\
-\bottomrule
-\end{tabular}
-\caption{Approximate load centre of each zone, in degrees.}
-\label{tab:centres}
-\end{table}
-
-The Mantel test measures how strongly pair correlations follow pair distances.
-It correlates the 55 pair correlations with the 55 distances, and it takes its $p$-value from 9999 random relabelings of the zones.
-Table~\ref{tab:distfit} gives the Mantel correlation.
-It also gives the exponential fit $c(d) = c_0 \exp(-d/d_0)$, where $d$ is the distance and $d_0$ the decay length, both in km.
-The standard errors in the table come from a leave-one-zone-out jackknife, because pairs that share a zone are not independent.
-Distance alone explains 72\% of the variance in the hourly correlations ($R^2$).
-The residual sd of 0.092 is far larger than the 0.020 sampling standard error of a pair correlation, so distance is not the only factor.
-
-\begin{table}[htbp]
-\centering
-\small
-\begin{tabular}{l r r r r r r}
-\toprule
-correlation & $c_0$ & $d_0$ (km) & $R^2$ & residual sd & Mantel $r$ & $p$ \\
-\midrule
-hourly errors & $0.648 \pm 0.094$ & $272 \pm 70$ & 0.72 & 0.092 & $-0.83$ & 0.0001 \\
-within month & $0.618 \pm 0.086$ & $323 \pm 91$ & 0.70 & 0.087 & $-0.84$ & 0.0001 \\
-\bottomrule
-\end{tabular}
-\caption{Exponential fit of pair correlation against distance, 55 pairs, with jackknife standard errors. The sampling standard error of a pair correlation is 0.020.}
-\label{tab:distfit}
-\end{table}
-
-No single pair or zone drives the fit.
-Dropping the pair NYC and LONGIL, or all pairs of NYC, NORTH or MHKVL, moves $c_0$ between 0.618 and 0.652, $d_0$ between 278 and 333 km, and $R^2$ between 0.67 and 0.74.
-The short-distance pairs as a group do move the fit.
-Dropping all pairs closer than 60 km raises $c_0$ from 0.648 to 0.772 and lowers $d_0$ from 272 to 229 km.
-
-\subsubsection{Size term}
-\label{sec:sizeterm}
-
-A zone's size changes its correlations with other zones.
-The local noise of a zone grows with its load, but more slowly than the smooth regional part, so the noise is larger relative to the regional part in small zones.
-The size model below makes this precise.
-
-\begin{definition}[size model]\label{def:size}
-Let $L_i$ be the mean load of zone $i$ in MW, and let $\gamma$ and $\eta$ be constants.
-The error of zone $i$ is the sum of a regional part and a local part.
-The regional part has an sd of $\gamma L_i$ and a correlation $c(d_{ij})$ between zones $i$ and $j$.
-The local part has a variance of $\eta^2 L_i$ and is independent between zones.
-\end{definition}
-
-\begin{proposition}\label{prop:size}
-Under the size model, the error correlation between zones $i$ and $j$ is
-\begin{equation}
-\rho_{ij} = c(d_{ij})\, a_i a_j, \qquad a_i^2 = \frac{1}{1 + \kappa / L_i}, \qquad \kappa = \eta^2 / \gamma^2 .
-\end{equation}
-\end{proposition}
-
-\begin{proof}
-The variance of the error of zone $i$ is $\gamma^2 L_i^2 + \eta^2 L_i$, and the covariance of zones $i$ and $j$ is $\gamma^2 L_i L_j\, c(d_{ij})$.
-Dividing gives the correlation, with $a_i = \gamma L_i / \sqrt{\gamma^2 L_i^2 + \eta^2 L_i}$.
-\end{proof}
-
-Table~\ref{tab:size} compares four shapes of $c(d)$, each fitted with and without the size term.
-With the size term, the fit fixes $c_0 = 1$, because the size factor $a_i$ already scales every correlation below 1, and the only free parameter is $\kappa$.
-The quality measure is leave-one-zone-out prediction.
-Each zone's 10 pair correlations are predicted from a fit to the other 45 pairs, and the table gives the rms error over the 110 predictions.
-
-\begin{table}[htbp]
-\centering
-\small
-\begin{tabular}{l r r r}
-\toprule
-shape of $c(d)$ & rms, distance only & rms, with size term & $\kappa$ (MW) \\
-\midrule
-exponential & 0.1035 & 0.0844 & $522 \pm 89$ \\
-Matérn 3/2 & 0.1011 & 0.0870 & $814 \pm 149$ \\
-Matérn 5/2 & 0.1016 & 0.0893 & $881 \pm 171$ \\
-Gaussian & 0.1053 & 0.0959 & $990 \pm 216$ \\
-\bottomrule
-\end{tabular}
-\caption{Leave-one-zone-out prediction error of the pair correlation, hourly errors. The exponential has slope $-c_0/d_0$ at $d = 0$, and the other three shapes are flat there.}
-\label{tab:size}
-\end{table}
-
-For the exponential shape, the size term lowers the prediction error from 0.1035 to 0.0844 and gives $\kappa = 522 \pm 89$ MW.
-Without the size term, the held-out sum of squares of the other shapes differs from that of the exponential by $-0.0049 \pm 0.0047$ (Matérn 3/2), $-0.0038 \pm 0.0066$ (Matérn 5/2) and $+0.0038 \pm 0.0101$ (Gaussian).
-Each difference is within about one standard error of zero.
-With the size term, the exponential has the lowest prediction error of the four shapes.
-Freeing $c_0$ in the exponential fit with the size term gives $c_0 = 0.94 \pm 0.13$, which is consistent with 1.
-
-The sds of the zones give a separate estimate of $\kappa$ that uses no correlations.
-Fitting $\mathrm{sd}_i^2 = \gamma^2 L_i^2 + \eta^2 L_i$ to the 11 zone sds gives $\kappa = 1220$ MW.
-This is the same order as 522 MW, and it is a rough check only, because the relative sd of a zone differs for reasons other than size (MHKVL, for example).
-
-\subsubsection{Year-to-year departures}
-\label{sec:distdep}
-
-The year-to-year departures of $b$ and $s$ from their seasonal curves are not correlated more strongly between nearby zones.
-A zone's departure in a given month and year is the parameter fitted to that month's errors minus the zone's seasonal curve for that month.
-For $s$, the departure is a relative change in the sd.
-Each between-zone correlation of departures is corrected for the correlation of the sampling noise in the two fitted parameters.
-Table~\ref{tab:distdep} shows that distance explains 15\% of the variance of the departures of $b$ and 8\% of those of $s$.
-The Mantel $p$ is 0.41 for $b$ and 0.24 for $s$, so neither departure shows a dependence on distance.
-The standard error of a pair's departure correlation is 0.23, much larger than the 0.020 for hourly errors, so these tests have less power.
-
-\begin{table}[htbp]
-\centering
-\small
-\begin{tabular}{l r r r r r}
-\toprule
-departure of & $R^2$ & residual sd & rms se & Mantel $r$ & $p$ \\
-\midrule
-$b$ & 0.15 & 0.471 & 0.230 & $-0.13$ & 0.4057 \\
-$s$ & 0.08 & 0.368 & 0.226 & $-0.18$ & 0.2370 \\
-\bottomrule
-\end{tabular}
-\caption{Exponential fit of the departure correlation against distance, 55 pairs, weighted by $1/\mathrm{se}^2$.}
-\label{tab:distdep}
-\end{table}
-
-The bias of a zone does not vary smoothly across space either.
-The bias $b$ fitted to a zone's whole record runs from 0.10 in NORTH to 1.96 in MHKVL.
-The Mantel correlation between $|b_i - b_j|$ and distance is $-0.02$ ($p = 0.923$), so nearby zones do not have closer values of $b$.
-
-\subsubsection{Consequence for small areas}
-
-Small areas have a larger error sd as a percentage of their load.
-Under the size model, the error sd of an area with mean load $L$ divided by $L$ is proportional to $\sqrt{1 + \kappa / L}$.
-This matters for the NYISO levels in the earlier subsection, which give the error sd as a percentage of the zone's mean load.
-
-\subsection{Hour and season}
-\label{sec:hourseason}
-
-\subsubsection{Hour of day}
-
-The distribution depends on the hour of the day, mostly through the spread (Figure~\ref{fig:hours}).
-A difference between two hour blocks counts as an effect of the hour when it exceeds the $\sigma_{\mathrm{yr}}$ of both blocks.
-It is then larger than the year-to-year variation of either.
-For $1/\nu$, the test of a difference between blocks uses twice the standard error of the pooled estimate in place of $\sigma_{\mathrm{yr}}$ (Section~\ref{sec:tailblock}).
-
-\clearpage
-\begin{figure}[!t]
-  \centering
-  \includegraphics{fig4_hours.pdf}
-  \caption{$s$, $b$, $1/\nu$ and $\rho$ by 4-hour block (local time, hour beginning), one line per season; the spread panel shows the error sd in \% of load. The bands are $\pm \sigma_{\mathrm{yr}}$ for $s$, $b$ and $\rho$, and $\pm 1$ standard error of the estimate pooled over the 11 years for $1/\nu$.}
-  \label{fig:hours}
-\end{figure}
-
-\begin{itemize}
-  \item \textbf{Spread.} In spring, the error sd is 5.2\% of load at 12--15 h and 3.3\% at 0--3 h, so the sd at 12--15 h is 57\% larger.
-    That gap exceeds $\sigma_{\mathrm{yr}}$, the year-to-year change in the sd, which is 17\% at 12--15 h and 13\% at 0--3 h. Every season has its highest spread at 12--15 h.
-  \item \textbf{Bias.} In summer, $b$ runs from 0.410 at 12--15 h to 0.744 at 4--7 h. The gap of 0.334 is below $\sigma_{\mathrm{yr}}$ of 0.377 and 0.416 in those blocks, so the hour dependence of $b$ is not clearly beyond year-to-year variation.
-  \item \textbf{Tail weight.} In autumn, $1/\nu$ is 0.185 at 0--3 h and 0.108 at 12--15 h. The gap of 0.077 exceeds twice the standard error of either block (0.029 at 0--3 h and 0.018 at 12--15 h). Summer is not flat, with 0.109 at 4--7 h and 0.158 at 16--19 h.
-  \item \textbf{Correlation.} In winter, $\rho$ runs from 0.285 at 8--11 h to 0.378 at 20--23 h. The gap of 0.093 is about the size of $\sigma_{\mathrm{yr}}$ (0.097 at 8--11 h and 0.113 at 20--23 h), so the hour dependence of $\rho$ is not clearly beyond year-to-year variation.
-\end{itemize}
-
-\subsubsection{Season and month}
-
-Table~\ref{tab:season} gives the seasonal means.
-The error sd is lowest in winter and autumn and highest in spring and summer.
-The bias in units of sd is 0.85 in winter and 0.54 in summer.
-Several seasonal gaps exceed $\sigma_{\mathrm{yr}}$ (Figure~\ref{fig:variation}).
-The median over zones of the mean $b$ is 0.990 in autumn and 0.503 in summer, a gap of 0.49.
-That gap exceeds $\sigma_{\mathrm{yr}}$ of 0.335 in autumn and 0.353 in summer.
-The mean error sd is 3.5\% of load in winter and 4.6\% in spring, so the sd is 32\% larger in spring.
-That gap exceeds $\sigma_{\mathrm{yr}}$ of 15\% in winter and 10\% in spring.
-The mean $\rho$ is 0.337 in winter and 0.229 in summer, a gap of 0.11.
-That gap exceeds $\sigma_{\mathrm{yr}}$ of 0.089 in both seasons.
-The mean $1/\nu$ is 0.124 in winter and 0.192 in summer, a gap of 0.07.
-That gap exceeds $\sigma_{\mathrm{yr}}$ of 0.045 in winter and 0.024 in summer, so it exceeds the year-to-year variation.
-
-\begin{table}[htbp]
-\centering
-\small
-\begin{tabular}{l r r r r r r}
-\toprule
-season & days & bias (\%) & sd (\%) & bias/sd & skew & excess kurtosis \\
-\midrule
-winter & 982 & 3.67 & 4.12 & 0.85 & $-0.18$ & 2.37 \\
-spring & 1001 & 3.58 & 5.18 & 0.63 & $-0.03$ & 3.14 \\
-summer & 1012 & 3.03 & 5.13 & 0.54 & $-0.56$ & 4.46 \\
-autumn & 1012 & 3.68 & 4.12 & 0.84 & 0.46 & 10.15 \\
-\bottomrule
-\end{tabular}
-\caption{Error statistics by season over all years, as the mean over the 11 zones. Standard errors are 0.05 to 0.08 on bias and 0.04 to 0.11 on sd.}
-\label{tab:season}
-\end{table}
-
-\clearpage
-\begin{figure}[!t]
-  \centering
-  \includegraphics{fig2_months.pdf}
-  \caption{Bias, sd, skew and excess kurtosis by calendar month, mean over zones; thin lines are single years and the bold line is the mean over years.}
-  \label{fig:months}
-\end{figure}
-
-\begin{itemize}
-  \item \textbf{Year-to-year variation.} The thin lines show the year-to-year scatter in percent of load.
-  \item \textbf{Skew.} The skew is $-0.56$ in summer and $+0.46$ in autumn, and its $\sigma_{\mathrm{yr}}$ of 0.369 to 0.945 is of the same size.
-  \item \textbf{Kurtosis.} One month, December 2016, has a mean excess kurtosis of 18.83 with a standard error of 8.29, which shows how a single event can dominate this moment.
-\end{itemize}
-
-Because several seasonal gaps exceed $\sigma_{\mathrm{yr}}$, a model for a given month should use history from the same season.
-The bias has the largest year-to-year variation compared with its estimation error ($\mathrm{se}/\sigma_{\mathrm{yr}}$ of 0.39, against 0.69 to 1.65 for the others).
-
-\subsubsection{Neighbouring months}
-\label{sec:months}
-
-The parameters change gradually from month to month (Figure~\ref{fig:monthsteps}).
-Because of this, the seasons can be calendar quarters.
-For each pair of adjacent months, the distance is the difference of the monthly means divided by their combined standard error, taken as a root mean square over zones.
-A distance near 1 means the two months are indistinguishable.
-The median distance over all parameters and month pairs is 1.2, and 3 of the 48 values reach 2.0.
-
-\begin{figure}[!t]
-  \centering
-  \includegraphics{fig8_months.pdf}
-  \caption{$b$, $s$, $1/\nu$ and $\rho$ by calendar month, median over zones, with $\pm 1$ standard error; the spread panel is in \% of load. Grey lines are single zones (zone pairs for $\rho$).}
-  \label{fig:monthsteps}
-\end{figure}
-
-\begin{itemize}
-  \item \textbf{Seasonal swing.} The mean $b$ falls from 1.202 in January to 0.419 in July, and the error sd rises from 3.1\% of load in January to 4.7\% in July. The mean $1/\nu$ rises from 0.083 in January to 0.171 in August, and $\rho$ falls from 0.377 in January to 0.184 in June.
-  \item \textbf{No jump.} The largest distances are 2.4 for $s$ between September and October, and 2.0 for $s$ between October and November and for $b$ between September and October. These are steps along a slow trend, and no month boundary stands out.
-  \item \textbf{Year-to-year sd.} By month, $\sigma_{\mathrm{yr}}$ runs from 0.294 to 0.511 for $b$, 0.122 to 0.191 for $s$ and 0.061 to 0.132 for $\rho$. For $1/\nu$ it is 0.000 in every month except December (0.040). These match the seasonal values of Figure~\ref{fig:variation}.
-\end{itemize}
-
-\subsection{Tail weight}
-\label{sec:tailweight}
-
-The tail weight $1/\nu$ of the day-ahead errors, pooled over zones and years, is 0.130 to 0.193 over a whole day by season and 0.041 to 0.185 within 4-hour blocks.
-All of these are below the 0.25 of the model ($\nu = 4$).
-Zones differ more, from 0.044 (WEST in winter) to 0.295 (LONGIL in spring), and only LONGIL and NYC in spring exceed 0.25.
-
-\subsubsection{Likelihood and pooling}
-
-The estimate of $1/\nu$ in one cell is the maximum-likelihood value.
-The errors of the cell are standardised by their mean and sd, and the log-likelihood of the unit-variance Student-$t$ is maximised over a grid of $1/\nu$.
-The alternative $1/\nu_k$ is the Student-$t$ value that matches the measured excess kurtosis.
-
-The likelihood estimate is more precise than the kurtosis for two reasons.
-Excess kurtosis depends on the fourth power of the errors, so a handful of the largest errors dominate it and its sampling error is large.
-With heavy tails the variance of the kurtosis estimate is even infinite for $\nu \le 8$.
-The likelihood uses the shape of the whole distribution, and each error counts in proportion to what it says about $\nu$.
-
-The estimate also gains from pooling the 11 years of a season into one estimate.
-Pooling increases the data, and the autocorrelation-based se measures how precise the pooled estimate is.
-Pooling is justified when $1/\nu$ changes little from year to year, which Section~\ref{sec:tailfloor} tests.
-Figure~\ref{fig:variation} shows that kurtosis varies widely between years, with a $\sigma_{\mathrm{yr}}$ of 0.514 to 8.394 against seasonal means of 1.457 to 4.591.
-
-\subsubsection{Synthetic check}
-\label{sec:tailsynth}
-
-Table~\ref{tab:tailsynth} shows how much pooling improves the estimate on synthetic data.
-Every year and zone has Student-$t$ errors with $\nu = 8$ ($1/\nu = 0.125$), constant $b$ and $s$, and heavy hours that arrive in whole days.
-
-\begin{table}[htbp]
-\centering
-\small
-\begin{tabular}{l l r r r r}
-\toprule
-estimator & cell & mean & spread & se & $\sigma_{\mathrm{yr}}$ \\
-\midrule
-$1/\nu$ & month-year & 0.095 & 0.073 & 0.064 & 0.036 \\
-$1/\nu_k$ & month-year & 0.074 & 0.054 & 0.038 & 0.038 \\
-$1/\nu$ & season-year & 0.112 & 0.049 & 0.042 & 0.025 \\
-$1/\nu_k$ & season-year & 0.098 & 0.043 & 0.033 & 0.028 \\
-$1/\nu$ & pooled over years, per zone & 0.117 & 0.015 & 0.013 & \\
-$1/\nu$ & pooled over years and zones & 0.117 & 0.006 & 0.004 & \\
-\bottomrule
-\end{tabular}
-\caption{Estimates of $1/\nu$ on synthetic data with a true value of 0.125. The spread is the sd across years for a cell, across zones for the per-zone row, and across seasons for the last row.}
-\label{tab:tailsynth}
-\end{table}
-
-\begin{itemize}
-  \item \textbf{Single cells.} Both estimators are biased low in a season-year (0.112 and 0.098) and more so in a month-year (0.095 and 0.074).
-  \item \textbf{Floor.} The se of a season-year (0.042 for $1/\nu$) is below the sd of its estimates across years (0.049). The $\sigma_{\mathrm{yr}}$ found is therefore 0.025 where the true value is 0.
-  \item \textbf{Pooling.} Pooled over the years of a season, the estimate is 0.117 with a se of about 0.013 per zone, against the true 0.125. Pooled over zones as well, it is 0.117 with a se of 0.004.
-\end{itemize}
-
-\subsubsection{Tails by hour}
-\label{sec:tailblock}
-
-Figure~\ref{fig:qqblocks} compares the tails of the six 4-hour blocks, pooled over zones and years.
-The upper tail is heaviest at night and lightest in the evening.
-
-\clearpage
-\begin{figure}[!t]
-  \centering
-  \includegraphics{fig6_qq_blocks.pdf}
-  \caption{Standardised errors of each 4-hour block, as the difference between empirical and Gaussian quantiles, with the Student-$t$ curve for $\nu = 5.7$.}
-  \label{fig:qqblocks}
-\end{figure}
-
-\begin{itemize}
-  \item \textbf{Reading the plot.} A flat line at 0 is a Gaussian. A line that rises on the right or falls on the left has heavier tails.
-  \item \textbf{Blocks.} The 20--23 h block has the lightest upper tail, reaching about 2 at its far end, and the 0--3 h block has the heaviest, reaching about 5.7. The lower tail varies less between blocks.
-\end{itemize}
-
-Table~\ref{tab:tailblock} gives $1/\nu$ pooled over zones and over the 11 years of each season.
-
-\begin{table}[htbp]
-\centering
-\small
-\begin{tabular}{l r r r r r r r}
-\toprule
- & 0--3 h & 4--7 h & 8--11 h & 12--15 h & 16--19 h & 20--23 h & whole day \\
-\midrule
-winter & 0.074 & 0.102 & 0.089 & 0.041 & 0.092 & 0.086 & 0.130 \\
-spring & 0.162 & 0.139 & 0.122 & 0.115 & 0.143 & 0.183 & 0.193 \\
-summer & 0.121 & 0.109 & 0.122 & 0.126 & 0.158 & 0.147 & 0.191 \\
-autumn & 0.185 & 0.178 & 0.130 & 0.108 & 0.158 & 0.166 & 0.188 \\
-\bottomrule
-\end{tabular}
-\caption{Maximum-likelihood $1/\nu$ pooled over zones and years. The standard errors are 0.010 to 0.029 for a block and 0.013 to 0.019 for the whole day.}
-\label{tab:tailblock}
-\end{table}
-
-\begin{itemize}
-  \item \textbf{Midday.} The tails are lightest at 12--15 h in winter (0.041), spring (0.115) and autumn (0.108).
-  \item \textbf{Night and evening.} The tails are heaviest at 4--7 h in winter (0.102), at 20--23 h in spring (0.183) and at 0--3 h in autumn (0.185). Summer is heaviest at 16--19 h (0.158) and lightest at 4--7 h (0.109).
-  \item \textbf{Whole day.} The whole-day value is higher than every block of its season (0.130 against at most 0.102 in winter, and 0.188 against at most 0.185 in autumn). Mixing hours with different spread fattens the tails. The model treats each hour separately, so it should use the block values.
-  \item \textbf{Model.} The block values correspond to $\nu$ of about 5 to 24, lighter-tailed than the $\nu = 4$ of the model.
-\end{itemize}
-
-\subsubsection{Zone differences}
-\label{sec:tailzone}
-
-Zones differ significantly in $1/\nu$ (left panel of Figure~\ref{fig:zonetail}).
-The heterogeneity $Q$ is 39.3 to 139.4 across seasons and 168.9 for the whole year, against a 95\% critical value of 18.3 for 10 degrees of freedom.
-The standard errors of a zone value are 0.014 to 0.033 in a season and 0.009 to 0.015 for the year.
-The years of a season are therefore pooled, but the zones are kept separate.
-The all-zone values of Table~\ref{tab:tailblock} are averages over zones that differ.
-
-Figure~\ref{fig:qq} shows how the tails of each zone compare with its fitted Student-$t$.
-
-\clearpage
-\begin{figure}[!t]
-  \centering
-  \includegraphics{fig5_qq.pdf}
-  \caption{Standardised errors of each zone against Gaussian quantiles (blue), with the fitted unit-variance Student-$t$ (orange).}
-  \label{fig:qq}
-\end{figure}
-
-\begin{itemize}
-  \item \textbf{Tail weight.} The fitted $\nu$ runs from 13.0 in MHKVL to 4.0 in LONGIL, and is 5.7 for all zones.
-  \item \textbf{Fit.} In the lower tail of GENESE, CENTRL, NYC and LONGIL, the data are lighter than the fitted curve, so one symmetric Student-$t$ fits the two tails unevenly.
-\end{itemize}
-
-\subsubsection{Year-to-year change}
-\label{sec:tailfloor}
-
-The $\sigma_{\mathrm{yr}}$ of $1/\nu$ in the NYISO data is 0.045 in winter, 0.013 in spring, 0.024 in summer and 0.061 in autumn.
-On synthetic data with a constant $1/\nu$, the curve method of Section~\ref{sec:taumethod} returns a $\sigma_{\mathrm{yr}}$ of 0.025 (Table~\ref{tab:tailsynth}).
-The value 0.025 is the floor that sampling noise alone produces.
-The NYISO values are 1.8, 0.5, 1.0 and 2.4 times the floor.
-Only winter and autumn therefore show year-to-year change in $1/\nu$ beyond sampling noise.
-In spring and summer, $1/\nu$ is indistinguishable from a constant, and at month level the $\sigma_{\mathrm{yr}}$ is 0.000 in 11 of 12 months.
-
-\subsection{Comparison with the model}
-
-\subsubsection{Parameter steps}
-\label{sec:steps}
-
-Section~\ref{sec:estscale} measures how well the parameters can be estimated from 90 days of data.
-Table~\ref{tab:steps} compares those 90-day estimation sds with the year-to-year sd $\sigma_{\mathrm{yr}}$ of the same parameters.
-The bias varies from year to year by 3.9 to 5.2 times its 90-day estimation sd for independent errors (0.085).
-It also varies by 2.2 to 3.4 times the measured sampling se of one season-year of data (0.123 to 0.149).
-A bias fitted on past data therefore predicts the next year's bias poorly.
-Spread and $\rho$ vary by amounts comparable to their 90-day estimation sd.
-The year-to-year variation of $1/\nu$ is 0.013 to 0.061, and its 90-day estimation sd is 0.0625.
-
-\begin{table}[htbp]
-\centering
-\small
-\begin{tabular}{l r r}
-\toprule
-parameter & estimation sd at 90 days (Section~\ref{sec:estscale}) & year-to-year $\sigma_{\mathrm{yr}}$ (Figure~\ref{fig:variation}) \\
-\midrule
-$b$ (bias in sd units) & 0.085 & 0.335 to 0.439 \\
-$s$ & 0.109 & 0.091 to 0.154 \\
-$\rho$ & 0.061 & 0.071 to 0.101 \\
-$1/\nu$ & 0.0625 & 0.013 to 0.061 \\
-\bottomrule
-\end{tabular}
-\caption{Estimation sd of each parameter from 90 days at the reference setting, against its year-to-year $\sigma_{\mathrm{yr}}$ in the NYISO data. The bias of 2.73 MW at B is 0.085 of the 32 MW error sd, and $1/\nu$ is $\Delta\nu/\nu^2$ with $\Delta\nu = 1$ at $\nu = 4$.}
-\label{tab:steps}
-\end{table}
-
-Table~\ref{tab:compare} compares the sd, tail weight, bias and skew of the model with the measured NYISO zones.
-
-\begin{table}[htbp]
-\centering
-\small
-\begin{tabular}{l l l}
-\toprule
-statistic & model & measured, 11 zones \\
-\midrule
-sd (\% of load) & 10 & 3.18 to 7.23 \\
-$1/\nu$ & 0.25 ($\nu = 4$) & 0.041 to 0.185 by 4-hour block, 0.130 to 0.193 whole day \\
-bias/sd & 0.67 (reference bias) & 0.68 on average, 0.10 to 1.96 by zone \\
-skew & 0 & $-1.69$ to $+0.32$ \\
-\bottomrule
-\end{tabular}
-\caption{Error model against the measured NYISO zones.}
-\label{tab:compare}
-\end{table}
-
-\begin{itemize}
-  \item \textbf{Spread and tails.} The model has a larger sd than every zone, and heavier tails than every block and season pooled over zones.
-  \item \textbf{Skew.} Measured errors are skewed, mostly to the negative side, and the seasonal skew is negative in summer and positive in autumn. The Gaussian and Student-$t$ models are symmetric.
-  \item \textbf{Bias.} The reference bias of 0.67 sd, the size Hodge, Lew and Milligan report for NYISO (Section~\ref{sec:estscale}), is close to the zone average of 0.68. It lies between NORTH at 0.10 and MHKVL at 1.96.
-\end{itemize}
-
-\subsection{Tracking the bias}
-\label{sec:track}
-
-How well can an operator track the current bias from the whole record, and which estimator does it best?
-A seasonal curve fitted to past years plus a weighted average of the last weeks' departures from that curve tracks the bias to an estimation sd $\Delta$ of 0.15 to 0.22 error sds.
-Section~\ref{sec:steps} gives the comparison value of 0.34, which is the sd of the one-year change of $b$.
-
-\subsubsection{What an operator can know}
-
-Section~\ref{sec:steps} shows that the bias $b$ changes by 0.34 sd from one year to the next ($\sigma_D$), and that it varies around its seasonal curve by 0.335 to 0.439 sd ($\sigma_{\mathrm{yr}}$).
-These are the errors of two simple estimates of $b$, last year's value and the seasonal curve alone.
-An operator has more than that.
-The operator has the whole record, so the multi-year seasonal curve can be combined with this year's recent departures from it.
-The measure of success is the estimation sd $\Delta$.
-For an estimator $\hat b$ of the bias on a target day, $\Delta$ is the root mean square over the test days of $\hat b - b$.
-It is in units of the error sd, the same as $b$, and the sd that sets the unit is the one of that calendar month's hourly errors, averaged over years and not re-estimated.
-For the label ``zones'', the mean square is first averaged over the 11 zones and then the root is taken.
-
-\subsubsection{Data and test design}
-
-Each series is the mean over a day's hours of the forecast error (MW), divided by the sd of the hourly errors in that calendar month.
-The units are therefore error sds.
-The series are the 11 zones and the NYCA total, which is the sum of the zones' hourly errors divided by the sd of that sum.
-The data run from 2015 to 2025, and days with fewer than 20 hours are missing.
-The test uses a rolling origin.
-The estimate for day $t$ uses data through day $t-2$, because a day-ahead operator does not yet have day $t-1$.
-Everything fitted from the data, such as the seasonal curve, uses years before the test year only.
-The test years are 2018 to 2025.
-Two targets are scored on the same days.
-Target (i) is the daily value on day $t$.
-Target (ii) is the mean over days $t$ to $t+29$.
-
-\subsubsection{Removing the noise}
-
-The estimation sd cannot be read off the observed error, because the target is a day's mean error, and that mean contains noise that no estimator can predict.
-The daily model is $x_t = b_t + \varepsilon_t$, where $x_t$ is the daily series, $b_t$ is the slowly varying bias and $\varepsilon_t$ is short-memory noise.
-For one day, the noise variance is 0.531, which is large next to the $\Delta$ of 0.200 of the best estimator below.
-For a 30-day mean it falls to 0.039.
-
-The observed squared error is the sum of $\Delta^2$ and the noise variance, plus a correction.
-The correction is needed because the noise is autocorrelated.
-An estimator that weights day $t-2$ is correlated with the noise of day $t$, and that correlation changes the observed error.
-
-\begin{proposition}\label{prop:delta}
-Let $\hat b$ estimate the bias from data through day $t-2$, and let $y = b_{\mathrm{target}} + \varepsilon_{\mathrm{target}}$ be the target.
-If the noise has mean zero and is independent of $b$, then
-\begin{equation}
-\Delta^2 = \mathrm{E}\big[(\hat b - y)^2\big] - \mathrm{Var}(\varepsilon_{\mathrm{target}}) + 2\,\mathrm{Cov}(\hat b, \varepsilon_{\mathrm{target}}).
-\end{equation}
-\end{proposition}
-
-\begin{proof}
-Write $\hat b - y = (\hat b - b_{\mathrm{target}}) - \varepsilon_{\mathrm{target}}$ and square it.
-The cross term is $-2\,\mathrm{E}[(\hat b - b_{\mathrm{target}})\varepsilon_{\mathrm{target}}]$, and the independence of $b$ and $\varepsilon$ reduces it to $-2\,\mathrm{Cov}(\hat b, \varepsilon_{\mathrm{target}})$.
-\end{proof}
-
-The noise variance and covariance come from the autocovariance of $x$ minus the seasonal curve, over the test years.
-Its slow part is a quadratic in the lag, fitted over lags 15 to 90 days and extended to short lags, and the noise autocovariance is what remains at lags up to 14 days.
-A bootstrap over the 8 test years gives the standard errors.
-
-The method recovers a known $\Delta$ on synthetic data.
-The synthetic series have a known bias with an annual cycle and a slow autoregressive part, plus autocorrelated noise, over 30 realisations.
-Across all 56 estimator and target rows, the recovered $\Delta^2$ differs from the exact value by $-0.0041$ to $+0.0004$, and the largest $|z|$ is 2.5.
-The bootstrap standard errors are about 20\% too small.
-
-\subsubsection{Estimators compared}
-
-Three estimators share one form.
-Write $\mathrm{curve}(t)$ for the seasonal curve on day $t$, a harmonic fit described in Section~\ref{sec:taumethod}.
-Write $x_{t-k}-\mathrm{curve}(t-k)$ for the departure of day $t-k$ from it.
-Then
-\begin{equation}
-\hat b_t = \mathrm{curve}(t) + \sum_{k \ge 2} w_k \,\big(x_{t-k} - \mathrm{curve}(t-k)\big),
-\end{equation}
-and the estimators differ only in how the weights $w_k$ are set.
-
-\begin{itemize}
-  \item \textbf{Curve + EWMA.} The weights decay as $w_k \propto 2^{-k/h}$, an exponentially weighted moving average (EWMA) with half-life $h$ days. The half-life $h = 30$ days is picked from a grid on the test years, so its $\Delta$ is slightly optimistic. The other estimators did not see the test years when their settings were chosen.
-  \item \textbf{Kalman.} The departure is modelled as a slow first-order autoregressive part plus short-memory noise, with the variances fitted by likelihood on the training years. Its steady-state weights decay geometrically, like an EWMA.
-  \item \textbf{BLUP.} The weights come from the measured covariance of the departures. This is the best linear unbiased predictor (BLUP), the standard form of best linear prediction (kriging).
-\end{itemize}
-
-Earlier work uses the EWMA and the Kalman filter for bias correction.
-The US National Centers for Environmental Prediction correct weather forecasts with an average of past errors that has the form of our EWMA without the curve \cite{cui2012}.
-Delle Monache et al.\ track the bias of wind-speed forecasts with a Kalman filter that has an adaptive gain \cite{dellemonache2011}.
-M\"obius et al.\ correct German day-ahead load forecasts with a rolling 12-month hour-of-week mean plus a seasonal autoregressive moving-average remainder \cite{mobius2025}.
-De Vilmarest and Goude run a Kalman filter on the coefficients of a load regression, not on a bias \cite{devilmarest2022}.
-Delle Monache et al.\ and de Vilmarest and Goude compute a model-based variance of their estimate, but they do not check it against the realised error.
-None of the four works measures $\Delta$, the realised sd of $\hat b - b$.
-
-Table~\ref{tab:track} compares them with six other estimates.
-Zero estimates no bias.
-The curve alone uses the seasonal curve.
-The month last year takes the same calendar month one year earlier.
-The trailing 30 is the mean of the last 30 days.
-The estimate reg30 is the curve plus a fitted multiple of the last 30 days' departure.
-The estimate reg3 adds the departure of days 31 to 90 and last year's annual departure.
-
-\begin{table}[htbp]
-\centering
-\small
-\begin{tabular}{l r r r r}
-\toprule
-estimator & (i) zones & (i) NYCA & (ii) zones & (ii) NYCA \\
-\midrule
-zero & $1.081 \pm 0.065$ & $1.130 \pm 0.069$ & $1.072 \pm 0.065$ & $1.118 \pm 0.063$ \\
-curve & $0.450 \pm 0.056$ & $0.271 \pm 0.062$ & $0.444 \pm 0.054$ & $0.270 \pm 0.057$ \\
-month last year & $0.371 \pm 0.019$ & $0.307 \pm 0.039$ & $0.372 \pm 0.014$ & $0.339 \pm 0.032$ \\
-trailing 30 days & $0.243 \pm 0.011$ & $0.233 \pm 0.019$ & $0.293 \pm 0.011$ & $0.310 \pm 0.021$ \\
-reg30 & $0.226 \pm 0.017$ & $0.189 \pm 0.036$ & $0.251 \pm 0.015$ & $0.202 \pm 0.034$ \\
-reg3 & $0.222 \pm 0.017$ & $0.189 \pm 0.054$ & $0.245 \pm 0.016$ & $0.206 \pm 0.052$ \\
-curve + EWMA 30 & $0.200 \pm 0.017$ & $0.146 \pm 0.029$ & $0.221 \pm 0.015$ & $0.168 \pm 0.030$ \\
-Kalman & $0.214 \pm 0.016$ & $0.150 \pm 0.043$ & $0.252 \pm 0.013$ & $0.168 \pm 0.041$ \\
-BLUP & $0.222 \pm 0.021$ & $0.162 \pm 0.040$ & $0.235 \pm 0.017$ & $0.176 \pm 0.037$ \\
-\bottomrule
-\end{tabular}
-\caption{Estimation sd $\Delta$ of the bias, in error sds, for target (i), the day, and target (ii), the 30-day mean. The zones column pools the 11 zones, and standard errors are from the year bootstrap.}
-\label{tab:track}
-\end{table}
-
-\subsubsection{Estimation sd by estimator}
-
-The curve plus a 30-day EWMA gives $\Delta$ of 0.200 for the zones and 0.146 for the NYCA on target (i), and 0.221 and 0.168 on target (ii).
-Pooled over the zones, $\Delta$ is 0.183 without MHKVL, which has the largest $\Delta$ at 0.327.
-Each of these is below the 0.34 sd of the one-year change of $b$ from Section~\ref{sec:steps}.
-Kalman and BLUP are within 0.04 of the EWMA on every column of Table~\ref{tab:track}.
-The month last year alone gives 0.371 for the zones, which is 0.171 above the curve plus EWMA.
-The curve plus EWMA also beats the curve alone (0.450) and the trailing 30 days alone (0.243) for the zones.
-
-Last year's offset adds nothing once recent departures are in.
-Reg3 adds last year's annual departure and the days 31 to 90 to reg30, and its $\Delta$ is 0.222 against 0.226 for the zones and 0.189 against 0.189 for the NYCA on target (i).
-
-A single day is dominated by noise.
-For target (i), the mean squared error of the curve plus EWMA is 0.567 for the zones, and 0.531 of that is the noise variance of the day.
-The remaining 0.036 includes the estimation error and the covariance correction.
-
-\subsubsection{Correlation between zones}
-
-The estimation errors of two zones are correlated, and the correlation sets how well the bias of a region of several zones can be known.
-The correlation of a pair is its error covariance divided by the product of the two sds, after the noise correction.
-Over the 55 pairs, the ratio of this correlation to the correlation of the hourly forecast errors is $1.11 \pm 0.19$ for the curve plus EWMA and $1.04 \pm 0.19$ for Kalman.
-A distance and size fit of the form of Section~\ref{sec:sizeterm} gives $\kappa$ of $616 \pm 413$ MW and a decay length of $305 \pm 317$ km.
-The forecast errors give 522 MW and 263 km.
-The fit is consistent with the forecast errors', but the data do not identify it, since $R^2$ is 0.24.
-
-The zones reproduce the NYCA's own $\Delta$.
-At a constant scale per series, the 11 zones with the size-model correlations give 0.162, against the NYCA's own 0.164, for the curve plus EWMA.
-Bias estimation errors can therefore be modelled with the same correlation as the forecast errors, scaled by $\Delta$.
-
-\subsubsection{By hour block}
-\label{sec:hourblock}
-
-A bias tracked separately for each 4-hour block has a smaller error $\Delta$ than the whole-day tracker.
-The target is the mean error of day $t$ in one of six blocks, which begin at local hours 0, 4, \dots, 20 (target (i) of Section~\ref{sec:track}).
-The block curve plus a 30-day EWMA of the block's own departures gives $\Delta$ of 0.255 for the zones and 0.236 for the NYCA.
-The whole-day tracker gives 0.312 and 0.286 on the same target.
-Here $\Delta$ is in units of the sd of the block's errors in the calendar month.
-Section~\ref{sec:track} instead uses the sd of the whole-day errors in that month.
-
-Table~\ref{tab:hourblock} compares five estimators.
-All use data through day $t-2$ and the rolling-origin design of Section~\ref{sec:track}.
-\begin{itemize}
-\item \textbf{(a) Whole-day tracker.} The curve plus a 30-day EWMA of the whole-day series, applied as the same MW bias in every block.
-\item \textbf{(b) Block curve, whole-day EWMA.} A seasonal curve fitted for each block, plus the whole-day EWMA departure.
-\item \textbf{(c) Block curve, block EWMA.} The block curve plus an EWMA of that block's own departures.
-\item \textbf{(d) Rolling mean.} The mean of the block over the last 91 days, with no seasonal curve.
-\item \textbf{(e) Block curve, Kalman level.} The block curve plus the whole-day Kalman level.
-\end{itemize}
-
-\begin{table}[htbp]
-\centering
-\small
-\begin{tabular}{l r r}
-\toprule
-estimator & zones & NYCA \\
-\midrule
-(c) block curve + block EWMA 30 & 0.255 & 0.236 \\
-(e) block curve + Kalman level & 0.305 & 0.301 \\
-(b) block curve + whole-day EWMA 30 & 0.306 & 0.311 \\
-(a) whole-day curve + EWMA 30 & 0.312 & 0.286 \\
-(d) block rolling mean, 91 days & 0.343 & 0.408 \\
-\bottomrule
-\end{tabular}
-\caption{$\Delta$ of the tracked block bias for target (i), in block-sd units.}
-\label{tab:hourblock}
-\end{table}
-
-The gain comes from the departures specific to each block.
-Estimator (b) uses the block curve but the whole-day departure, and it is no better than (a).
-The paired difference in $\Delta^2$ between (c) and (a) is $-0.0320 \pm 0.0074$ for the zones and $-0.0258 \pm 0.0094$ for the NYCA.
-The rolling mean (d) is worse than (a) and has no seasonal curve.
-
-\subsubsection{Single hours}
-\label{sec:singlehour}
-
-Tracking each hour separately gains little over tracking 4-hour blocks.
-Here $\Delta$ is the rms error of the tracked bias against the true bias, in units of that hour's sd for the calendar month (Section~\ref{sec:track} gives the full definition).
-Pooled over the 24 hours, the best single-hour tracker has $\Delta$ of 0.269 for the zones and 0.257 for the NYCA.
-The block tracker (c), scored on single-hour targets instead of block means, has 0.281 and 0.267.
-
-The design is the same as for blocks, with the $\pm$ values from a bootstrap over years (Section~\ref{sec:biasdesign}).
-Table~\ref{tab:singlehour} compares seven estimators of four kinds, (a), (c), (f) and (h).
-The letters follow Section~\ref{sec:hourblock}, where (a) and (c) are defined.
-\begin{itemize}
-\item \textbf{(f) Hour curve, own EWMA.} A seasonal curve fitted for each hour, plus an EWMA of that hour's own departures with a half-life of 14, 30, 60 or 90 days.
-\item \textbf{(h) Hour curve, pooled EWMA.} The hour curve plus a 30-day EWMA of the departure pooled over neighbouring hours, with Gaussian weights in circular hour distance and a bandwidth of $b$ hours.
-\end{itemize}
-
-\begin{table}[htbp]
-\centering
-\small
-\begin{tabular}{l r r r r}
-\toprule
- & \multicolumn{2}{c}{$\Delta$} & \multicolumn{2}{c}{$\Delta^2$ minus (c)} \\
-estimator & zones & NYCA & zones & NYCA \\
-\midrule
-(h) pooled EWMA 30, $b=1$ & 0.269 $\pm$ 0.020 & 0.257 $\pm$ 0.031 & $-0.0063 \pm 0.0011$ & $-0.0050 \pm 0.0018$ \\
-(f) own EWMA 30 & 0.270 $\pm$ 0.019 & 0.257 $\pm$ 0.031 & $-0.0059 \pm 0.0012$ & $-0.0054 \pm 0.0019$ \\
-(c) block EWMA 30 & 0.281 $\pm$ 0.019 & 0.267 $\pm$ 0.032 & 0 & 0 \\
-(f) own EWMA 14 & 0.280 $\pm$ 0.014 & 0.274 $\pm$ 0.020 & $-0.0007 \pm 0.0039$ & $+0.0039 \pm 0.0061$ \\
-(f) own EWMA 60 & 0.289 $\pm$ 0.024 & 0.270 $\pm$ 0.042 & $+0.0046 \pm 0.0034$ & $+0.0014 \pm 0.0062$ \\
-(f) own EWMA 90 & 0.305 $\pm$ 0.025 & 0.284 $\pm$ 0.047 & $+0.0142 \pm 0.0050$ & $+0.0095 \pm 0.0103$ \\
-(a) whole-day EWMA 30 & 0.335 $\pm$ 0.022 & 0.316 $\pm$ 0.039 & $+0.0335 \pm 0.0079$ & $+0.0283 \pm 0.0102$ \\
-\bottomrule
-\end{tabular}
-\caption{Pooled $\Delta$ of the tracked single-hour bias, in hour-sd units, and the paired difference in $\Delta^2$ from (c).}
-\label{tab:singlehour}
-\end{table}
-
-The pooled EWMA (h) and the own-hour EWMA (f) with a 30-day half-life are equally good.
-Both beat the block tracker (c), with a paired $\Delta^2$ difference of $-0.0063 \pm 0.0011$ for (h) in the zones.
-The whole-day tracker (a) is worse than (c) by $0.0335 \pm 0.0079$ for the zones.
-
-\begin{figure}[htbp]
-\centering
-\includegraphics{../results/nyiso_bias_tracking/fig_hour_delta.pdf}
-\caption{Bias error $\Delta$ by hour of day for the day (a), block (c) and hour (h) trackers, with the zones pooled and the NYCA shown with $\pm 1$ standard error. The day tracker is worst at night and in the early morning.}
-\label{fig:biashour}
-\end{figure}
-
-Figure~\ref{fig:biashour} shows the pattern.
-At hours 2 to 4 in the zones, the day tracker has $\Delta$ of about 0.44, against 0.28 for the other trackers.
-
-A synthetic check with a known hour shape recovers $\Delta$ 1.9 to 3.4\% below the exact value for (a), (c), (f) with a 30-day half-life, and (h).
-The offset is nearly the same for these four estimators, so it cancels in the differences between them.
-
-\subsubsection{Design of the hour trackers}
-\label{sec:biasdesign}
-
-This subsubsection states how the block and hour results above were computed, so that they can be reproduced from the text.
-The data are those of Section~\ref{sec:track}: the hourly forecast errors in MW of the 11 NYISO zones and the NYCA total, 2015 to 2025, with days of fewer than 20 hours missing.
-The hours are local hours, and a block is four consecutive hours.
-\begin{itemize}
-\item \textbf{Trackers.} Tracker (a) uses the whole-day departure from its curve.
-Tracker (c) uses the block's departures, and tracker (f) uses the hour's own departures, each from its own curve.
-Tracker (h) is the hour curve plus a 30-day EWMA of departures pooled over neighbouring hours.
-The pooling weights are Gaussian in the circular distance between hours, with bandwidth $b$ hours.
-\item \textbf{Units.} The sd that sets the unit is the rms over years of the within-month-year sd of the block's (or hour's) errors, for each calendar month.
-Section~\ref{sec:track} uses the sd of the whole-day errors instead, and Table~\ref{tab:hourunits} converts between the two.
-\item \textbf{Seasonal curve.} Each block or hour has its own curve.
-The curve is a least-squares fit to the years before the test year.
-The fit uses a constant and two annual harmonics, which are the sine and cosine of the day of year and of twice the day of year.
-\item \textbf{EWMA.} An exponentially weighted average of the departures from the curve, with weights that halve every 30 days in the best trackers.
-The average uses days through $t-2$.
-\item \textbf{Kalman level.} Tracker (e) filters the whole-day departure with a local-level model.
-The level follows a persistent AR(1) process and the noise follows an AR(2) process.
-The variances are fitted on the years before the test year by maximising the Whittle likelihood, which compares the series' spectrum with the model's.
-\item \textbf{Noise correction.} The $\Delta^2$ of each block or hour comes from Proposition~\ref{prop:delta}.
-The noise autocovariance is estimated per block or hour, jointly with the series each estimator draws on (its own, the whole day's, the block's, or the neighbouring hours').
-\item \textbf{Pooling.} Pooled values average $\Delta^2$ over the six blocks or 24 hours, and over the 11 zones, and then take the root.
-\item \textbf{Bootstrap.} The $\pm$ values are standard errors from 1000 resamples of the 8 test years (2018 to 2025), with the same resampled years for every block, hour and estimator, so paired differences use matched resamples.
-The seeds are 20261221 for blocks and 20261231 for hours.
-\item \textbf{Synthetic check.} The block check simulates 20 realisations of 4 series over 2015 to 2025 (seeds 20261222 to 20261241), and the hour check simulates 12 realisations of 3 series (seeds 20261232 to 20261243).
-Each series has a known bias made of an annual shape that varies by block or hour, a common slow level (AR(1), time scale 120 days, sd 0.35), and slow departures specific to each block (AR(1), 60 days, sd 0.15) or hour (60 days, sd 0.12), plus AR(2) noise across days.
-The exact $\Delta$ is the root mean square, over test days, of the estimator's error against the simulated bias, which is known, in units of the series' sd.
-The recovered $\Delta$ is the one that Proposition~\ref{prop:delta} gives from the simulated data alone, and the two are compared.
-The bootstrap sizes are 100 (blocks) and 50 (hours).
-\end{itemize}
-The scripts are \texttt{experiments/nyiso\_bias\_hourblock.py} and \texttt{nyiso\_bias\_hour.py}, with results in \texttt{results/nyiso\_bias\_tracking/}.
-
-\subsubsection{Units of the hour tracker}
-
-The tables above give $\Delta$, the rms error of the bias estimate in units of the hour's error sd.
-Here $\Delta_{\mathrm{MW}}$ is the same rms error in MW, divided by a stated sd.
-Table~\ref{tab:hourunits} converts $\Delta$ to day-sd and whole-record units, so that the hour-level bias error can be compared with the day-level one.
-The best single-hour tracker (h) has $\Delta_{\mathrm{MW}}$ of 0.234 for the zones and 0.210 for the NYCA in whole-record sd units, against 0.243 and 0.220 for the block tracker (c).
-The sd$_\mathrm{hour}$ is the sd of the errors at one hour of the day within one calendar month.
-The sd$_\mathrm{day}$ is the sd of the errors over all hours of the day within one calendar month.
-The whole-record sd is the sd of the hourly errors over all years and months.
-Multiplying by sd$_\mathrm{hour}$ / sd$_\mathrm{day}$ and then sd$_\mathrm{day}$ / whole-record sd converts hour-sd units to whole-record units.
-
-\begin{table}[htbp]
-\centering
-\small
-\begin{tabular}{l r r r r}
-\toprule
- & \multicolumn{2}{c}{all hours} & \multicolumn{2}{c}{hours 16--19} \\
- & zones & NYCA & zones & NYCA \\
-\midrule
-sd$_\mathrm{hour}$ / sd$_\mathrm{day}$ & 0.964 & 0.955 & 1.103 & 1.134 \\
-sd$_\mathrm{day}$ / whole-record sd & 0.924 & 0.951 & 0.924 & 0.951 \\
-$\Delta_{\mathrm{MW}}$ / sd$_\mathrm{day}$, (h) & 0.252 $\pm$ 0.017 & 0.221 $\pm$ 0.027 & 0.296 $\pm$ 0.024 & 0.221 $\pm$ 0.048 \\
-$\Delta_{\mathrm{MW}}$ / whole-record sd, (h) & 0.234 $\pm$ 0.016 & 0.210 $\pm$ 0.026 & --- & --- \\
-$\Delta_{\mathrm{MW}}$ / whole-record sd, (c) & 0.243 $\pm$ 0.016 & 0.220 $\pm$ 0.027 & --- & --- \\
-$\Delta_{\mathrm{MW}}$ / whole-record sd, (a) & 0.280 $\pm$ 0.019 & 0.258 $\pm$ 0.033 & --- & --- \\
-\bottomrule
-\end{tabular}
-\caption{Month-sd ratios and $\Delta_{\mathrm{MW}}$ for the tracked single-hour bias, all hours and the evening.}
-\label{tab:hourunits}
-\end{table}
-
-In the evening, the zones have a larger $\Delta_{\mathrm{MW}}$ for (h) in day-sd units, 0.296 for hours 16 to 19 against 0.252 over all hours.
-The NYCA has 0.221 in both.
-In the zones, the hour sd in those hours is 1.103 times the day sd, against 0.964 over all hours.
-The larger sd explains most of the rise in $\Delta_{\mathrm{MW}}$ from 0.252 to 0.296 in day-sd units.
-
-\subsection{Tracking the spread and the correlation}
-\label{sec:spreadtrack}
-
-How well can an operator know the current spread of the forecast errors and the correlation between zones from recent data?
-The spread is known to a relative error of about 0.11 to 0.12, and the correlation is tracked barely better than a one-year-old value.
-
-Let $s$ be the sd of the day's errors about the tracked bias, relative to the calendar month's sd.
-Then $\Delta_s$ is the sd of the error of the estimate of $\log s$, at fixed scale.
-So $\Delta_s$ is the relative error of the sd.
-The tracked quantity for a pair of zones is the Fisher $z$ of the day's correlation, $z = \operatorname{arctanh} r$.
-The error $\Delta_z$ of that quantity is converted to correlation units as $\Delta_\rho = \Delta_z (1 - \rho^2)$, with $\rho$ the pair's hourly correlation.
-Both use the method and target (i) of Section~\ref{sec:track}, with the same estimators.
-
-\subsubsection{Daily observation}
-
-Which daily value of the spread can be tracked?
-The daily observation of $\log s$ is $y = \tfrac12 \log$ of the day's mean squared standardised error.
-The alternative is the squared-error value $(\varepsilon^2-1)/2$, with $\varepsilon$ the standardised error, used for the standard errors of Section~\ref{sec:acfse}.
-Its mean excess kurtosis is 449, against 0.06 for $y$ (\texttt{results/nyiso\_spread\_tracking/summary.md}).
-A few days with errors of 5 to 10 sd then dominate every mean squared error.
-With a 60-day EWMA, the $\Delta$ of $(\varepsilon^2-1)/2$ is 0.158 for the zones, against 0.111 for $y$.
-The noise in $y$ has variance 0.223 and lag-1 autocorrelation 0.276.
-
-\subsubsection{Spread estimators}
-
-Which estimator tracks the spread best?
-A plain EWMA with a 60-day half-life is best, and a seasonal curve does not help (Table~\ref{tab:spread}).
-The EWMAs with half-lives of 30 and 90 days are within 0.003 of the best $\Delta_s$ for the zones.
-All three are below 0.146, the sd of the one-year change of $\log s$.
-
-\begin{table}[htbp]
-\centering
-\small
-\begin{tabular}{l r r r r}
-\toprule
-estimator & (i) zones & (i) NYCA & (ii) zones & (ii) NYCA \\
-\midrule
-zero & 0.278 & 0.298 & 0.274 & 0.291 \\
-curve & 0.180 & 0.178 & 0.173 & 0.167 \\
-trailing 30 & 0.142 & 0.139 & 0.150 & 0.144 \\
-EWMA 30 & 0.113 & 0.119 & 0.116 & 0.119 \\
-EWMA 60 & 0.111 & 0.123 & 0.109 & 0.118 \\
-curve + EWMA 60 & 0.118 & 0.125 & 0.118 & 0.121 \\
-Kalman & 0.124 & 0.131 & 0.128 & 0.137 \\
-\bottomrule
-\end{tabular}
-\caption{$\Delta_s$ of the tracked spread, for targets (i) and (ii).}
-\label{tab:spread}
-\end{table}
-
-\subsubsection{Correlation tracking}
-
-Does tracking the Fisher $z$ of a pair's daily correlation beat last year's correlation?
-Barely.
-The best estimator, the curve plus a 90-day EWMA, gives $\Delta_\rho$ of 0.102 for target (i).
-The one-year change of $\rho$ has sd 0.112.
-The EWMA with a 60-day half-life gives 0.113, which is no better than the one-year change.
-
-\subsubsection{Correlation between errors}
-
-Are the tracking errors of different zones correlated?
-Yes.
-For the spread, the pooled correlation is $0.308 \pm 0.151$ for the 60-day EWMA, and the 55 pairs average 0.338.
-The errors of the $\rho$ tracker have correlation 0.33 between pairs for the curve plus a 90-day EWMA.
-The correlations show no clear dependence on distance or zone size, so no model of distance or size is needed.
-
-\subsubsection{NYCA consistency}
-
-Does tracking the 11 zones separately imply the NYCA's own $\Delta_s$?
-Yes.
-The zone spreads and correlations imply a NYCA $\Delta_s$ of $0.108 \pm 0.037$, against the NYCA's own $0.123 \pm 0.033$.
-The remaining gap of $0.015 \pm 0.011$ is not significant.
-
-The NYCA log sd depends on the zone sds and on the correlations between zones, so its tracking error has three parts (Table~\ref{tab:nycaspread}).
-The first is the error of the zone spreads alone, $0.080 \pm 0.034$, with each zone weighted by its share of the NYCA error variance and the errors at their measured correlations.
-That value is below the zones' pooled 0.111 because the zone errors are only partly correlated, so they partly cancel.
-The second is the tracking error of the correlations.
-The third is the covariance between the spread-tracking errors and the correlation-tracking errors.
-The parts add in $\Delta^2$ (last column) to a first-order approximation of the NYCA log sd, and their sum is the implied $\Delta_s$ of 0.108.
-Computing the NYCA sd directly from the tracked spreads and correlations gives $0.126 \pm 0.039$, close to the NYCA's own 0.123.
-
-\begin{table}[htbp]
-\centering
-\small
-\begin{tabular}{l r r}
-\toprule
-part & $\Delta$ & $\Delta^2$ \\
-\midrule
-zone spreads & 0.080 & 0.00642 \\
-correlations & 0.051 & 0.00261 \\
-covariance of the two & 0.050 & 0.00255 \\
-sum of parts, first order & 0.108 & 0.01157 \\
-NYCA own, measured & 0.123 & 0.01502 \\
-\bottomrule
-\end{tabular}
-\caption{Parts of the NYCA's $\Delta_s$ from the zone spreads and correlations.}
-\label{tab:nycaspread}
-\end{table}
-
-\subsubsection{One year left out}
-
-Does one year drive these results?
-For the NYCA spread, 2020 does.
-Without it, the NYCA $\Delta_s$ for target (i) falls from 0.123 to 0.090, while the zones' value moves from 0.111 to 0.102.
-Dropping any other year gives 0.110 to 0.132 for the NYCA.
-For comparison, the bias tracker is not driven by one year: the NYCA $\Delta$ of the curve plus 30-day EWMA on target (i) stays between 0.126 and 0.156 when one year is left out, against 0.146 with all years.
-
-\subsubsection{Spread by block}
-
-Tracking the spread separately for each 4-hour block beats the whole-day tracker for the zones, and only marginally for the NYCA.
-The daily observation for a block is $y = \tfrac12 \log$ of the mean squared error in the block's hours, about the tracked block bias and in units of the block's sd for the month.
-The block curve plus a 90-day EWMA of $y$ gives $\Delta_s$ of 0.126 for the zones and 0.136 for the NYCA, pooled over the six blocks (Table~\ref{tab:spreadhour}).
-The whole-day tracker with a 60-day half-life gives 0.150 and 0.147 on the same targets.
-The paired difference in $\Delta_s^2$ is $-0.0066 \pm 0.0027$ for the zones and $-0.0029 \pm 0.0019$ for the NYCA.
-Without 2020, the zones' values are 0.117 for the block tracker and 0.146 for the whole-day tracker.
-The between-zone correlation $\bar r$ of the tracking errors is 0.334 for the block tracker and 0.427 for the whole-day tracker.
-
-\begin{table}[htbp]
-\centering
-\small
-\begin{tabular}{l l r r r r}
-\toprule
-target & tracker & zones & NYCA & $\Delta_s^2$ diff. & $\bar r$ \\
-\midrule
-block & block EWMA 90 & 0.126 $\pm$ 0.021 & 0.136 $\pm$ 0.025 & $-0.0066 \pm 0.0027$ & 0.334 $\pm$ 0.126 \\
-block & whole-day EWMA 60 & 0.150 $\pm$ 0.022 & 0.147 $\pm$ 0.026 & 0 & 0.427 $\pm$ 0.095 \\
-hour & block EWMA 60 & 0.140 $\pm$ 0.021 & 0.140 $\pm$ 0.031 & $-0.0035 \pm 0.0030$ & 0.301 $\pm$ 0.105 \\
-hour & whole-day EWMA 60 & 0.152 $\pm$ 0.025 & 0.143 $\pm$ 0.036 & 0 & 0.375 $\pm$ 0.101 \\
-\bottomrule
-\end{tabular}
-\caption{$\Delta_s$ of the tracked spread for target (i), pooled over six blocks or 24 hours. The $\Delta_s^2$ difference is from the whole-day tracker, for the zones.}
-\label{tab:spreadhour}
-\end{table}
-
-\subsubsection{Spread by single hour}
-
-Tracking the spread of single hours adds nothing to tracking blocks.
-On single-hour targets, the best hour trackers give $\Delta_s$ of 0.139 to 0.140 for the zones, the same as the block EWMA with a 60-day half-life (0.140) in Table~\ref{tab:spreadhour}.
-Against the whole-day tracker's 0.152, the block tracker's paired difference is $-0.0035 \pm 0.0030$, which is not significant.
-One hour's observation $\tfrac12 \log \varepsilon^2$ has noise variance 1.274, which is 51 times the variance of the slowly varying log spread, against 22 for a block observation and 10 for a whole-day observation.
-Single-hour values are therefore noisy, and only the pooled values are reliable.
-
-\begin{figure}[htbp]
-\centering
-\includegraphics{../results/nyiso_spread_tracking/fig_hour_delta.pdf}
-\caption{Spread error $\Delta_s$ by block (6 blocks, left) and by hour (24 hours, right), zones pooled, with negative $\Delta^2$ clipped to 0. The block tracker beats the whole-day tracker modestly, and the hour tracker matches the block tracker.}
-\label{fig:spreadhour}
-\end{figure}
-
-Figure~\ref{fig:spreadhour} shows the comparison, but the two panels use different targets.
-The left panel scores block EWMA 90 on block targets, with $\Delta_s$ of 0.126.
-The right panel scores block EWMA 60 on hour targets, where it and the hour tracker (hour EWMA 180) both give 0.140.
-
-\subsubsection{Design of the spread trackers}
-\label{sec:spreaddesign}
-
-The data, the lag of 2 days, the test years 2018 to 2025 and the noise correction are those of the bias trackers (Sections~\ref{sec:track} and~\ref{sec:biasdesign}).
-\begin{itemize}
-\item \textbf{Observation.} The spread $s$ is the sd of the error $z$ defined below, and $y$ is a noisy observation of $\log s$.
-For a block, $y = \tfrac12 \log \bar{z^2}$, where $\bar{z^2}$ is the mean of $z^2$ over the block's four hours.
-Here $z$ is the hourly error minus the tracked bias of the same block, in units of the block's sd for the month.
-For a single hour, $y = \tfrac12 \log z^2$ with the hour's own sd and tracked bias, and $|z|$ floored at 0.001 so that the logarithm is finite.
-The tracked bias is the best bias tracker of Sections~\ref{sec:hourblock} and~\ref{sec:singlehour}: the block curve plus a 30-day block EWMA, or the hour curve plus a 30-day EWMA pooled over neighbouring hours with bandwidth 1 hour.
-\item \textbf{Offset.} The mean of $y$ is $\log s$ plus a constant, because the log of a mean of one to four squares sits below the log of its mean.
-For a single hour with Gaussian $z$ the constant is $\tfrac12(\psi(\tfrac12) + \log 2)$, where $\psi$ is the digamma function.
-The errors are not exactly Gaussian or independent, so the constant is fitted instead, on the years from 2016 to the year before the test year, which an operator could do.
-\item \textbf{Estimators.} An EWMA of $y$ with half-life 30, 60, 90 or 180 days, over the block's own $y$ (the block containing the hour, for hour targets), the hour's own $y$, or the $y$ of neighbouring hours with Gaussian weights of bandwidth 1 hour.
-\item \textbf{Pooling and correlation.} Pooled $\Delta_s^2$ averages over the targets and the zones before the root.
-The correlation $\bar r$ is the mean off-diagonal over the mean diagonal of the zones' $\Delta_s^2$ matrix.
-\item \textbf{Bootstrap.} The $\pm$ values come from 1000 resamples of the 8 test years (seed 20261241), the same for every target.
-One extra row repeats the pooled value without the test year 2020, to show how much that year affects it.
-\item \textbf{Synthetic check.} Ten realisations of 3 series with no bias and a known hour-dependent spread (seeds 20261242 to 20261251, bootstrap size 50).
-The log spread of hour $h$ is $0.1\cos(2\pi h/24) + 0.05\sin(2\pi h/24)\cos(\text{season})$ plus three slow AR(1) terms with a 60-day time scale.
-The terms are common to all hours (sd 0.15, correlation 0.3 across series), specific to the block (sd 0.06) and specific to the hour (sd 0.06).
-\end{itemize}
-The script is \texttt{nyiso\_spread\_hour.py} in \texttt{experiments/}.
-The results are in \texttt{results/\allowbreak nyiso\_\allowbreak spread\_\allowbreak tracking/}.
-
-\subsubsection{Check on the hour trackers}
-
-A synthetic check simulates ten realisations with a known hour-dependent spread and no bias.
-The recovered $\Delta_s^2$ minus the exact value is $-0.0014 \pm 0.0012$ for blocks and $-0.0032 \pm 0.0017$ for hours, where the exact $\Delta_s^2$ for hours is 0.0263.
-So $\Delta_s$ is about 6\% low at hour resolution.
-The bootstrap standard error is about 20\% low, so the $\pm$ values here are understated by about 20\%.
-
-\subsection{Tail weight and skew tracking}
-\label{sec:shapetrack}
-
-Neither the tail weight $1/\nu$ (estimated in Section~\ref{sec:tailweight}) nor the skew parameter $g$ is tracked better from recent data than by its long-run value.
-The best tracker, a 365-day EWMA, beats the long-run value by no more than 2.1 standard errors.
-Most of the variation in the daily observations is noise, so the long-run values suffice.
-Section~\ref{sec:case118} carries forward $\Delta_{1/\nu} = 0.045$ with between-zone correlation $\bar r = 0.24$, and $\Delta_g = 0.029$ with $\bar r = 0.48$.
-The tracked $\Delta_{1/\nu}$ is 0.0464, and the synthetic check below suggests that it may be up to about 15\% high, so Section~\ref{sec:case118} uses 0.045.
-Both parameters are dimensionless, at fixed mean and sd.
-
-\subsubsection{Daily observation}
-
-The daily observation is $y_d = p_0 + \bar\imath_d$.
-Here $p_0$ is the parameter's value in the fit to all hours of all years, and $\bar\imath_d$ is the day's mean of the hourly influence terms.
-One step of refitting the skew-$t$ model from the all-years fit makes each day's contribution additive, and $\bar\imath_d$ is that day's contribution.
-A weighted mean of $y$ over a set of days is therefore the one-step refit on those days.
-Averaged over a calendar year, the one-step value has correlation 0.993 with the full refit for $1/\nu$ and 0.994 for $g$.
-The rms differences are 0.0084 and 0.0031.
-The daily noise variance is 100 to 300 times the variance of the parameter's true month-to-month variation, and the excess kurtosis of $y$ is 639 for $1/\nu$ and 37 for $g$.
-
-\subsubsection{Estimation sd}
-
-Table~\ref{tab:shapetrack} gives $\Delta$ for the 30-day mean of each parameter (target (ii)), pooled over the 11 zones.
-The noise is estimated after centring $y$ on a local 61-day mean (the next subsubsection gives the steps).
-Then $\Delta^2$ is the mean squared error minus that noise plus twice the covariance of the estimate with the target noise, as in Proposition~\ref{prop:delta}.
-The long-run value and the 365-day EWMA are within 0.003 of each other for both parameters.
-The paired difference in $\Delta^2$ from the long-run value is $-0.00010 \pm 0.00012$ for $1/\nu$ (0.8 standard errors) and $-0.00012 \pm 0.00006$ for $g$ (2.1 standard errors).
-The all-years value uses the future and so is a hindsight bound.
-It is 0.0444 for $1/\nu$ and 0.0290 for $g$.
-For $g$, the all-years value of 0.0290 matches the EWMA value of 0.0289.
-
-\begin{table}[htbp]
-\centering
-\small
-\begin{tabular}{l l r r r}
-\toprule
-parameter & estimator & $\Delta$, zones & $\Delta^2$ minus long-run & $\bar r$ \\
-\midrule
-$1/\nu$ & long-run & 0.0475 $\pm$ 0.0090 & 0 & 0.21 $\pm$ 0.17 \\
-$1/\nu$ & EWMA 365 & 0.0464 $\pm$ 0.0086 & $-0.00010 \pm 0.00012$ & 0.24 $\pm$ 0.18 \\
-$1/\nu$ & all years (hindsight) & 0.0444 $\pm$ 0.0097 & $-0.00028 \pm 0.00007$ & 0.23 $\pm$ 0.21 \\
-$g$ & long-run & 0.0310 $\pm$ 0.0036 & 0 & 0.43 $\pm$ 0.14 \\
-$g$ & EWMA 365 & 0.0289 $\pm$ 0.0043 & $-0.00012 \pm 0.00006$ & 0.48 $\pm$ 0.17 \\
-$g$ & all years (hindsight) & 0.0290 $\pm$ 0.0041 & $-0.00012 \pm 0.00006$ & 0.43 $\pm$ 0.14 \\
-\bottomrule
-\end{tabular}
-\caption{$\Delta$ of the tracked tail weight $1/\nu$ and skew $g$ for the 30-day mean, with the paired difference in $\Delta^2$ from the long-run value.}
-\label{tab:shapetrack}
-\end{table}
-
-The year-to-year change of the parameters agrees with Table~\ref{tab:shapetrack}.
-The sd of the one-year change of $1/\nu$ is $0.0382 \pm 0.0110$, which is within what sampling noise alone could produce (Section~\ref{sec:tailfloor}).
-For $g$, the sd of the one-year change is $0.0130 \pm 0.0052$, also within what sampling noise could produce.
-The change of $1/\nu$ between seasons, $0.0576 \pm 0.0143$, is larger than sampling noise could produce.
-
-\subsubsection{Settings of the shape tracker}
-
-The data are the hourly errors of the 11 zones and the NYCA total, 2015 to 2025, standardised within each series, season-year and 4-hour block by that cell's mean and sd.
-The reference $\theta_0$ is the skew-$t$ maximum-likelihood fit to all hours of a series, which for the NYCA gives $\nu = 7.79$ and $g = +0.0213$.
-The design is the rolling origin of Section~\ref{sec:track}, with data through day $t-2$ and test years 2018 to 2025.
-\begin{itemize}
-\item \textbf{Estimators.} The long-run value is the mean of $y$ over all days from 2015 through day $t-2$.
-The others are trailing means over 90, 180 or 365 days and EWMAs with half-lives of 30 to 365 days.
-\item \textbf{Noise.} The noise autocovariance $\gamma(d)$ of $y$ feeds the correction of Proposition~\ref{prop:delta}, and it is taken to be zero at lags $|d| > 14$ days.
-The residual $r(t)$ is $y(t)$ minus the mean of $y$ over the $L = 61$ days centred on $t$.
-Subtracting a window mean changes the covariances, so the covariance of $r(t)$ and $r(t+h)$ at lag $h$ equals $\gamma(h) - \tfrac1L\sum_d \gamma(d) - \tfrac1{L^2}\sum_d |d-h|\,\gamma(d)$, with the sums over $|d| \le 14$.
-The observed residual covariances at lags $h = 0, \dots, 14$ give 15 linear equations, which are solved for $\gamma(0), \dots, \gamma(14)$.
-The window is the shortest with $L \ge 4\cdot 14 + 1$, so that every window covers the noise memory of both days.
-Slow variation of the parameter inside the window is counted as noise, which lowers $\Delta$ slightly.
-The bias trackers instead fit a quadratic in the lag to the autocovariance at lags 15 to 90 days, take that as the slow part, and call what remains at shorter lags the noise.
-This is the quadratic slow part, and it is too noisy for $y$, so it appears only as a comparison below.
-\item \textbf{Bootstrap.} The $\pm$ values are from 1000 resamples of the 8 test years (seed 20261221).
-\item \textbf{Synthetic check.} The seeds are 20261222 to 20261251, one per replicate, and the bootstrap size is 100.
-The simulated errors and their recovery are described in the next subsubsection.
-\end{itemize}
-The script is \texttt{nyiso\_shape\_tracking.py} in \texttt{experiments/}.
-The results are in \texttt{results/\allowbreak nyiso\_\allowbreak shape\_\allowbreak tracking/}.
-
-\subsubsection{Check on synthetic data}
-
-A synthetic check simulates 30 replicates of 11 series of skew-$t$ errors with slowly varying $1/\nu$ and $g$.
-The tail weight is $1/\nu_t = 0.13 + 0.025\cos(\text{season})$ plus an AR(1) term with a 180-day time scale and sd 0.03.
-The skew is $g_t = 0.01$ plus an AR(1) term with a 365-day time scale and sd 0.015.
-The slow terms are correlated 0.4 across series.
-The simulated errors are not standardised, so the true parameters are known exactly.
-For $g$, the recovered $\Delta^2$ matches the exact value.
-For $1/\nu$, the recovered $\Delta$ is 0.0441 against an exact 0.0382 for the long-run value, which is about 15\% high.
-The centring window is the span of days around each day whose mean is removed before the noise is estimated.
-The tracked $\Delta_{1/\nu}$ depends on it: it is 0.046 with the 61-day window, 0.052 with 121 days and 0.039 with 241 days, and 0.032 with the quadratic slow part used for the bias.
-
-\subsection{Bias at every hour}
-
-Over all zones and days, the actual load exceeds the forecast at every hour of the day, including the night (Table~\ref{tab:biashour}).
-The bias is 2.07\% to 2.76\% of load over all hours, 2.55\% to 3.24\% in winter and 1.44\% to 2.34\% in summer.
-Solar generation is zero at night, so behind-the-meter solar does not explain the night-time bias.
-These data cannot show whether the bias is a real under-forecast or comes from a difference in how the two series are defined.
-The model of Section~\ref{sec:errormodels} treats it as a bias parameter whatever its cause.
-
-\begin{table}[htbp]
-\centering
-\small
-\begin{tabular}{l r r r}
-\toprule
-hours (local) & all year (\%) & winter (\%) & summer (\%) \\
-\midrule
-00--02 & 2.49 & 2.73 & 2.09 \\
-03--05 & 2.71 & 3.01 & 2.27 \\
-06--08 & 2.76 & 3.02 & 2.34 \\
-09--11 & 2.30 & 2.72 & 1.53 \\
-12--14 & 2.39 & 2.81 & 1.65 \\
-15--17 & 2.57 & 3.24 & 1.70 \\
-18--20 & 2.33 & 2.82 & 1.69 \\
-21--23 & 2.07 & 2.55 & 1.44 \\
-\bottomrule
-\end{tabular}
-\caption{Bias by 3-hour block, total error over total actual load, all zones, in \% of load.}
-\label{tab:biashour}
-\end{table}
+% Each part lives in its own file under errors/ so it can be revised separately.
+\input{errors/intro}
+\input{errors/variation}
+\input{errors/zones}
+\input{errors/hour_tail}
+\input{errors/track_bias}
+\input{errors/track_other}
 
 \section{Parameter uncertainty on 118 buses}
 \label{sec:case118}
@@ -3328,6 +1869,7 @@ It uses the tracking errors of Section~\ref{sec:track} as the sizes of the param
 The NYISO results enter only through those tracking errors and the zone sds that set the base model.
 In the IEEE 118-bus network, parameter error exceeds sampling error after a few tens of samples, both for the mean price at a bus and for a tail probability.
 Bias dominates the parameter error at the seven buses of Section~\ref{sec:buses} and at all 117 buses whose price moves (Section~\ref{sec:allbuses}).
+Section~\ref{sec:grids} computes the sensitivity intervals and the shedding probability on the New York and Texas grids.
 
 \subsection{Setup}
 
@@ -3340,14 +1882,14 @@ The tail probability is a number between 0 and 1.
 \begin{definition}
 The \emph{input sd} $\sigma_I$ is the sd of $Q(\theta)$ over $\theta \sim N(\theta_0, \Sigma_\theta)$, with no linearisation.
 The ``I'' stands for input, since $\theta$ is an input of the simulation \cite{song2014}.
-The \emph{delta band} $B = \sqrt{g^\top \Sigma_\theta g}$, with $g = \nabla_\theta Q(\theta_0)$, is the first-order approximation of $\sigma_I$.
+The \emph{delta interval} $B = \sqrt{g^\top \Sigma_\theta g}$, with $g = \nabla_\theta Q(\theta_0)$, is the first-order approximation of $\sigma_I$.
 The \emph{sample sd} $\sigma_Q$ is the sd at $\theta_0$ of one Monte Carlo sample of the statistic's integrand.
 The integrand is $\lambda_j$ for the mean price and the indicator $\lambda_j > c$ for the tail probability.
 The \emph{crossover size} is $n^* = (\sigma_Q / \sigma_I)^2$, the sample size at which the Monte Carlo sd $\sigma_Q/\sqrt{n}$ equals $\sigma_I$.
 \end{definition}
 
-The delta band $B$ and the input sd $\sigma_I$ can differ.
-The delta band treats $Q$ as a straight line in $\theta$ over the parameter error.
+The delta interval $B$ and the input sd $\sigma_I$ can differ.
+The delta interval treats $Q$ as a straight line in $\theta$ over the parameter error.
 The input sd $\sigma_I$ draws parameters, simulates the full model at each draw and measures the spread of the results.
 The \emph{gap} is $\sigma_I^2 - B^2$, and the \emph{gap ratio} is $\sigma_I / B$.
 A gap ratio above 1 means the linear approximation understates the parameter uncertainty.
@@ -3387,8 +1929,8 @@ The ``same'' rule keeps $\Delta_z$ unchanged on every bus pair and is used only 
 
 The bias error uses $\Delta_b = 0.23$, the zones' all-hours value of 0.234 in whole-record sd units (Table~\ref{tab:hourunits}) rounded to two digits.
 The zones are the right input because the buses are sub-zone areas, averaging 43 MW of load (4242 MW over 99 buses) against 321 to 5804 MW for the NYISO zones.
-The NYCA value 0.210 would scale the bias band to 0.91 of its value.
-The synthetic check of Section~\ref{sec:singlehour} recovered $\Delta$ 1.9 to 3.4\% below the exact value for (a), (c), (f) with a 30-day half-life, and (h), so the bias band may be low by a similar share.
+The NYCA value 0.210 would scale the bias interval to 0.91 of its value.
+The synthetic check of Section~\ref{sec:singlehour} recovered $\Delta$ 1.9 to 3.4\% below the exact value for (a), (c), (f) with a 30-day half-life, and (h), so the bias interval may be low by a similar share.
 
 The spread and correlation errors come from tracking zone and zone-pair series (Section~\ref{sec:spreadtrack}), with single-hour targets for the spread.
 
@@ -3429,10 +1971,10 @@ The buses fall into three groups by the $R^2$ of a linear regression of the bus 
 \item \textbf{Congestion buses} 112, 89 and 103 have $R^2$ of 0.04 to 0.23, so total load explains little of their price.
 \end{itemize}
 At buses 49, 10, 75, 106 and 112 the tail event is the same set of price regions, the two regions of highest total load, with probability about 4\%.
-Those five buses therefore share one band for the tail event.
+Those five buses therefore share one interval for the tail event.
 Bus 89's tail event, $P(\lambda_{89} > 27.25)$, has probability 3.0\%.
 Bus 103 has no upper tail: its price is at its top level in 96.5\% of samples and drops below it in the other 3.5\%.
-Its event is therefore $P(\lambda_{103} > 28) \approx 0.965$, and its band equals that of the drop.
+Its event is therefore $P(\lambda_{103} > 28) \approx 0.965$, and its interval equals that of the drop.
 The detailed runs use one system bus, bus 49, which has the largest price sd of the three system buses (3.33 \$/MWh).
 Its tail event is $P(\lambda_{49} > 35)$, the shared high-load event.
 
@@ -3464,15 +2006,17 @@ Each draw gets 1000 error samples, so each model has 1,000,000 samples, and each
 Plain sampling finds 2,828 regions under Student-$t$ errors, 1,398 of them visited once.
 It finds 2,776 regions under skew-$t$ errors, 1,378 of them visited once.
 The probability of a region is its sample count divided by 1,000,000, so the floor is $10^{-6}$, one sample in a million.
-\item \textbf{Importance sampling.} Importance sampling draws the samples from a different distribution than the model and corrects each sample by a weight.
-Here 10\% of the samples come from the model itself and 90\% from one of 21 variants, each with heavier tails ($1/\nu$ raised by 0.2) at the buses of one way load shedding can happen, which is a single bus or a small group.
+\item \textbf{Importance sampling.} Importance sampling draws the samples from a different distribution from the model and corrects each sample by a weight.
+Here 5\% of the samples come from the model itself and 95\% from one of 21 variants.
+Each variant is a component of the mixture of Section~\ref{sec:isshed}, with heavier tails ($1/\nu$ raised by 0.27) at the buses of one way load shedding can happen.
+A way is a single bus or a small group of buses.
 These ways are found beforehand from the network and the forecast, without sampling.
-Variant $m$ is chosen with probability proportional to the square root of the model's probability of its shedding event.
+Variant $m$ is chosen with probability proportional to the model's probability of its shedding event.
 There are 1,000,000 samples per model, using the same parameter draws as plain sampling.
 The weight is the model's density divided by the mixture's density.
 ``IS weighted'' is the sum of the weights of a region's samples divided by 1,000,000.
 ``IS frequency'' is the region's sample count divided by 1,000,000, which shows where the mixture puts its samples.
-The full description comes with the load-shedding results.
+The full description is in Section~\ref{sec:isshed}.
 \item \textbf{Left panels.} Each series is ranked by its own probabilities.
 The most common region holds 18\% of the probability.
 From about rank 10 to rank 1000, the probability falls roughly as $\text{rank}^{-1.8}$.
@@ -3481,25 +2025,27 @@ The Student-$t$ and skew-$t$ curves are almost the same.
 From plain sampling, 10\% of the probability is left after $k = 14$, 1\% after about 250, and 0.1\% after about 1,800.
 \item \textbf{Agreement.} Plain sampling and the weighted estimate agree down to $10^{-6}$.
 Below one sample in a million only importance sampling resolves regions.
-There are about 1,000 such regions (1,011 under Student-$t$ errors, 980 under skew-$t$), with probabilities down to about $10^{-12}$, and together they hold only 0.07\% of the probability.
+There are about 1,100 such regions, 1,088 under Student-$t$ errors and 1,084 under skew-$t$.
+Their weighted probabilities go down to about $10^{-18}$.
+Together they hold only 0.06\% of the probability.
+The few regions below $10^{-11}$ lie below the plotted range.
 \end{itemize}
 
 \subsection{Estimators}
 
-Three estimators of the band are compared: the delta method, nested sampling, and nested sampling with a control variate.
+Three estimators of the interval are compared: the delta method, nested simulation, and nested simulation with a control variate.
 The delta method estimates $B$, and the two nested estimators estimate $\sigma_I$ directly.
 Each estimate is in the unit of its statistic, \$/MWh for the mean price and a probability for the tail event.
 The detailed runs use bus 49 and $c = 35$ \$/MWh (Section~\ref{sec:busselect}).
 
 \subsubsection{Delta method}
 
-The delta method needs the gradient $g = \nabla_\theta Q(\theta_0)$.
+The delta method \cite{cheng2004} uses $B^2 \approx g^\top \Sigma_\theta g$ and needs the gradient $g = \nabla_\theta Q(\theta_0)$.
 The likelihood-ratio estimator of Section~\ref{sec:sampling} estimates $g$ from samples at $\theta_0$ and the scores of the parameters.
 The score of a sample is the derivative of its log density with respect to each parameter, at $\theta_0$.
 The estimate $\hat g$ is the mean over samples of the score times the sample's value of $Q$.
 The covariance $\hat V_{\hat g}$ is the sample covariance of those products divided by the number of samples.
 No further OPF solves are needed, because each sample already carries its value of $Q$.
-The band then satisfies $B^2 \approx g^\top \Sigma_\theta g$.
 The estimated gradient $\hat g$ has sampling noise, and the noise inflates $\hat g^\top \Sigma_\theta \hat g$.
 
 \begin{proposition}\label{prop:band}
@@ -3511,15 +2057,15 @@ For a random vector $\hat g$ with mean $g$, $\E[\hat g^\top \Sigma_\theta \hat g
 The last term is $\operatorname{tr}(\Sigma_\theta V_{\hat g})$.
 \end{proof}
 
-The corrected band is therefore $\hat B^2 = \hat g^\top \Sigma_\theta \hat g - \operatorname{tr}(\Sigma_\theta \hat V_{\hat g})$, where $\hat V_{\hat g}$ is the estimated covariance matrix of $\hat g$.
+The corrected interval is therefore $\hat B^2 = \hat g^\top \Sigma_\theta \hat g - \operatorname{tr}(\Sigma_\theta \hat V_{\hat g})$, where $\hat V_{\hat g}$ is the estimated covariance matrix of $\hat g$.
 
-\subsubsection{Nested sampling}
+\subsubsection{Nested simulation}
 
-Nested sampling draws $N_\theta = 1000$ parameter vectors $\theta_k$ from the Gaussian with covariance $\Sigma_\theta$.
+Nested simulation draws $N_\theta = 1000$ parameter vectors $\theta_k$ from the Gaussian with covariance $\Sigma_\theta$.
 It rejects draws with a negative spread or a correlation matrix that is not positive definite.
 Rejection changes the sampled law slightly, but no draw was rejected in the nested runs.
 For each draw, it takes $R = 1000$ samples and records their mean $\bar Q_k$ and variance $s_k^2$.
-The nested band is $\sigma_I^2 = \operatorname{Var}_k(\bar Q_k) - \overline{s_k^2}/R$.
+The nested interval is $\sigma_I^2 = \operatorname{Var}_k(\bar Q_k) - \overline{s_k^2}/R$.
 The second term removes the sampling noise of each $\bar Q_k$.
 
 \subsubsection{Samples per draw}
@@ -3537,6 +2083,9 @@ Suppose the draw means $\bar Q_k$ are approximately normal, so that the sample v
 Suppose also that the within-draw variance is the same $\sigma_Q^2$ in every draw, and that a draw costs nothing beyond its samples.
 Then the variance of the nested estimate $\hat\sigma_I^2$ is approximately $2(\sigma_I^2 + \sigma_Q^2/R)^2/N_\theta$, and for fixed $N = N_\theta R$ this variance is smallest at $R^* = \sigma_Q^2/\sigma_I^2 = n^*$.
 \end{proposition}
+
+Sun, Apley and Staum \cite{sun2011} give the optimal inner sample size in general.
+Our $R^*$ is the Gaussian, constant-variance case of their result.
 
 The derivation has five steps.
 \begin{itemize}
@@ -3612,9 +2161,9 @@ The Gaussian runs of Section~\ref{sec:case118results} are seeded 20268100 (param
 The all-bus runs have base seeds 20268000 (Gaussian), 20269000 (Student-$t$) and 20270000 (skew-$t$).
 \item \textbf{Control variate.} The standard errors of $\sigma_I$ come from 2000 bootstrap resamples of the draws.
 \item \textbf{Crossover size.} The definition is $n^* = (\sigma_Q/\sigma_I)^2$, and it is estimated two ways.
-The delta-band estimate $n^* = (\sigma_Q/B)^2$ replaces $\sigma_I$ by $B$, so it overstates the definition by the factor $(\sigma_I/B)^2$.
+The delta-interval estimate $n^* = (\sigma_Q/B)^2$ replaces $\sigma_I$ by $B$, so it overstates the definition by the factor $(\sigma_I/B)^2$.
 The estimate $n^*_{\mathrm{CV}} = (\sigma_Q/\sigma_I)^2$ uses the $\sigma_I$ of the control-variate run.
-In the tables, ``$n^*$'' is the delta-band estimate, and ``nested'' and ``control variate'' use the $\sigma_I$ of the plain and control-variate nested runs.
+In the tables, ``$n^*$'' is the delta-interval estimate, and ``nested'' and ``control variate'' use the $\sigma_I$ of the plain and control-variate nested runs.
 The sd $\sigma_Q$ is that of the 100,000 samples of the delta run, for the price or for its indicator.
 \item \textbf{Gap ratio.} The gap ratio is $\sigma_I/B$, with $\sigma_I$ from the control-variate run.
 Its standard error is the ratio times $\sqrt{(\mathrm{se}_{\sigma_I}/\sigma_I)^2 + (\mathrm{se}_B/B)^2}$, which treats $\sigma_I$ and $B$ as independent.
@@ -3663,7 +2212,7 @@ Both ratios use the bias-only and all-groups $B$ rows of Table~\ref{tab:case118r
 \subsubsection{Tail gap}
 \label{sec:tailgap}
 
-For the tail probability, nested sampling gives a larger band than the delta method.
+For the tail probability, nested simulation gives a larger interval than the delta method.
 With bias errors only, the control-variate $\sigma_I$ is $0.02198$ against $B = 0.0202$, a gap ratio of 1.09.
 The gap $\sigma_I^2 - B^2$ is $7.53 \times 10^{-5} \pm 2.8 \times 10^{-5}$ with bias errors only and $1.02 \times 10^{-4} \pm 4.4 \times 10^{-5}$ with all groups, in units of probability squared.
 The mean price shows no such gap, since $\sigma_I^2 - B^2$ is $-0.00723 \pm 0.01$ with bias errors only and $-0.00507 \pm 0.011$ with all groups, in (\$/MWh)$^2$.
@@ -3716,14 +2265,14 @@ For the mean price, the shift is $0.06186 \pm 0.024$ \$/MWh, which is 0.2\% of $
 \subsection{Error shape and other buses}
 \label{sec:buses}
 
-Tail weight and skew change the parameter band by at most 7\% of its Gaussian value, and bias dominates the band at every bus tested (Figure~\ref{fig:bandgroups}).
+Tail weight and skew change the parameter interval by at most 7\% of its Gaussian value, and bias dominates the interval at every bus tested (Figure~\ref{fig:bandgroups}).
 The figure covers the seven buses of Section~\ref{sec:busselect}, each with its mean price and its tail probability.
-The delta bands in this section, including the 7\%, the 0.17 and the 3\%, come from 100,000 samples at $\theta_0$ and are precise to about 1.5\% (se).
+The delta intervals in this section, including the 7\%, the 0.17 and the 3\%, come from 100,000 samples at $\theta_0$ and are precise to about 1.5\% (se).
 
 \begin{figure}[htbp]
 \centering
 \includegraphics{../results/case118_buses/fig_band_groups.pdf}
-\caption{Tail and skew bands are at most 0.17 of the total delta band, so they add at most 3\% to its square. The left panel shows each group's band over the total on a log scale, and the right panel shows the total band under Student-$t$ and skew-$t$ errors relative to the Gaussian band, and the Gaussian nested $\sigma_I$ ($\pm 1$ se, 1000 parameter draws) relative to its own delta band.}
+\caption{Tail and skew intervals are at most 0.17 of the total delta interval, so they add at most 3\% to its square. The left panel shows each group's interval over the total on a log scale, and the right panel shows the total interval under Student-$t$ and skew-$t$ errors relative to the Gaussian interval, and the Gaussian nested $\sigma_I$ ($\pm 1$ se, 1000 parameter draws) relative to its own delta interval.}
 \label{fig:bandgroups}
 \end{figure}
 
@@ -3733,13 +2282,13 @@ The groups add in quadrature, so the left-panel ratios are not shares and do not
 \item \textbf{Tail and skew.} The tail group and the skew group, both in the skew-$t$ model, add little because the price at the system buses depends on total load.
 At bus 49 total load is a sum of 99 weakly correlated errors and is nearly Gaussian whatever the marginal shape.
 \item \textbf{Bias and spread.} Bias dominates at every bus.
-For the mean price, spread is second and is relatively larger at congestion buses, at about half the bias band at bus 112, two-thirds at bus 103 and a tenth at bus 49.
-For the tail probabilities, the spread band is about 0.6 to 0.7 of the bias band at every bus.
+For the mean price, spread is second and is relatively larger at congestion buses, at about half the bias interval at bus 112, two-thirds at bus 103 and a tenth at bus 49.
+For the tail probabilities, the spread interval is about 0.6 to 0.7 of the bias interval at every bus.
 \item \textbf{Gap at congestion buses.} The delta method is exact within about 1\% at the system buses 10 and 75, with gap ratios 0.993 and 0.996 for the mean price.
 It runs 6 to 9\% low for the tail probabilities and for the mean price at the congestion buses 112 and 103, with gap ratios 1.064 to 1.080 for the tail probabilities and 1.066 and 1.090 for the two mean prices.
 The tail probabilities at buses 49, 10, 75, 106 and 112 are one event, the system peak, so they are one result, and buses 89 and 103 are the other two events.
 Each of these gaps is 1.5 to 2.3 se, where the z values are on the variances $\sigma_I^2$ and $B^2$.
-The crossover size $n^*$ from the delta band is therefore 13 to 19\% too large for the tail probabilities and the congestion-bus mean prices (Table~\ref{tab:busnstar}).
+The crossover size $n^*$ from the delta interval is therefore 13 to 19\% too large for the tail probabilities and the congestion-bus mean prices (Table~\ref{tab:busnstar}).
 The gap ratio for the mean price at bus 89 is 0.967, slightly below 1.
 \end{itemize}
 
@@ -3758,7 +2307,7 @@ Bus & mean price & tail probability \\
 103 & 78 / 65 / 65 & 72 / 63 / 64 \\
 \bottomrule
 \end{tabular}
-\caption{Crossover size $n^*$ from the delta band, nested $\sigma_I$ and control variate, for the Gaussian model.}
+\caption{Crossover size $n^*$ from the delta interval, nested $\sigma_I$ and control variate, for the Gaussian model.}
 \label{tab:busnstar}
 \end{table}
 
@@ -3795,9 +2344,9 @@ The crossover size $n^*$ is 23 to 24 at the median bus.
 \item \textbf{Tail events.} The median gap ratio is 1.06 to 1.10, and it grows as the event gets rarer.
 Under Gaussian errors it is 1.08 for events near 4\%, 1.18 for events near 1\% and 1.38 for the 0.3\% event $P(\lambda_{26} > 25.7456)$ at buses 26, 29, 39 and 54.
 The delta method therefore runs low, and its $n^*$ is too large by the factor $(\sigma_I/B)^2$.
-The nested value with the control variate is the one to use, 55 to 65 at the median event and 174 to 185 at the 0.3\% event, against 64 to 73 and 331 to 430 from the delta band (Table~\ref{tab:allbus}).
+The nested value with the control variate is the one to use, 55 to 65 at the median event and 174 to 185 at the 0.3\% event, against 64 to 73 and 331 to 430 from the delta interval (Table~\ref{tab:allbus}).
 \item \textbf{Shedding outliers.} The mean price at bus 112 has a gap ratio of 1.62 under Student-$t$ errors, which comes from load shedding (Section~\ref{sec:shedding}).
-Under skew-$t$ errors the same price has the largest $n^*$ of any bus mean, 3010 from the delta band and 2668 with the control variate, because a few shed samples inflate $\sigma_Q$.
+Under skew-$t$ errors the same price has the largest $n^*$ of any bus mean, 3010 from the delta interval and 2668 with the control variate, because a few shed samples inflate $\sigma_Q$.
 \end{itemize}
 
 \begin{table}[!htbp]
@@ -3815,15 +2364,15 @@ Student-$t$ & 0.978 & 23 & 24 & 1.104 & 71 & 59 & 426 & 174 \\
 Skew-$t$ & 0.981 & 23 & 24 & 1.063 & 73 & 65 & 430 & 185 \\
 \bottomrule
 \end{tabular}
-\caption{Medians over the 117 bus means and over the tail events of the gap ratio $\sigma_I/B$ and the crossover size $n^*$, from the delta band and with the control variate ($n^*_{\mathrm{CV}}$), and the two sizes for the 0.3\% event.}
+\caption{Medians over the 117 bus means and over the tail events of the gap ratio $\sigma_I/B$ and the crossover size $n^*$, from the delta interval and with the control variate ($n^*_{\mathrm{CV}}$), and the two sizes for the 0.3\% event.}
 \label{tab:allbus}
 \end{table}
 
 \subsubsection{Error shape}
 
-Student-$t$ and skew-$t$ errors leave the base value $Q(\theta_0)$ and the gap ratio almost unchanged and shift the band $B$ by a few percent.
+Student-$t$ and skew-$t$ errors leave the base value $Q(\theta_0)$ and the gap ratio almost unchanged and shift the interval $B$ by a few percent.
 Compared bus by bus with the Gaussian run, $Q(\theta_0)$ and $\sigma_I/B$ differ by more than 2 se for at most 7 of the 117 means and 1 of the tail events.
-The band $B$ moves by a median of $+1.1$\% (Student-$t$) and $+1.2$\% (skew-$t$) for the means and by $-5.9$\% and $-6.1$\% for the tail events.
+The interval $B$ moves by a median of $+1.1$\% (Student-$t$) and $+1.2$\% (skew-$t$) for the means and by $-5.9$\% and $-6.1$\% for the tail events.
 The statistics are strongly correlated across buses, so these counts are not independent tests.
 The tail and skew groups add at most 9\% to $B^2$ (Table~\ref{tab:allbusshare}).
 
@@ -3839,7 +2388,7 @@ Skew-$t$ & tail & 0.0000 & 0.0053 \\
 Skew-$t$ & skew & 0.0014 & 0.0866 \\
 \bottomrule
 \end{tabular}
-\caption{Share of the squared delta band $B^2$ from the tail and skew groups, over all statistics.}
+\caption{Share of the squared delta interval $B^2$ from the tail and skew groups, over all statistics.}
 \label{tab:allbusshare}
 \end{table}
 
@@ -3882,6 +2431,378 @@ A few dozen events in the 2,000,000 samples of the two heavy-tailed runs cannot 
 Which buses shed also depends on a handful of draws.
 Estimating that probability or its sensitivity needs importance sampling toward the shedding regions, not more plain draws.
 
+\subsection{Importance sampling for load shedding}
+\label{sec:isshed}
+
+Plain sampling sees shedding too rarely to estimate its probability.
+Table~\ref{tab:shedding} gives a rate of about $3\times10^{-5}$ per sample, and a few dozen events appear in 2,000,000 samples.
+Importance sampling draws the samples from a proposal distribution $q$ that puts more probability on shedding, and corrects each sample with the weight $w = p/q$, where $p$ is the error model.
+The probability of an event $A$ is then estimated by the mean of $w\,\mathbf 1\{\xi \in A\}$ over the samples from $q$.
+This part builds $q$ from the network and the forecast alone, so the construction could be repeated for each day's forecast.
+In this part, ``the model'' is the Student-$t$ or skew-$t$ error model of Section~\ref{sec:case118}, with its Gaussian copula, at one parameter value.
+``Shedding'' means that some bus has the price \$1000/MWh (VOLL).
+Errors $\xi$ are in MW, and prices are in \$/MWh.
+
+\subsubsection{Network scan}
+
+The scan finds the ways shedding can happen before any sampling.
+For each of the 99 loaded buses $j$, it pushes load up from the forecast along two rays, 198 rays in all.
+One ray follows the axis of bus $j$, so only bus $j$'s load changes.
+The other follows the Gaussian conditional mean $\Sigma e_j / \Sigma_{jj}$, where $\Sigma$ is the error covariance, so the other buses move in the way that errors correlated with bus $j$ do on average.
+Each ray runs to 30 standard deviations of bus $j$.
+The \emph{shedding threshold} of a ray is the load increase at bus $j$, in MW, where shedding starts along the ray.
+Along a ray, the exit point of each price region is computed exactly from the region's boundary inequalities, and one OPF solve prices each new region entered.
+The scan takes 318 OPF solves in all, 119 for the axis rays and 199 for the conditional-mean rays.
+
+A ray that reaches shedding leaves the last region without shedding through one facet, which is a boundary plane $a^\top \xi \le \beta$ of that region.
+Because VOLL is above every offer, shedding occurs exactly when the load cannot be served, so the set of errors without shedding is convex.
+Hence the half-space $a^\top \xi \le \beta$ of each exit facet contains the whole set without shedding, and $a^\top \xi > \beta$ implies shedding.
+A \emph{mode} is one distinct exit facet.
+A bus \emph{carries} a facet if it holds at least 5\% of the variance of $a^\top \xi$, treating the buses as independent.
+The probability $P_m$ of mode $m$ under the model is the probability that $a^\top \xi > \beta$ (function \texttt{mode\_probs} in \texttt{experiments/case118\_is.py}).
+For a facet on one bus, $P_m$ is the exact marginal tail beyond the shedding threshold.
+For a facet on several buses, $P_m$ is the larger of two approximations.
+The first is the sum of the single-bus tails over the carrier buses.
+The second is the Gaussian tail of $a^\top\xi$.
+Facets with the same set of carrier buses are grouped into one component $m$, and the component takes the largest $P_m$ among its facets.
+
+The scan finds 33 facets in 21 components.
+Table~\ref{tab:scanmodes} lists the five most probable at the forecast.
+The component at bus 112 is about 34 times as probable as the next one.
+
+\begin{table}[!htbp]
+\centering
+\small
+\begin{tabular}{l l r r}
+\toprule
+Carrier buses & Facets & Distance (sd) & $P_m$ \\
+\midrule
+112 & 1 & 9.36 & $3.0\times10^{-6}$ \\
+34, 35, 36, 43 & 2 & 10.48 & $8.8\times10^{-8}$ \\
+90 & 2 & 14.73 & $6.3\times10^{-8}$ \\
+15, 19, 42 & 3 & 9.30 & $1.6\times10^{-8}$ \\
+78, 79 & 1 & 16.60 & $1.3\times10^{-8}$ \\
+\bottomrule
+\end{tabular}
+\caption{The five most probable shedding components at the forecast under Student-$t$ errors. Distance is the smallest Gaussian distance $\beta/\sqrt{a^\top\Sigma a}$ to a facet of the component, in standard deviations of $a^\top\xi$.}
+\label{tab:scanmodes}
+\end{table}
+
+\subsubsection{Proposal mixture}
+
+The proposal raises the tail weight at the carrier buses of one component at a time.
+Write $1/\nu_i$ for the tail weight of bus $i$'s error distribution, where $\nu_i$ is its degrees of freedom.
+
+\begin{definition}[Defensive mixture]
+Let $c > 0$, $\alpha \in (0,1)$ and $\gamma \ge 0$.
+For component $m$, let $q_m$ be the model with $1/\nu_i$ replaced by $1/\nu_i + c$ at the carrier buses of $m$, and with the skew parameter, spread and copula unchanged.
+Let $\pi_m = P_m^\gamma / \sum_{l} P_l^\gamma$.
+The proposal is
+\[
+  q = (1-\alpha)\,p + \alpha \sum_m \pi_m\, q_m .
+\]
+\end{definition}
+
+A sample from $q$ comes from $p$ with probability $1-\alpha$ and from component $q_m$ with probability $\alpha\pi_m$.
+The weight is $w = p/q$, the ratio of the exact joint densities.
+It includes the copula term, because changing the shape at one bus changes that bus's normal score, which enters the copula density together with the normal score of every bus correlated with it.
+The test file \texttt{tests/test\_importance.py} checks the ratio against a direct evaluation of both densities.
+
+\begin{proposition}
+For every $\xi$ with $p(\xi) > 0$, the weight satisfies $w(\xi) \le 1/(1-\alpha)$.
+\end{proposition}
+\begin{proof}
+Every term in the mixture is nonnegative, so $q(\xi) \ge (1-\alpha)\,p(\xi) > 0$.
+Dividing $p(\xi)$ by this lower bound gives the claim.
+\end{proof}
+The defensive mixture and this weight bound are from Hesterberg \cite{hesterberg1995}.
+
+The importance sampling estimate is unbiased because $q > 0$ wherever $p > 0$.
+The bound matters for a shedding mode that the scan missed.
+That mode gets no component, but its weights still stay at most $1/(1-\alpha)$.
+
+\subsubsection{Choosing the settings}
+
+The production setting is $\alpha = 0.95$, $c = 0.27$ and $\gamma = 1$.
+With $\gamma = 1$, each heavier-tailed component receives samples in proportion to its probability.
+The setting comes from a study of the event that some single bus passes its shedding threshold on the axis ray.
+The exact probability of that event is the sum of the single-bus tails.
+The study draws 1,000,000 samples once from one wide proposal $h$ ($\alpha = 0.95$, $c = 0.32$, $\gamma = 1$; seed 20264800).
+Every candidate setting is then scored by reweighting those same samples, so the settings are compared on the same draws and need no new sampling.
+The score is the gain, the variance of plain sampling divided by the variance of the importance sampling estimate at the same number of samples.
+Standard errors come from a bootstrap over the samples (seed 20264850).
+
+Table~\ref{tab:isalpha} shows the gain by $\alpha$ at $c = 0.27$, and Table~\ref{tab:isc} shows the gain by $c$ at $\alpha = 0.95$.
+At each $\alpha$ in Table~\ref{tab:isalpha}, the best $c$ on the grid of Table~\ref{tab:isc} is 0.27 (the study repeats the $c$ comparison at every $\alpha$; \texttt{experiments/case118\_is\_design\_report.py} prints it).
+From $\alpha = 0.95$ to $\alpha = 0.99$ the gain rises from $52.8 \pm 6.4$ to $55.0 \pm 6.6$, which is 4\% and within the standard errors.
+The weight bound rises over the same range from 20 to 100.
+We therefore keep $\alpha = 0.95$.
+
+\begin{table}[!htbp]
+\centering
+\small
+\begin{tabular}{l r r r r r r}
+\toprule
+$\alpha$ & 0.80 & 0.90 & 0.95 & 0.97 & 0.98 & 0.99 \\
+\midrule
+Gain & $44.7 \pm 5.4$ & $50.1 \pm 6.0$ & $52.8 \pm 6.4$ & $53.9 \pm 6.5$ & $54.5 \pm 6.6$ & $55.0 \pm 6.6$ \\
+\bottomrule
+\end{tabular}
+\caption{Gain of the importance sampling estimate of the shedding probability by $\alpha$, at $c = 0.27$ and $\gamma = 1$.}
+\label{tab:isalpha}
+\end{table}
+
+\begin{table}[!htbp]
+\centering
+\small
+\begin{tabular}{l r r r r r r r}
+\toprule
+$c$ & 0.12 & 0.16 & 0.20 & 0.24 & 0.27 & 0.30 & 0.32 \\
+\midrule
+Gain & $18.0 \pm 2.4$ & $29.6 \pm 3.7$ & $41.4 \pm 5.1$ & $50.4 \pm 6.1$ & $52.8 \pm 6.4$ & $49.4 \pm 6.0$ & $42.3 \pm 5.2$ \\
+\bottomrule
+\end{tabular}
+\caption{Gain of the importance sampling estimate of the shedding probability by $c$, at $\alpha = 0.95$ and $\gamma = 1$.}
+\label{tab:isc}
+\end{table}
+
+\subsubsection{Validation against exact values}
+
+Table~\ref{tab:isvalid} compares importance sampling estimates of tail probabilities with exact values.
+Each row is one event, with its exact probability from the marginal distribution of the model.
+The forecast parameter value is written $\theta_0$.
+The base standard deviation of a bus is the standard deviation of its error at $\theta_0$, in MW.
+For bus 112 it is 7.16 MW.
+The event $x_{112} > a$ sd is that the error at bus 112 exceeds $a$ base standard deviations.
+The scan threshold of a bus is the load increase, in MW, at that bus where shedding starts on the axis ray.
+At bus 112 it is 67.0 MW, which is 9.36 sd.
+Both MW values are from \texttt{results/case118\_is/scan.parquet}.
+``Any scan threshold'' is the event that some bus passes its scan threshold.
+Its exact value in the table is the sum of the single-bus tails.
+That sum bounds the probability of the event from above.
+The gap is the probability that two or more buses pass their thresholds together, which this section does not compute.
+The known case is Student-$t$ errors at $\theta_0$ with spread $s = 1.5$ at every bus, sampled 100,000 times.
+The nested rows use 1000 parameter draws of 1000 samples each, and their event is that $x_{112}$ passes its scan threshold, averaged over the draws.
+Hits is the number of importance sampling samples in the event.
+The score is $z = (\text{estimate} - \text{exact})/\text{se}$.
+
+The estimates are all within about 2 standard errors of the exact values, with $|z| \le 2.04$ in every row.
+At 6 sd, where the exact probabilities are between $6.9\times10^{-5}$ and $9.1\times10^{-4}$ and the hits number 95 to 274, $z$ is positive.
+At 9.36 sd and beyond, the far thresholds, $z$ is negative in every row.
+
+\begin{table}[!htbp]
+\centering
+\small
+\begin{tabular}{l l r r r r}
+\toprule
+Run & Event & Exact & Estimate $\pm$ se & $z$ & Hits \\
+\midrule
+$\theta_0$ Student-$t$ & $x_{112} > 6$ sd & $6.9\times10^{-5}$ & $(7.6 \pm 0.95)\times10^{-5}$ & $+0.76$ & 98 \\
+$\theta_0$ Student-$t$ & $x_{112} > 9.5$ sd & $2.7\times10^{-6}$ & $(2.1 \pm 0.6)\times10^{-6}$ & $-1.13$ & 22 \\
+$\theta_0$ Student-$t$ & $x_{112} > 9.36$ sd & $3.0\times10^{-6}$ & $(2.1 \pm 0.6)\times10^{-6}$ & $-1.69$ & 22 \\
+$\theta_0$ Student-$t$ & any scan threshold & $3.2\times10^{-6}$ & $(2.1 \pm 0.6)\times10^{-6}$ & $-2.04$ & 23 \\
+$\theta_0$ skew-$t$ & $x_{112} > 6$ sd & $9.9\times10^{-5}$ & $(11 \pm 1.4)\times10^{-5}$ & $+0.65$ & 95 \\
+$\theta_0$ skew-$t$ & $x_{112} > 9.5$ sd & $4.5\times10^{-6}$ & $(4.1 \pm 1.1)\times10^{-6}$ & $-0.36$ & 27 \\
+$\theta_0$ skew-$t$ & $x_{112} > 9.36$ sd & $5.0\times10^{-6}$ & $(4.4 \pm 1.1)\times10^{-6}$ & $-0.53$ & 28 \\
+$\theta_0$ skew-$t$ & any scan threshold & $5.4\times10^{-6}$ & $(4.4 \pm 1.1)\times10^{-6}$ & $-0.91$ & 28 \\
+Known case ($s = 1.5$) & $x_{112} > 6$ sd & $9.1\times10^{-4}$ & $(9.4 \pm 0.69)\times10^{-4}$ & $+0.45$ & 274 \\
+Known case ($s = 1.5$) & $x_{112} > 9.5$ sd & $4.8\times10^{-5}$ & $(3.9 \pm 0.6)\times10^{-5}$ & $-1.53$ & 76 \\
+Nested Student-$t$ & $x_{112}$ at threshold & $1.3\times10^{-5}$ & $(1.2 \pm 0.2)\times10^{-5}$ & $-0.63$ & 232 \\
+Nested skew-$t$ & $x_{112}$ at threshold & $2.2\times10^{-5}$ & $(2.1 \pm 0.3)\times10^{-5}$ & $-0.42$ & 196 \\
+\bottomrule
+\end{tabular}
+\caption{Importance sampling estimates of tail probabilities against their exact values.}
+\label{tab:isvalid}
+\end{table}
+
+Misses that all fall on one side would point to bias rather than noise, so the negative signs need an explanation.
+Within each $\theta_0$ model the far-threshold rows share their hits, so $\theta_0$ Student-$t$ counts as one draw (22 to 23 hits) and $\theta_0$ skew-$t$ as one (27 to 28 hits).
+A run of 100,000 samples expects about 32 hits at the scan threshold of bus 112, so the Student-$t$ draw with 22 hits is low.
+The other negative rows are each within ordinary noise: $\theta_0$ skew-$t$ at $-0.36$, $-0.53$ and $-0.91$, the known case at $-1.53$, and the nested rows at $-0.63$ and $-0.42$.
+Count the independent groups: $\theta_0$ Student-$t$, $\theta_0$ skew-$t$, the known case, nested Student-$t$ and nested skew-$t$.
+All five are negative at the far thresholds.
+The pool check below finds deviations of at most about 1.2\% at the far thresholds, with standard errors of 3 to 4\%.
+If the sampler has no bias, each group is negative with probability about 0.5 to 0.55, so all five are negative with probability about 3 to 5\%.
+This treats the five groups as independent, which holds because they use separate samples.
+The outcome is unusual but not implausible as chance.
+
+A separate check tests the sampler for bias without solving any OPF.
+It draws a pool of 5,000,000 samples per model at $\theta_0$ from the production mixture, with the same code as the production runs.
+Table~\ref{tab:isbias} gives the pool estimates for three events at bus 112 and for the any-scan-threshold event, as a ratio to the exact value.
+All pool estimates have $|z| \le 0.71$, and the mean weight is 0.9997 under Student-$t$ errors and 1.0003 under skew-$t$.
+The largest deviation is 1.3\%, at 6 sd, where the standard error is about 1.9\%.
+At the far thresholds the deviations are at most about 1.2\%, against standard errors of 3 to 4\%.
+No bias is detected.
+
+\begin{table}[!htbp]
+\centering
+\small
+\begin{tabular}{l l r r r r r}
+\toprule
+Model & Event & Pool hits & Pool / exact & $z$ & P(run $<$ pool) & P($|z|>2$) \\
+\midrule
+Student-$t$ & 6 sd & 4,782 & $1.002 \pm 0.019$ & $+0.12$ & 0.52 & 0.05 \\
+Student-$t$ & 9.5 sd & 1,528 & $1.004 \pm 0.035$ & $+0.11$ & 0.51 & 0.07 \\
+Student-$t$ & 9.36 sd & 1,586 & $1.004 \pm 0.034$ & $+0.13$ & 0.54 & 0.06 \\
+Student-$t$ & any & 1,617 & $1.011 \pm 0.039$ & $+0.28$ & 0.53 & 0.07 \\
+Skew-$t$ & 6 sd & 5,118 & $0.988 \pm 0.018$ & $-0.71$ & 0.51 & 0.05 \\
+Skew-$t$ & 9.5 sd & 1,629 & $0.996 \pm 0.032$ & $-0.12$ & 0.53 & 0.07 \\
+Skew-$t$ & 9.36 sd & 1,685 & $0.988 \pm 0.032$ & $-0.38$ & 0.51 & 0.07 \\
+Skew-$t$ & any & 1,723 & $1.002 \pm 0.040$ & $+0.06$ & 0.56 & 0.08 \\
+\bottomrule
+\end{tabular}
+\caption{Bias check on a pool of 5,000,000 importance sampling samples per model at $\theta_0$, for events at bus 112 and for any scan threshold. P(run $<$ pool) is the probability that one run of 100,000 samples falls below the pool estimate, and P($|z|>2$) the probability that one run has $|z|>2$.}
+\label{tab:isbias}
+\end{table}
+
+The estimator's distribution over single runs is slightly lopsided, which could push runs below the true value.
+To measure it, each pool sample is counted a random number of times, Poisson distributed with mean $100{,}000/5{,}000{,}000$.
+This builds a resample of about the size of one production run from the pool's samples.
+It is a resample, not a new run.
+In these resamples a run falls below the pool estimate with probability 0.51 to 0.56 rather than 0.5, and its median is 0.97 to 1.00 of the exact value.
+So the asymmetry is slight and does not explain the signs.
+
+The same resamples show that the reported se is slightly too small with about 30 hits.
+A single run has $|z| > 2$ with probability 0.05 to 0.08, against 0.05 if the se were exact.
+
+The single-bus rows for the buses other than 112 show a limit of the proposal.
+Under Student-$t$ errors at $\theta_0$, none of these buses has more than 1 hit, and under skew-$t$ errors none has any.
+The components put almost no samples beyond the thresholds of other buses, so the estimates for those buses are not checked here.
+
+\subsubsection{Shedding probability}
+
+At the forecast parameters, importance sampling resolves a shedding probability of about $10^{-6}$ that plain sampling cannot, and in the nested run it agrees with plain sampling within 1.9 standard errors for both models.
+Table~\ref{tab:isshedres} gives two events.
+The event ``any bus'' is that the price at some bus reaches VOLL (\$1000/MWh), and the event ``bus 112'' is that it does so at bus 112.
+The table also compares importance sampling with plain sampling in the known case of Table~\ref{tab:isvalid}.
+There importance sampling uses 100,000 samples and plain sampling uses 1,000,000.
+The \emph{event ESS} is the effective sample size $(\sum w)^2/\sum w^2$ taken over the shedding samples only.
+At $\theta_0$ the gain is $\hat p(1-\hat p)/(n\,\text{se}^2)$, where $n = 100{,}000$ and $\hat p$ is the importance sampling estimate, or the plain estimate in the known case.
+In the nested run the gain is the variance of the plain estimate divided by the variance of the importance sampling estimate, at the same 1,000,000 samples.
+At $\theta_0$ the plain runs use 100,000 samples, and in the nested run both methods use the same 1000 parameter draws.
+
+\begin{table}[!htbp]
+\centering
+\small
+\begin{tabular}{l l r r r r}
+\toprule
+Run & Event & IS $\pm$ se & Hits / ESS & Gain & Plain (count) \\
+\midrule
+$\theta_0$ Student-$t$ & any bus & $(2.1 \pm 0.6)\times10^{-6}$ & 23 / 13.3 & 64.7 & -- (0) \\
+$\theta_0$ Student-$t$ & bus 112 & $(2.1 \pm 0.6)\times10^{-6}$ & 22 / 13.2 & 64.4 & -- (0) \\
+$\theta_0$ skew-$t$ & any bus & $(4.4 \pm 1.1)\times10^{-6}$ & 28 / 16.1 & 36.4 & -- (1) \\
+$\theta_0$ skew-$t$ & bus 112 & $(4.4 \pm 1.1)\times10^{-6}$ & 28 / 16.1 & 36.4 & -- (1) \\
+Known case & any bus & $(5.8 \pm 0.9)\times10^{-5}$ & 89 / 38.9 & 5.97 & $(5.2 \pm 0.7)\times10^{-5}$ (52) \\
+Nested Student-$t$ & any bus & $(1.6 \pm 0.2)\times10^{-5}$ & 292 / 69.3 & 8.35 & $(2.8 \pm 0.6)\times10^{-5}$ (28) \\
+Nested Student-$t$ & bus 112 & $(1.2 \pm 0.2)\times10^{-5}$ & 232 / 54.6 & 7.84 & $(2.1 \pm 0.5)\times10^{-5}$ (21) \\
+Nested skew-$t$ & any bus & $(2.8 \pm 0.4)\times10^{-5}$ & 263 / 74.3 & 2.22 & $(3.0 \pm 0.5)\times10^{-5}$ (30) \\
+Nested skew-$t$ & bus 112 & $(2.1 \pm 0.3)\times10^{-5}$ & 196 / 65.3 & 1.66 & $(1.6 \pm 0.4)\times10^{-5}$ (16) \\
+\bottomrule
+\end{tabular}
+\caption{Shedding probability by importance sampling (IS) and plain sampling. Hits / ESS is the number of importance sampling samples in the event and their event ESS; the count in parentheses is the number of plain samples in the event, and a dash means the plain run has too few events for an estimate. Gain is the observed gain of the run, not the modelled gain of Table~\ref{tab:issolves}.}
+\label{tab:isshedres}
+\end{table}
+
+The statistic $z$ is the importance sampling estimate minus the plain estimate, in units of the standard error of that difference.
+In the known case the two estimates for any bus agree, with $z = 0.52$.
+The nested Student-$t$ estimate for any bus is below the plain estimate, with $z = -1.87$.
+The other three nested comparisons have $|z| \le 1.64$.
+In the nested Student-$t$ run, 245 of the 1000 parameter draws have a nonzero importance sampling estimate, against 25 for plain sampling.
+Under skew-$t$ errors the counts are 225 and 30.
+
+\subsubsection{Weights and facet check}
+
+Table~\ref{tab:isweights} gives the weight diagnostics.
+The weights stay below the bound of 20.
+The ESS fraction is $(\sum w)^2/(n\sum w^2)$ over all samples, about 0.80 at $\theta_0$ and 0.76 in the nested runs.
+The largest weight is 2.8 at $\theta_0$ and 12.6 in the nested Student-$t$ run, which is closer to the bound of 20.
+
+\begin{table}[!htbp]
+\centering
+\small
+\begin{tabular}{l r r r r}
+\toprule
+Run & ESS fraction & Max weight & Shedding samples & Shedding, no facet violated \\
+\midrule
+$\theta_0$ Student-$t$ & 0.804 & 2.79 & 23 & 0 \\
+$\theta_0$ skew-$t$ & 0.807 & 2.73 & 28 & 0 \\
+Known case & 0.808 & 2.71 & 89 & 0 \\
+Nested Student-$t$ & 0.756 & 12.6 & 292 & 2 \\
+Nested skew-$t$ & 0.765 & 11.4 & 263 & 3 \\
+\bottomrule
+\end{tabular}
+\caption{Weight diagnostics of the importance sampling runs. The last column counts shedding samples that violate none of the scan facets.}
+\label{tab:isweights}
+\end{table}
+
+The facet check tests the convexity argument of Section~\ref{sec:isshed} on the sampled points.
+A scan facet is a boundary plane $a^\top\xi \le \beta$ of the last region without shedding on a scanned ray, and a sample violates it when $a^\top\xi > \beta$.
+By convexity, a sample that violates a scan facet must shed.
+No sample without shedding violates a scan facet, in any of the four runs or in the known case (100,000 samples, 89 shedding).
+In the nested runs, 2 (Student-$t$) and 3 (skew-$t$) shedding samples violate no scan facet.
+Such a sample lies in a shedding region that no scanned ray reached, so it comes from a mode the scan missed.
+The weights of these samples are still at most 20.
+
+\subsubsection{Cost at equal error}
+
+Importance sampling reaches the same standard error as plain sampling faster, with speed-ups of 18.0 and 9.86 at the forecast parameters $\theta_0$ and 2.34 and 1.48 in the nested runs, for the any-bus event.
+Table~\ref{tab:issolves} gives the times.
+Both methods run on the same code (grid quantiles, the region walk and grid-based weights), serially on one process.
+The \emph{gain} $G$ is the plain sampling variance per sample divided by the importance sampling variance per sample.
+Plain sampling needs $G$ times as many samples as the importance sampling run to reach its standard error.
+The \emph{plain time} for $n$ samples is
+\[
+  n \times (\text{draw and look-up time per sample}) + S(n) \times (\text{time per OPF solve}).
+\]
+Here $S(n)$ is the solve curve of the plain run, the cumulative number of OPF solves after $n$ samples, read from its solve log.
+The curve grows about as $n^{0.53}$, and it is extrapolated beyond the length of the plain run.
+The \emph{importance sampling time} includes the scan in full for each run.
+The scan takes 318 OPF solves and 90 quadratic programs.
+It takes 5.1 s.
+The \emph{speed-up} is the plain time divided by the importance sampling time.
+
+\begin{table}[!htbp]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{l r r r r r r}
+\toprule
+Run & Gain, 95\% interval & Samples (M) & Solves & Plain (s) & IS (s) & Speed-up, 95\% interval \\
+\midrule
+$\theta_0$ Student-$t$ & 64.7 (53.4--93.8) & 6.47 & 8,770 & 241 & 13.4 & 18.0 (15.1--25.5) \\
+$\theta_0$ skew-$t$ & 36.4 (28.7--51.8) & 3.64 & 4,785 & 126 & 12.8 & 9.86 (7.93--13.7) \\
+Nested Student-$t$ & 3.95 (3.22--5.27) & 3.95 & 9,553 & 149 & 63.9 & 2.34 (1.96--3.01) \\
+Nested skew-$t$ & 2.32 (1.81--3.35) & 2.32 & 7,062 & 93.5 & 63.3 & 1.48 (1.20--2.02) \\
+\bottomrule
+\end{tabular}
+\caption{Importance sampling (IS) against plain sampling at equal standard error, for the any-bus event.
+Samples (millions), Solves and Plain (s) are what plain sampling needs, with the solves extrapolated.}
+\label{tab:issolves}
+\end{table}
+
+\begin{itemize}
+\item \textbf{Forecast parameters.} Plain sampling found 0 shedding samples under Student-$t$ errors and 1 under skew-$t$ errors in 100,000 samples.
+The gain $G$ therefore uses the binomial variance $\hat p(1-\hat p)$ at the importance sampling estimate $\hat p$.
+Plain sampling needs 6.47 and 3.64 million samples, which is 65 and 36 times the 100,000 samples of the plain runs.
+The plain runs used 940 and 746 solves, and the table extrapolates these to the larger sample sizes.
+Importance sampling used 911 and 834 solves in the sampling itself, in addition to the 318 solves of the scan.
+The scan takes 5.1 s of the importance sampling times of 13.4 s and 12.8 s.
+A scan shared by several runs would therefore raise the speed-ups.
+\item \textbf{Nested runs.} Table~\ref{tab:issolves} uses the modelled gain.
+The \emph{modelled gain} is the plain per-draw variance computed from the importance sampling run, divided by the importance sampling per-draw variance.
+The plain per-draw variance is the binomial within-draw variance plus the between-draw variance of the probability, and both are estimated from the importance sampling run.
+The modelled gain does not rest on the 28 and 30 shedding samples of plain sampling.
+The \emph{observed gain} is the ratio of the paired per-draw variances of the two runs, which use the same parameter draws.
+It gives speed-ups of 4.5 (2.2--8.9) under Student-$t$ errors and 1.4 (0.89--2.5) under skew-$t$ errors.
+Under skew-$t$ errors the observed interval includes 1, and the modelled interval (1.20--2.02) does not.
+The evidence that importance sampling is faster under skew-$t$ errors therefore rests on the modelled gain.
+\item \textbf{Where the time goes.} In the nested runs, importance sampling takes about 34 \textmu s per sample for draw, weights and look-up, against 27 \textmu s for plain sampling.
+It also uses more solves, 4,984 and 4,939 against 4,604 and 4,572 for plain sampling at 1,000,000 samples.
+The larger solve counts suggest that importance sampling enters more regions.
+Plain sampling still needs 3.95 and 2.32 times as many samples.
+Its solve count keeps growing with the samples.
+\end{itemize}
+
 \subsection{Checks and scope}
 
 \subsubsection{Correlation transfer}
@@ -3903,7 +2824,7 @@ The scaled rule is therefore the one used.
 
 The estimators agree with closed forms in a toy problem that needs no OPF.
 The toy uses Gaussian errors at $\theta_0$ and two indicator statistics, $1\{x_{49} > 1.75\,\mathrm{sd}_{49}\}$ for the error at bus 49 and $1\{\sum_i x_i > 1.75\,\mathrm{sd}_{\mathrm{total}}\}$ for the total error, and both statistics have $Q = 0.0401$.
-Each has an exact $Q(\theta)$ and gradient, so the exact delta band $B$ is known.
+Each has an exact $Q(\theta)$ and gradient, so the exact delta interval $B$ is known.
 The likelihood-ratio estimate uses $n = 100{,}000$ samples, and $\sigma_I$ is computed in closed form over 4,000 parameter draws and by a nested run of 1000 draws of 1,000 samples.
 The 8 comparisons are the two statistics with each of the bias, spread and correlation groups and all groups together, of the delta-method $B^2$ with the exact value.
 Each has $|z| \le 1.86$, where $z$ is (estimate $-$ exact value) divided by its standard error, so all agree within 2 se.
@@ -3916,8 +2837,19 @@ Section~\ref{sec:buses} adds Student-$t$ and skew-$t$ errors and six other buses
 Section~\ref{sec:allbuses} covers all 117 buses whose price moves, with 1000 parameter draws for each of the three error models.
 Two dependences are left out of the model: the correlation of $-0.46$ between bias and spread errors in the NYISO data, and the cross term between spread and correlation errors.
 The bias error uses the all-hours $\Delta_b$, while hours 16 to 19 have a larger $\Delta_{\mathrm{MW}}$ (Table~\ref{tab:hourunits}).
-The tracking errors $\Delta$ themselves are uncertain, and every band inherits that uncertainty.
+The tracking errors $\Delta$ themselves are uncertain, and every interval inherits that uncertainty.
 In the synthetic checks the recovered $\Delta$ is 2 to 3\% low for the bias, 3 to 6\% low for the spread, exact for the skew and up to about 15\% high for $1/\nu$.
+Section~\ref{sec:grids} computes the sensitivity intervals of this part on the New York and Texas grids, with importance sampling for shedding.
+
+\section{New York and Texas grids}
+\label{sec:grids}
+
+% Each part lives in its own file under grids/ so it can be written and revised separately.
+\input{grids/setup}
+\input{grids/nested}
+\input{grids/is_method}
+\input{grids/is_ny}
+\input{grids/is_tx}
 
 \bibliographystyle{plain}
 \bibliography{../references}

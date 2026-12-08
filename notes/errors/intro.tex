@@ -1,0 +1,59 @@
+% Section file, input by lmp_sensitivity.tex (Section~\ref{sec:nyiso}).
+
+\section{Measured load-forecast errors}
+\label{sec:nyiso}
+
+This section measures how the parameters of the error model change from year to year.
+The data are 7627 days of NYISO day-ahead load-forecast errors in 11 zones, from March 2005 to February 2026.
+Bias varies most from year to year relative to its estimation error (Section~\ref{sec:variation}).
+The zones, the hours of the day and the seasons each differ in some parameters (Sections~\ref{sec:zones} and~\ref{sec:hourseason}).
+The tail weight $1/\nu$ is estimated by pooling the 21 years of a season (Section~\ref{sec:tailweight}).
+Section~\ref{sec:steps} compares the year-to-year variations with the estimation sd of Section~\ref{sec:estscale}.
+
+\subsection{Data and errors}
+
+The forecast is the NYISO ISO load forecast (\texttt{isolf}) and the actual load is the hourly integrated load (\texttt{palIntegrated}), both from the public archive at \url{http://mis.nyiso.com/public/csv/}.
+The data cover 11 zones from 1 March 2005 to 28 February 2026, which is 7627 complete days.
+The error statistics are in \texttt{results/nyiso\_errors/summary.md}, written by \texttt{experiments/error\_summary.py}.
+The year-to-year analysis of this section is in \texttt{results/nyiso\_params/summary.md}, written by \texttt{experiments/params.py}.
+The zones, in NYISO's codes, are WEST (West), GENESE (Genesee), CENTRL (Central), NORTH (North), MHKVL (Mohawk Valley), CAPITL (Capital), HUDVL (Hudson Valley), MILLWD (Millwood), DUNWOD (Dunwoodie), NYC (New York City) and LONGIL (Long Island).
+Days with a daylight-saving change are dropped.
+
+A season-year is a period of 12 months from March to February, labelled by the year of its March.
+Below, ``year'' means a season-year.
+The season-year 2005/06 runs from March 2005 to February 2006, so the data hold 21 season-years.
+The seasons are winter (December to February), spring (March to May), summer (June to August) and autumn (September to November).
+Each season then lies within one season-year, and every season has 21 years of data.
+The seasons have 1895, 1910, 1932 and 1890 days, in the order winter, spring, summer and autumn.
+Section~\ref{sec:months} compares neighbouring months, including those on either side of a season boundary.
+
+The error at hour $t$ is the actual load minus the day-ahead forecast, in MW.
+The forecast for day $d$ is the one issued at about 07:30 on day $d-1$, so its lead is 16.5 to 40.5 hours.
+The simulations and trackers use only errors through the end of day $d-2$.
+The errors of day $d-1$ are not yet known when the forecast for day $d$ is issued at about 07:30 on day $d-1$.
+A time-stamp check confirms that forecast and actual loads are aligned.
+Shifting the forecast by one hour raises the error sd, averaged over zones, from 4.93\% of mean load at shift 0 to 6.92\% at $-1$ h and 6.14\% at $+1$ h.
+
+\begin{figure}[!t]
+  \centering
+  \includegraphics{fig0_data.pdf}
+  \caption{(a) Actual and day-ahead load in New York City for one week. (b) Density of the standardised errors of all zones and hours on a log scale, with the Gaussian and the fitted Student-$t$.}
+  \label{fig:data}
+  % 1/nu of 0.130 in the bullets: median of the 24 "all zones" season-block values in the pooled tail table of results/nyiso_params/summary.md (what the script plots).
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Forecast and actual.} In panel (a), the day-ahead forecast follows the daily cycle of the actual load, and the error is the gap between the two curves.
+  \item \textbf{Standardised error.} In panel (b), each error has the mean of its cell subtracted and is divided by the sd of its cell, where a cell is one zone, season, year and 4-hour block.
+  \item \textbf{Tails.} The Gaussian density falls below the data beyond about 3 standard deviations.
+  \item \textbf{Fitted Student-$t$.} The Student-$t$ curve has unit variance and a $1/\nu$ of 0.130, the median of the 24 season and block values pooled over zones and years (Section~\ref{sec:tailblock}).
+  \item \textbf{Pooling.} Panel (b) pools all zones and all hours. The quantile--quantile (Q--Q) plots of Section~\ref{sec:tailzone} show how the tails differ by zone and by hour.
+\end{itemize}
+
+Bias is the mean error and sd is the standard deviation of the error, both as a percentage of the zone's mean load.
+Skew and excess kurtosis describe the shape of the error distribution.
+Excess kurtosis is 0 for a Gaussian and is larger when the tails are heavier.
+Hourly errors are strongly autocorrelated.
+Their autocorrelation, averaged over zones, is 0.94 at 1 h, 0.56 at 6 h and 0.46 at 24 h.
+An hour is therefore not an independent sample.
+The standard errors of the whole-sample statistics come from a bootstrap that resamples whole days (200 resamples, seed 20261110).

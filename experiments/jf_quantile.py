@@ -42,7 +42,7 @@ LO, HI = 0.002, 0.45
 K_TIME, R_TIME = 99, 60
 
 LOGC = 0.01
-CHOSEN = dict(lo=0.03, n_shape=40, n_z=201, order=6, c=LOGC)  # = JFGrid defaults
+CHOSEN = dict(lo=0.03, n_shape=40, n_z=201, order=6, c=LOGC)  # = JFGrid defaults before 2026-11-17 (now lo 0.002, N 73, c 0.003)
 GRID_DESIGNS = [  # (label, JFGrid kwargs); u range [0.03, 0.45] (exact below) unless stated
     ("raw T, uniform u, N=40", dict(CHOSEN, c=0.0, standardise="none", transform="none")),
     ("mean/sd, asinh, uniform u, N=40", dict(CHOSEN, c=0.0, standardise="moment")),

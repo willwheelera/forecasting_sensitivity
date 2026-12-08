@@ -12,14 +12,18 @@ The copula term stays because moving a marginal's shape moves that bus's normal 
 
 The normal score z = Phi^-1(F(T)) needs the incomplete beta and dominates the cost. With table=True it comes from a
 per-shape interpolation table (ScoreTable, cached on (nu, g)), worthwhile only when few distinct shapes are reused over
-many samples; the log density stays exact.
+many samples; the log density stays exact. mixture_log_weight_latent (every run since 2026-11-17, fixed or drawn
+shapes) takes the normal scores from the JF quantile grid instead (lmpsens.quantile.GridShapes): the score of the
+model a cell was drawn from is its latent z, the other model's by inverting the grid (Z_at). To reweight the same
+samples to other mixtures (settings studies), latent_p_scores gives p's scores once and mixture_log_weight_reweight
+each other mixture's weights by inverting the grid in every cell.
 """
 
 from functools import lru_cache
 
 import numpy as np
 
-from lmpsens.distributions import _jf_ab, _jf_from_score, _jf_logpdf, _jf_normal_score, jf_moments
+from lmpsens.distributions import _jf_ab, _jf_from_score, _jf_logf, _jf_logpdf, _jf_normal_score, jf_moments
 
 # normal-score nodes of ScoreTable; spacing 0.025 keeps |dz| < 2e-7 down to nu = 3 (0.05: 2e-6, error ~ h^4)
 ZGRID = np.linspace(-7.5, 7.5, 601)
@@ -100,6 +104,15 @@ def copula_log_ratio(e, z_base, Rinv, cols, shape_num, shape_den):
     return quad + 0.5 * (z_n**2 - z_d**2).sum(1) + (lf_n - lf_d).sum(1)
 
 
+def _log_weight_from_components(L, alpha):
+    """log p / q (n,) for q = (1 - alpha) p + sum_m exp(L_m) p, from L (n, M) = log(alpha pi_m) + log(q_m / p) per
+    component: -log((1 - alpha) + sum_m exp(L_m)), factored by the largest term (at most -log(1 - alpha))."""
+    top = np.maximum(L.max(1, initial=-np.inf), np.log1p(-alpha))
+    top = np.where(np.isfinite(top), top, 0.0)  # alpha = 1 with every L = -inf: the sum is 0, weight +inf
+    with np.errstate(divide="ignore"):
+        return -(top + np.log((1 - alpha) * np.exp(-top) + np.exp(L - top[:, None]).sum(1)))
+
+
 def mixture_log_weight_sets(E, z_p, Rinv, comps, shape_p, shape_q, alpha, pi, table=False):
     """Defensive mixture q = (1 - alpha) p + alpha sum_m pi_m q_m, q_m = p with shape_q at the columns comps[m].
     Returns log p(x) / q(x) (n,), at most -log(1 - alpha). E (n, k) standardised errors (x - mu) / sigma (only
@@ -118,7 +131,7 @@ def mixture_log_weight_sets(E, z_p, Rinv, comps, shape_p, shape_q, alpha, pi, ta
     zfull = np.array(z_p, float, copy=True)
     zfull[:, U] = zp
     marg = 0.5 * (zq**2 - zp**2) + lq - lp  # (n, |U|)
-    terms = [np.full(len(E), np.log1p(-alpha))]
+    terms = []
     for c, p_m in zip(comps, pi):
         if p_m <= 0:
             continue
@@ -127,7 +140,90 @@ def mixture_log_weight_sets(E, z_p, Rinv, comps, shape_p, shape_q, alpha, pi, ta
         v = d @ Rinv[c, :]  # (n, k)
         lr = -(zfull * v).sum(1) - 0.5 * (v[:, c] * d).sum(1) + marg[:, ic].sum(1)
         terms.append(np.log(alpha * p_m) + lr)
-    return -np.logaddexp.reduce(np.column_stack(terms), axis=1)
+    return _log_weight_from_components(np.column_stack(terms), alpha)
+
+
+def component_cells(comp, comps):
+    """Columns U = the union of comps (sorted, (u,)) and the mask H (n, u) of cells drawn from a heavier component:
+    H[i, j] = sample i's component comp_i (0 = p, m + 1 = q_m) has column U_j."""
+    U = np.unique(np.concatenate(comps))
+    member = np.zeros((len(comps) + 1, len(U)), bool)
+    for mi, c in enumerate(comps):
+        member[mi + 1, np.searchsorted(U, c)] = True
+    return U, member[comp]
+
+
+def mixture_log_weight_latent(E, z, comp, Rinv, comps, ev_p, ev_q, alpha, pi):
+    """log p(x) / q(x) (n,) for the defensive mixture of mixture_log_weight_sets, from the latent normal scores the
+    samples were drawn with instead of recomputing both models' scores exactly.
+
+    E (n, k) standardised errors, z (n, k) latent scores (E = (T(z) - m) / st under the model each cell was drawn
+    from: q's shape in the cells of a heavier component's columns, p's elsewhere), comp (n,) component (0 = p,
+    m + 1 = q_m), ev_p / ev_q: quantile-grid evaluators (lmpsens.quantile.GridShapes: .a, .b, .Z_at) of p's and q's
+    shapes at the columns U of component_cells, in U's order. In each cell of U the drawing model's score is z itself;
+    the other model's is Z_at at its T = m + st e, the inverse of the grid draw (exact for shapes outside the grid and
+    beyond its z range). log f in closed form (_jf_logf). Same formula as mixture_log_weight_sets, with
+    z_full R^-1 restricted to U computed once and the per-component sums of its linear terms as one matrix product."""
+    U, H = component_cells(comp, comps)
+    zp, lp = latent_p_scores(E, z, U, H, ev_p)
+    zq, lq = _grid_scores(E, U, ev_q, z, ~H)
+    return _mixture_from_scores(z, U, zp, lp, zq, lq, Rinv, comps, alpha, pi)
+
+
+def _grid_scores(E, U, ev, z=None, cells=None):
+    """Normal scores (n, u) and log densities log f + log st (n, u) of E[:, U] under the shapes of the grid evaluator
+    ev (U's order): Z_at in the flat cells `cells` (n, u) bool (all if None), the latent z[:, U] elsewhere."""
+    u = len(U)
+    m, st, _, _ = jf_moments(ev.a, ev.b)
+    T = m + st * E[:, U]
+    if cells is None:
+        zs = ev.Z_at(T.ravel(), np.tile(np.arange(u), len(T))).reshape(T.shape)
+    else:
+        zs = np.ascontiguousarray(z[:, U])  # a copy; ravel() must be a view
+        o = np.flatnonzero(cells)
+        zs.ravel()[o] = ev.Z_at(T.ravel()[o], o % u)
+    # F underflows to 0 or 1 (score -+inf) far in a light tail (1/nu_L,R near 0.002) under the model a cell was not
+    # drawn from; +-38.5 is beyond every finite double score (ndtri(5e-324) = -38.47), so the weight stays finite
+    # (and tiny when R^-1_ii > 1) instead of inf - inf
+    np.clip(zs, -38.5, 38.5, out=zs)
+    return zs, _jf_logf(T, ev.a, ev.b) + np.log(st)
+
+
+def latent_p_scores(E, z, U, H, ev_p):
+    """p's normal scores (n, u) and log densities (n, u) at the columns U from latent scores: z itself where the cell
+    was drawn from p (~H), Z_at of p's grid evaluator ev_p (U's order) in the heavier cells H (n, u)."""
+    return _grid_scores(E, U, ev_p, z, H)
+
+
+def mixture_log_weight_reweight(E, z, U, zp, lp, Rinv, comps, ev_q, alpha, pi):
+    """log p(x) / q(x) (n,) for a defensive mixture q (alpha, pi, heavier shapes ev_q at the columns U) other than the
+    one the samples were drawn from: p's scores and log densities zp, lp (n, u) at U (latent_p_scores, shared by every
+    q), q's from Z_at in every cell of U. z (n, k): latent scores (only the columns outside U are read)."""
+    zq, lq = _grid_scores(E, U, ev_q)
+    return _mixture_from_scores(z, U, zp, lp, zq, lq, Rinv, comps, alpha, pi)
+
+
+def _mixture_from_scores(z, U, zp, lp, zq, lq, Rinv, comps, alpha, pi):
+    """log p / q (n,) of the defensive mixture from both models' normal scores and log densities (n, u) at U; z (n, k)
+    p's scores outside U."""
+    u = len(U)
+    marg = 0.5 * (zq**2 - zp**2) + lq - lp  # (n, u)
+    zfull = np.array(z, float, copy=True)
+    zfull[:, U] = zp
+    d = zq - zp
+    use = [mi for mi, p_m in enumerate(pi) if p_m > 0]
+    ind = np.zeros((u, len(use)))
+    for col, mi in enumerate(use):
+        ind[np.searchsorted(U, comps[mi]), col] = 1.0
+    # log q_m / p for every used component (n, M): the terms linear in d and marg as one product with the
+    # column-membership matrix, the quadratic d R^-1_cc d per component
+    L = (marg - (zfull @ Rinv[U, :].T) * d) @ ind
+    for col, mi in enumerate(use):
+        c = comps[mi]
+        dc = d[:, np.searchsorted(U, c)]
+        L[:, col] -= 0.5 * ((dc @ Rinv[np.ix_(c, c)]) * dc).sum(1)
+    L += np.log(alpha * np.asarray(pi)[use])
+    return _log_weight_from_components(L, alpha)
 
 
 def mixture_log_weight(e, z_p, Rinv, cols, shape_p, shape_q, alpha, pi):
@@ -138,6 +234,36 @@ def mixture_log_weight(e, z_p, Rinv, cols, shape_p, shape_q, alpha, pi):
     nu_q, g_q = (np.broadcast_to(np.asarray(v, float), len(cols)) for v in shape_q)
     lr = np.column_stack([copula_log_ratio(e[:, [j]], z_p, Rinv, [c], (nu_q[j], g_q[j]), (nu_p[j], g_p[j]))
                           for j, c in enumerate(cols)])  # log q_j / p, (n, s)
-    top = np.maximum(lr.max(1), 0.0)
-    mix = (1 - alpha) * np.exp(-top) + alpha * (np.exp(lr - top[:, None]) * pi).sum(1)
-    return -(top + np.log(mix))
+    with np.errstate(divide="ignore"):  # a zero pi_j is a component of weight 0
+        return _log_weight_from_components(lr + np.log(alpha * np.asarray(pi, float)), alpha)
+
+
+def copula_logdens(x, b, s, sd, nu, g, Rinv):
+    """Log density (n,) of the Gaussian-copula Jones-Faddy model x = b sd + s sd e, e standardised JF(nu, g) per column,
+    up to the constant -log|R| / 2 (the same for every model with this R, so differences between models are exact).
+    x (n, k) MW; b, s, sd, nu, g (k,); Rinv (k, k). With z the normal scores of e:
+    log p = -z^T R^-1 z / 2 + sum z^2 / 2 + sum (log f(e) - log(s sd)). Returns log p (n,), z (n, k) (scores clipped to +-38.5)."""
+    e = (x - b * sd) / (s * sd)
+    _, z, lf = jf_parts(e, nu, g)
+    z = np.clip(z, -38.5, 38.5)  # as _grid_scores: beyond every finite double score, keeps the density finite where a score is +-inf
+    return -0.5 * np.einsum("ni,ni->n", z @ Rinv, z) + 0.5 * (z**2).sum(1) + (lf - np.log(s * sd)).sum(1), z
+
+
+def defensive_log_weight(log_g_over_p, alpha):
+    """log w (n,), w = p / q for q = alpha p + (1 - alpha) g, from log g / p (n,): w = 1 / (alpha + (1 - alpha) g / p) <= 1 / alpha."""
+    with np.errstate(divide="ignore"):  # alpha = 1: log1p(-1) = -inf, w = 1
+        return -np.logaddexp(np.log(alpha), np.log1p(-alpha) + log_g_over_p)
+
+
+def weighted_tail_mean(w, lam, c):
+    """Ratio estimate of T = E_p[lambda | lambda > c] from samples of q with weights w = p / q (n, ...), lam (n, ...):
+    T = c + sum w (lam - c)+ / sum w 1{lam > c}, and its delta-method variance per sample (var(T) = s2 / n):
+    s2 = var_i(w_i ((lam_i - c)+ - (T - c) 1{lam_i > c})) / Pbar^2, Pbar = mean(w 1{lam > c}). Reduces axis 0. NaN if no exceeder.
+    Returns T, s2, k (raw count of exceeders)."""
+    ex = lam > c
+    E, P = w * np.maximum(lam - c, 0.0), w * ex
+    with np.errstate(divide="ignore", invalid="ignore"):
+        d = E.sum(0) / P.sum(0)
+        s2 = (E - d * P).var(0, ddof=1) / P.mean(0) ** 2
+    k = ex.sum(0)
+    return np.where(k > 0, c + d, np.nan), np.where(k > 0, s2, np.nan), k

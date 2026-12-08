@@ -1,0 +1,183 @@
+% Section file, input by lmp_sensitivity.tex (Section~\ref{sec:grids}).
+% All numbers come from results/texas2k_is_prod/summary.md and results/texas2k_is_zone/summary.md.
+\subsubsection{Texas shedding}\label{sec:grids-is-tx}
+
+Shedding on the Texas grid has probability $0.0211 \pm 0.00014$ under the skew-$t$ error model, from a plain run of $10^6$ samples with 21\,123 shedding samples.
+Importance sampling with $10^5$ sampling solves agrees with that run and has a variance ratio of $13.4 \pm 0.1$ per sampling solve (Section~\ref{sec:grids-is}).
+The errors are those of Section~\ref{sec:grids-setup}, the test bus is 7293, and prices are in \$/MWh.
+The proposal is built from the scan below.
+
+The scan uses only the forecast and draws from the error model, never from the importance or plain samples.
+It costs 2054 OPF solves and 47 s, and these scan solves are counted separately from the sampling solves.
+Table~\ref{tab:grids-tx-scan} lists its three parts.
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{lrl}
+\toprule
+scan step & solves & result \\
+\midrule
+single-bus scan, bisection to 30/$2^6$ sd & 1471 & 51 of 1165 loaded buses shed below 30 sd \\
+common-shift scan at all buses & 13 & shedding from 0.608 sd \\
+conditional scan over $s$ & 570 & $P(\text{shed}\mid s)=\Phi(-55.2+27.3\,s)$ \\
+\bottomrule
+\end{tabular}
+\caption{The forecast-based scan for the Texas grid.}
+\label{tab:grids-tx-scan}
+\end{table}
+
+The single-bus scan moves the error at one bus $j$ to $c\,\mathrm{sd}_j$ and bisects on $c$ until shedding starts.
+The set $S$ for the proposal is the 11 buses with the lowest thresholds, from 12.66 sd (bus 3051) to 19.22 sd (bus 5449).
+The conditional scan solves 30 draws of the remainder at each value of $s$ from 0 to 4.5 in steps of 0.25.
+The probit fit to the 570 outcomes gives the common-mode component $q_c$, whose location is 2.09 and whose scale is 0.507.
+
+Table~\ref{tab:grids-tx-main} compares the three runs.
+The Student-$t$ and skew-$t$ importance samplers have 100\,000 sampling solves each, and the plain skew-$t$ reference has $10^6$.
+The skew-$t$ importance sampler agrees with the plain reference within one standard error for both $P(\text{shed})$ and $\E[\lambda_{7293}]$.
+For that run the effective sample size (ESS) fraction is 0.584, the event ESS is $2.22\times10^4$, and the largest weight is 5.12.
+The weights are small because the proposal contains 0.1 of the model density.
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrrrr}
+\toprule
+run & $P(\text{shed})\pm$ se & $\E[\lambda_{7293}]\pm$ se & sampling & ESS & event & max \\
+ & & (\$/MWh) & solves & fraction & ESS & weight \\
+\midrule
+IS Student-$t$ & $0.0395\pm0.00022$ & $481\pm1.4$ & 100\,000 & 0.591 & $2.51\times10^4$ & 4.64 \\
+IS skew-$t$ & $0.021\pm0.00012$ & $356\pm0.8$ & 100\,000 & 0.584 & $2.22\times10^4$ & 5.12 \\
+plain skew-$t$ & $0.0211\pm0.00014$ & $358\pm1.1$ & 1\,000\,000 & 1 & $2.11\times10^4$ & 1 \\
+\bottomrule
+\end{tabular}
+\caption{Shedding probability and mean price at bus 7293 on the Texas grid. Event ESS is the effective sample size among the shedding samples.}
+\label{tab:grids-tx-main}
+\end{table}
+
+Table~\ref{tab:grids-tx-updn} reports the upper price $\lambda^{\mathrm{up}}$ and the lower price $\lambda^{\mathrm{dn}}$ of Section~\ref{sec:grids-updn}.
+The dual-face LPs for the samples with shedding or spill are extra to the sampling solves.
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lrrrrrrr}
+\toprule
+run & $\E[\lambda^{\mathrm{up}}]$ & $\E[\lambda^{\mathrm{dn}}]$ & $\E[\lambda^{\mathrm{up}}-\lambda^{\mathrm{dn}}]$ & max gap & dual-face & dual-face & failed \\
+ & (\$/MWh) & (\$/MWh) & (\$/MWh) & (\$/MWh) & fraction & LPs & samples \\
+\midrule
+IS Student-$t$ & $482\pm1.4$ & $390\pm0.83$ & $92.4\pm0.69$ & 5516 & 0.346 & 103\,683 & 0 \\
+IS skew-$t$ & $357\pm0.8$ & $299\pm0.52$ & $58.1\pm0.42$ & 5078 & 0.251 & 75\,309 & 0 \\
+plain skew-$t$ & $358\pm1.1$ & $299\pm0.69$ & $58.6\pm0.46$ & 5078 & 0.0211 & 63\,369 & 0 \\
+\bottomrule
+\end{tabular}
+\caption{Upper and lower price at bus 7293 on the Texas grid, with $\pm$ one standard error. The dual-face fraction is the share of samples needing dual-face LPs.}
+\label{tab:grids-tx-updn}
+\end{table}
+
+No dual-face LP failed in any run, and the maximum violation is 0.
+
+The zone-direction mixture of Section~\ref{sec:grids-is} also reproduces the probability, with $3\times10^4$ sampling solves instead of $10^5$.
+Its variance per sampling solve, $n\,\mathrm{se}^2$, is about 1.3 times lower than that of the skew-$t$ importance run, which has $n = 10^5$ and $\mathrm{se} = 0.00012$.
+The scan solves below are not counted in that comparison.
+It uses 30\,000 sampling solves, of which 3000 form the pilot, and its scans add 2054 and 4000 solves, for 36\,054 in all.
+The result is $0.0214 \pm 0.00019$ with an ESS fraction of 0.408 and a largest weight of 4.96.
+The mean price is $357 \pm 1.4$ \$/MWh, and the gap is $58.9 \pm 0.65$ \$/MWh.
+Of the shedding samples, 62 came from the nominal model $p$.
+Table~\ref{tab:grids-tx-zone} gives the weights of the components that matter.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r r r r}
+\toprule
+Component & $\omega_1$ & $\omega_2$ & $\bar\omega$ & Shed hits \\
+\midrule
+$q_{\mathrm{prod}}$ & 0.500 & 0.074 & 0.117 & 73 \\
+common direction & 0.250 & 0.634 & 0.596 & 8726 \\
+zone NCENT & 0.031 & 0.062 & 0.059 & 577 \\
+zone SCENT & 0.031 & 0.050 & 0.048 & 348 \\
+zone COAST & 0.031 & 0.040 & 0.039 & 218 \\
+\bottomrule
+\end{tabular}
+\caption{Weights of the zone mixture for Texas, before the pilot ($\omega_1$), after it ($\omega_2$) and averaged over all samples ($\bar\omega$).}
+\label{tab:grids-tx-zone}
+\end{table}
+
+\subsubsection{Effect of the error family}
+\label{sec:grids-is-family}
+
+The error family changes the mean price at $\theta_0$ on both grids, more on the Texas grid than on the New York grid.
+Table~\ref{tab:grids-family} compares four parametric families on the same random numbers.
+The numbers come from \texttt{results/family\_paired/summary.md}.
+Each arm has $10^5$ samples.
+The families are the skew-$t$ with the tail-front fit, the Johnson SU (jsu), the normal inverse Gaussian (nig) and the product skew-$t$ (prod).
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l l r r r r}
+\toprule
+grid & statistic & skew-$t$ & jsu & nig & prod \\
+\midrule
+New York & $\E[\lambda_{1486}]$ (\$/MWh) & $34.5 \pm 0.19$ & $34.8 \pm 0.2$ & $34.7 \pm 0.2$ & $34.1 \pm 0.17$ \\
+New York & $P(\lambda_{1486} > 32.4)$ & \multicolumn{4}{c}{$0.139 \pm 0.0011$ in all four arms} \\
+Texas & $\E[\lambda_{7293}]$ (\$/MWh) & $268 \pm 2.4$ & $315 \pm 3$ & $319 \pm 3.1$ & $309 \pm 2.9$ \\
+Texas & $P(\lambda_{7293} > 300)$ & 0.0109 & 0.0173 & 0.0178 & 0.0165 \\
+\bottomrule
+\end{tabular}
+\caption{Mean price and exceedance probability at $\theta_0$ under four error families, with common random numbers.}
+\label{tab:grids-family}
+\end{table}
+
+\begin{itemize}
+\item \textbf{New York.} The four families agree on the exceedance probability and differ by at most 0.7 \$/MWh in the mean price.
+\item \textbf{Texas.} The skew-$t$ mean of 268 \$/MWh is below the 309 to 319 \$/MWh of the other three. The tail parameter $\nu$ of the tail-front fit is 3.7 to 4.5 in the heavy zones, against 4.5 to 5.3 for prod, so the difference is a real shape effect.
+\item \textbf{Standard deviation check.} On the Texas grid, the ratio of sample sd to target sd of the tail-front skew-$t$ differs from one by up to 0.280. That is sampling noise, because the fourth moment of the heavy zones is infinite.
+\end{itemize}
+
+\todo{The skew-$t$ rows of Table~\ref{tab:grids-tx-main} (shedding probability 0.0211, mean price 358 \$/MWh) differ from the $\theta_0$ run of Table~\ref{tab:grids-tx} (0.0148, 307 \$/MWh). The cause found is that the importance runs used the earlier pooled correlation fit and the nested runs use the s1619 fit; the s1619 \texttt{is\_prod} reruns are in \texttt{notes/job\_queue.md}.}
+
+\todo{The Texas skew-$t$ mean in Table~\ref{tab:grids-family} (268 \$/MWh, tail-front fit) differs from the skew-$t$ mean in Table~\ref{tab:grids-tx-main} (358 \$/MWh, $\theta_0$ fit). The two use different skew-$t$ fits, and the summaries do not say so in one place. Decide whether to refit one of them.}
+
+Data sampling is a further family, the empirical one, which resamples the 9 years of historical errors.
+Table~\ref{tab:grids-bootstrap} compares it with the parametric model at bus 7293, from \texttt{results/\allowbreak texas2k\_bootstrap/\allowbreak summary.md}.
+The data estimates agree with the parametric ones within the data standard error.
+Data sampling therefore buys no accuracy.
+It is worse in the tail, because it cannot go beyond the record of 3308 hours, in which 63 hours shed.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r r r}
+\toprule
+statistic & data & bootstrap [5\%, 95\%] & parametric \\
+\midrule
+$\E[\lambda_{7293}]$ (\$/MWh) & $327.4 \pm 31$ & 328.3 [265.3, 412.4] & 356.2 \\
+$P(\text{shed})$ & $0.01904 \pm 0.0047$ & 0.01919 [0.009874, 0.03088] & 0.02158 \\
+$T(\lambda_{7293})$ (\$/MWh) & 1147 & 1149 [726, 1693] & \\
+\bottomrule
+\end{tabular}
+\caption{Data sampling on the Texas grid. The tail mean $T$ is undefined in 0 of 2000 replicates.}
+\label{tab:grids-bootstrap}
+\end{table}
+
+\todo{The parametric column of the bootstrap summaries reads the deleted \texttt{nested\_all} folder. The New York comparison (the $P(\lambda_{1493} > c)$ threshold artifact, 0.090 against 0.126, 4 shed hours) is not yet in the notes.}
+
+\subsubsection{Meaning for a battery}
+
+At bus 7293, charging costs on average $58.1\pm0.42$ \$/MWh more than discharging earns under skew-$t$ errors.
+The gap is zero except in the samples that need dual-face LPs.
+Those are 25.1\% of the importance samples, which oversample shedding, and 0.0211 of the plain samples.
+In the plain run, the mean gap among them is about 2800 \$/MWh, which is 58.6 divided by 0.0211.
+The largest gap is 5078 \$/MWh in both the importance run and the plain run.
+An operator who values energy at one price $\E[\lambda]$ therefore ignores the difference between charging and discharging prices, which arises only in rare shedding samples.
+
+The solve-phase wall time for the Texas runs is 2501.4 s for the skew-$t$ importance run, 2893.3 s for the Student-$t$ importance run and 40\,540.0 s for the plain run.
+For New York it is 371.3 s, 471.6 s and 2155.4 s.
+These times are measured while all workers run and are inflated by contention.
+Cost is therefore compared in solves and not in seconds.
+The scan adds 2054 solves, about 0.2\% of the $10^6$ plain solves.

@@ -1,11 +1,14 @@
 \documentclass[aspectratio=169,11pt]{beamer}
-\usetheme{metropolis}
+\usetheme[sectionpage=none]{metropolis}
 \setbeamersize{text margin left=0.6cm,text margin right=0.6cm}
 \usepackage{amsmath,amssymb}
 \usepackage{booktabs,array}
 \usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning}
 
-\graphicspath{{../results/pjm5_models/}{../results/pjm5_flux/}{../results/pjm5_risk/}{../results/pjm5_estimation/}{../results/nyiso_errors/}{../results/nyiso_params/}{../results/pjm5_slides1d/}{../results/ray_example/}{../results/pjm5_steps/}}
+\graphicspath{{../results/pjm5_models/}{../results/pjm5_flux/}{../results/pjm5_risk/}{../results/pjm5_estimation/}{../results/nyiso_errors/}{../results/nyiso_params/}{../results/pjm5_slides1d/}{../results/ray_example/}{../results/pjm5_steps/}{../results/case118_buses/}{../results/case118_allbus/}{../results/case118_span_sweep/}{../results/case118_lr_directions/}{../results/grids_figures/}{../results/ercot_params/}{../results/nyiso_forecast_test/}{../results/pjm5_nested/}}
 
 \definecolor{CA}{HTML}{2a78d6}
 \definecolor{CB}{HTML}{eb6834}
@@ -56,10 +59,21 @@
   \begin{column}{0.46\textwidth}\small #3\end{column}
   \end{columns}\end{frame}}
 
+% (e) two figures with a caption under each: title, left file, left caption, right file, right caption
+\newcommand{\slideE}[5]{\begin{frame}{#1}
+  \begin{columns}[T]
+  \begin{column}{0.49\textwidth}\centering\includegraphics[width=0.9\linewidth]{#2}\\[0.2em]{\footnotesize #3}\end{column}
+  \begin{column}{0.49\textwidth}\centering\includegraphics[width=\linewidth]{#4}\\[0.3em]{\footnotesize #5}\end{column}
+  \end{columns}\end{frame}}
+
+% section opener: the focus of the section in one sentence
+\newcommand{\secframe}[2]{\section{#1}\begin{frame}[plain]\vfill\centering{\Large\color{UVMgreen}\textbf{#1}}\\[1em]\begin{minipage}{0.8\textwidth}\centering #2\end{minipage}\vfill\end{frame}}
+
 \title{How sensitive are electricity prices to the load-error model?}
-\subtitle{Battery operators and price uncertainty, up to one day ahead}
+\subtitle{Price uncertainty up to one day ahead}
 \author{}
 \date{}
+
 
 \begin{document}
 
@@ -67,112 +81,363 @@
 \titlepage
 \end{frame}
 
-\section{Part I: Price sensitivity in the DC-OPF}
+\secframe{Price uncertainty as distributions}{Battery operators plan operation based on forecast loads. Distributions of the uncertainty can inform decisions.}
 
-\slideC{Why price uncertainty}{load_to_price_slide.pdf}{%
-% Bus B of the 5-bus network (next slide); $\lambda_B$: its price. A load error becomes a price through a step function of load.
-}
-
-\slideD{The network and its dispatch}{%
+\slideD{Example: five-bus network, economic dispatch by DCOPF}{%
+% figure: figures/slides.py (network_base_case)
 \includegraphics[width=\linewidth]{network_base_case_slide.pdf}
 }{%
 \begin{align*}
 \min_{g,\delta}\; & c^\top g
-\\\text{s.t.} & 
-C_g g - C^\top BC\,\delta = \ell_0 + C_\xi \xi
-\\&-\bar\phi \le BC\,\delta \le \bar\phi,
-\\&\qquad 0\le g\le \bar g
+\\\text{s.t.} &\; g - (\ell_0 + \xi) = \text{flow out of each bus}
+\\& |\text{line flow}| \le \text{limit}
+\\& 0\le g\le \bar g
 \end{align*}
+\vspace{-1em}
 \begin{itemize}
-\item $\ell_0$: forecast load  (MW)
-\item $\xi$: load error (MW)
-\item $\delta$: relative phase angle
-\item $\lambda$: price (\$/MWh) dual of power balance.
+\item $g$: generation (MW), $c$: costs (\$/MWh)
+\item $\ell_0$: forecast load, $\xi$: load error (MW)
+\item Flows depend on the phase angles $\delta$.
+\item Price at a bus: cost of one more MW there.
 \end{itemize}
 }
 
-\slideA{Price regions in load space}{price_regions_slide.pdf}{0.55}{%
+% figure: figures/slides.py (load_to_price)
+\slideC{A load error becomes a price through a step function}{load_to_price_slide.pdf}{%
+Price $\lambda_B$ (\$/MWh) at bus B of the 5-bus example, as a function of load error $\xi$ (MW).
+}
+
+% figure: figures/slides.py (price_regions)
+\slideA{Price is constant within a region and jumps at its edges}{price_regions_slide.pdf}{0.55}{%
 \begin{itemize}
-\item A \key{price region}: load errors with one optimal basis.
-\item Price is constant inside, jumps at each \key{facet}.
+\item Axes: load errors $\xi_B$, $\xi_D$ at buses B and D (MW).
+\item Colour: price $\lambda_B$ at bus B (\$/MWh).
+\item A \key{price region}: load errors that give the same prices.
+\item A \key{facet}: the boundary between two regions.
 \end{itemize}
 }
 
-\slideD{Prices as probability integrals}{%
-\includegraphics[width=\linewidth]{region_integral_slide.pdf}
-}{%
-\[
-\E[\lambda]=\sum_i \lambda_i \int_{R_i} p_\theta(\xi)\,d\xi
-\]
-\[
-P(\lambda>c)=\sum_{i:\lambda_i>c}\int_{R_i} p_\theta(\xi)\,d\xi
-\]
-\[
-\E[(\lambda-c)^+]=\sum_i (\lambda_i-c)^+\int_{R_i} p_\theta(\xi)\,d\xi
-\]
-\begin{itemize}
-\item The last is the expected amount the price exceeds $c$ (\$/MWh), which sets a battery's upside above a strike.
-\end{itemize}
+% figure: figures/slides.py (price_quantities)
+\slideC{Price statistics summarise the distribution}{price_quantities_slide.pdf}{%
+\begin{minipage}[t]{0.9\linewidth}
+$E[\lambda]$: mean price.\\
+$P(\lambda>c)$: probability that the price exceeds a threshold $c$ (hatched).\\
+$E[(\lambda-c)^+]$: expected excess above $c$.\\
+{\color{gray}Tail mean $E[\lambda\mid\lambda>c]$ (dashed): mean price when above $c$.}
+\end{minipage}
 }
 
-\slideD{Error-model parameters}{%
-\begin{itemize}
-\item \key{bias}: average error (MW).
-\item \key{spread}: size of typical errors, sd in MW or \% of load.
-\item \key{correlation} $\rho$: do buses err together.
-\item \key{tail weight} $1/\nu$: how often errors are large; $\nu$ = Student-$t$ degrees of freedom.
-\item \key{skew}: one tail heavier than the other.
-\end{itemize}
-}{%
-\textbf{Question}\\[0.5em]
-How much does the price risk change when one parameter moves by a typical one-year change?
-}
+% figure: figures/slides.py (error_parameters)
+\begin{frame}{Five parameters shape the load-error model}
+\centering\includegraphics[height=0.66\textheight]{error_parameters_slide.pdf}\par
+\vspace{0.2em}
+{\footnotesize\begin{minipage}[t]{0.48\linewidth}
+Bias and spread $\sigma$: MW.\\
+Tail weight $1/\nu$: 0 is Gaussian ($\nu$: Student-$t$ d.f.).
+\end{minipage}\hfill
+\begin{minipage}[t]{0.4\linewidth}
+Skew $g$: 0 is symmetric.\\
+Correlation $\rho$: between buses.
+\end{minipage}}
+\end{frame}
 
-\slideC{One-dimensional error models}{error_models_1d_slide.pdf}{%
-Bias moves probability toward the expensive regions; spread and tail weight put more mass in the far regions.}
-
-\slideA{Skew in one dimension}{skew_1d_slide.pdf}{0.47}{%
+\begin{frame}{Linear interval $B$ from reference changes $\Delta$}
 \begin{itemize}
-\item \key{Skew} moves tail weight from one side to the other.
-\item Mean and variance are held fixed.
+\item \key{Reference change} $\Delta_k$ (tracking error) of parameter $k$: sd over years of (next year's fitted value $-$ its prediction from earlier years).
+\item $\Delta$ is in error sd for bias and in \% of $s$ for spread ($s$: error sd).
+\item \key{Sensitivity} $\partial Q/\partial\theta_k$: change in a price statistic $Q$ per unit change in parameter $\theta_k$.
+\item \key{Linear interval}: $B=\sqrt{\sum_k(\partial Q/\partial\theta_k\cdot\Delta_k)^2}$.
+\item $B$ is a price change in $Q$'s units, not bus B.
+\item \key{Nested sd}: sd over parameter draws of $Q$ computed for each draw (next slides).
 \end{itemize}
-}
+\end{frame}
 
-\slideA{Correlation in two dimensions}{correlation_2d_slide.pdf}{0.47}{%
+% figure: figures/pjm5_steps.py
+\begin{frame}{Bias and spread move prices most}
+\centering\includegraphics[height=0.5\textheight]{fig1_steps_slide.pdf}\par
+\vspace{-0.3em}
+{\footnotesize\begin{minipage}[t]{0.5\linewidth}
 \begin{itemize}
-\item \key{Correlation} tilts the error ellipse across the regions.
-\item Errors that move together reach different price regions.
+\item Bias at all of B, C, D moves prices about twice as much as bias at B alone.
+\item With $t_4$ errors (Student-$t$, 4 d.f.) the changes are 60--90\% of the Gaussian ones.
+\item Correlation and tail weight barely move prices. Skew not run.
 \end{itemize}
-}
-
-\slideD{Reference changes in the parameters}{%
-\begin{itemize}
-\item To compare parameters, each is changed by how much it typically changes from one year to the next (Part II).
-\item Bias moves the mean by 0.34 sd; spread grows the sd by 15\%.
-\item $\rho$ rises by 0.11; $1/\nu$ by 0.035 ($\nu$: 4 to 3.5).
-\item NYISO error sd is 3 to 7\% of load; the model's is 10\%.
-\end{itemize}
-}{%
-\scriptsize\renewcommand{\arraystretch}{1.15}\textbf{MW at each bus}\\[0.4em]
-\begin{tabular}{@{}lrrrr@{}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.45\linewidth}\scriptsize
+Bars: change at bus B per $\Delta$ (NYISO, whole day, season level); $c=100$ \$/MWh.\\[0.2em]
+\renewcommand{\arraystretch}{1.1}
+\begin{tabular}{@{}lrrr@{}}
 \toprule
-bus & load & error sd & bias $+0.34$ sd & spread $+15\%$ \\
+base value & $E[\lambda_B]$ & $P(\lambda_B>100)$ & $E[(\lambda_B-100)^+]$ \\
 \midrule
-B & 320 & 32 & $+10.9$ & $+4.8$ \\
-C & 220 & 22 & $+7.5$ & $+3.3$ \\
-D & 260 & 26 & $+8.8$ & $+3.9$ \\
+Gaussian & 24.75 & 0.0102 & 0.20 \\
+$t_4$ & 24.98 & 0.0138 & 0.30 \\
+\bottomrule
+\end{tabular}
+\end{minipage}}
+\end{frame}
+
+% source: results/pjm5_nested/inflated/summary.md (bias variant, same-price region share 0.813)
+\slideA{Some bias draws cross region boundaries}{regions_slide.pdf}{0.5}{%
+\begin{itemize}
+\item Hypothetical case: every ERCOT tracking error doubled.
+\item 19\% of the 2000 draws get a different price than at zero bias.
+\item At a crossing the price jumps, so $Q$ is nonlinear in the parameter and the linear interval misses it.
+\end{itemize}
+{\footnotesize Dots: 500 of the 2000 drawn biases at B and D. $Q$ per draw: exact region integrals, 62 OPF solves.}
+}
+
+\begin{frame}{Nested sd is about 3 times the linear interval}
+\centering\includegraphics[width=0.72\linewidth]{draws_slide.pdf}\par
+\vspace{-0.3em}
+\begin{columns}[T]
+\begin{column}{0.44\textwidth}\footnotesize
+Hypothetical case; $\theta_0$: fitted parameters.\\[0.3em]
+Nested sd $/$ linear interval:\\
+mean price at bus B: $2.76\pm0.11$\\
+$P(\text{price}>50)$: $3.11\pm0.13$
+\end{column}
+\begin{column}{0.52\textwidth}\footnotesize
+\begin{itemize}
+\item A few draws cross into high-price regions, so the mean over draws, 26.03 (se 0.18) \$/MWh, is above the 23.25 at $\theta_0$.
+\item A normal with sd $B$ gives negative probabilities.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\slideA{Past a critical sample size, parameter error dominates}{nstar_slide.pdf}{0.5}{%
+\begin{itemize}
+\item $n$: samples per parameter set; $\sigma_Q$: sd of $Q$ over them.
+\item Sampling noise $\sigma_Q/\sqrt{n}$ shrinks with $n$; parameter error $B$ does not.
+\item They cross at $n^*=\sigma_Q^2/B^2$; beyond that, more samples cannot bring the total much below $B$.
+\end{itemize}
+}
+
+\secframe{Real forecast errors}{How errors of the grid operators' (ISO) load forecasts change over time, in New York and Texas.}
+
+% figure: figures/nyiso_errors_overview.py (dataset_figures)
+% sources: results/nyiso_params/summary.md, results/ercot_params/summary.md
+% source: results/{nyiso,ercot}_params/summary.md (header: days, hours)
+\begin{frame}{Hourly forecast errors cover 11 NYISO and 8 ERCOT zones}
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}\centering\includegraphics[height=0.8\textheight]{fig18_dataset_slide.pdf}\\[0.2em]{\footnotesize NYISO, raw errors: 11 zones, 2005--2026, 183,048 h.}\end{column}
+\begin{column}{0.49\textwidth}\centering\includegraphics[height=0.8\textheight]{../results/ercot_params/fig18_dataset_slide.pdf}\\[0.2em]{\footnotesize ERCOT, raw errors: 8 zones, 2017--2026, 78,432 h.}\end{column}
+\end{columns}
+\end{frame}
+
+% figure: figures/nyiso_errors_overview.py (dataset_figures)
+\slideE{Errors shift between years and vary by season and hour}{fig18_series_slide.pdf}{Raw ISO forecast error, total NYISO load.}{fig19_partitions_slide.pdf}{NYISO; line: median over zones, interval: IQR.}
+
+% figure: figures/tracking_hour.py (main)
+% sources: results/nyiso_bias_hour/hour_summary.md, results/ercot_bias_hour/hour_summary.md
+\slideA{Tracking error changes little over the day}{tracking_hour_slide.pdf}{0.62}{%
+\begin{itemize}
+\item \key{Tracking error} $\Delta$: sd over years of fitted value $-$ prediction (causal)
+\item For each parameter, single $\Delta$ can serve all hours.
+\end{itemize}
+}
+
+% figure: figures/nyiso_errors_overview.py (skew_years)
+% source: results/nyiso_params/tail_cells_summary.md, results/ercot_params/tail_cells_summary.md (summer 16-19, all zones; se in brackets)
+\begin{frame}{Skew is small in both datasets}
+\begin{columns}[T]
+\begin{column}{0.58\textwidth}\centering
+\includegraphics{../results/nyiso_params/fig20_skew_years_slide.pdf}\\
+\includegraphics{../results/ercot_params/fig20_skew_years_slide.pdf}
+\end{column}
+\begin{column}{0.4\textwidth}\footnotesize
+\begin{itemize}
+\item Skew changes between years by at least its own size: it needs a tracking error like the other parameters.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+% source: results/nyiso_param_table/summary.md, results/ercot_param_table/summary.md (tracking error Delta; spread row = 100(exp(Delta_log_s)-1))
+\slideD{Tracking error for each parameter}{%
+\begin{itemize}
+\item \key{Tracking error} $\Delta$: sd over years of prediction error (causal)
+\item $\Delta$ sets parameter range to determine price intervals.
+\end{itemize}
+}{%
+\scriptsize\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}llrr@{}}
+\toprule
+$\Delta$ of & unit & NY & TX \\
+\midrule
+bias $b$ & error sd & 0.30 & 0.49 \\
+spread $s$ & \% of $s$ & 20 & 23 \\
+correlation $\rho$ & Fisher $z$ & 0.11 & 0.12 \\
+tail weight $1/\nu$ & -- & 0.060 & 0.070 \\
+skew $g$ & -- & 0.024 & 0.038 \\
 \bottomrule
 \end{tabular}
 }
 
-\slideC{Price level by error model}{levels_area_slide.pdf}{%
-Block width = probability, height = price; total area = mean price. Heavier tails move probability into the expensive blocks.}
+\slideD{Takeaways: fitted error parameters}{%
+\begin{itemize}
+\item Bias and spread have clear patterns by season and hour of day.
+\item Year-to-year parameter changes exceed the fitting noise.
+\item Each grid gets a $\Delta$ for every parameter, skew included.
+\end{itemize}
+}{%
+\textbf{Feeds the sensitivity study}
+\begin{itemize}
+\item $\Delta$ sets how far each parameter moves in the intervals.
+\item Skew-$t$ errors (Student-$t$ plus a skew parameter $g$) model tail weight and skew.
+\end{itemize}
+}
 
-\slideC{Heavier tails raise exceedance}{exceedance_slide.pdf}{%
-Heavier tails raise $P(\lambda_B > c)$ for $c$ above the usual price, and $E[(\lambda_B - c)^+]$ at every $c$; the gap closes at the top price.}
+\secframe{New York and Texas grids}{The same concepts on two realistic grids. Errors are fitted to NYISO and ERCOT.}
 
+% sources: results/ny_nested/nested_all_T_corr3/summary.md, results/texas2k_nested/nested_all_T2/summary.md (ell 244.4 km NY, 201.1 km TX: summer 16-19 refit)
+\slideD{Two grids, two fitted error models}{%
+\begin{itemize}
+\item The grids are synthetic test grids of New York and of Texas.
+\item Errors are skew-$t$, fitted to raw ISO forecast errors of summer, hours 16 to 19.
+\item Bus-error correlation decays with distance.
+\item The correlation length is 244 km (NY) and 201 km (TX).
+\end{itemize}
+}{%
+\scriptsize\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+grid & loaded buses & zones & errors from \\
+\midrule
+New York & 1446 & 11 & NYISO \\
+texas2k & 1165 & 8 & ERCOT \\
+\bottomrule
+\end{tabular}
+}
+
+% figure: figures/grids.py (fig1)
+\begin{frame}{Bias and spread give the widest linear intervals}
+\centering\includegraphics[height=0.62\textheight]{fig1_bands_slide.pdf}\par
+\vspace{-0.3em}
+{\footnotesize\raggedright
+Interval $B$ of the mean price at two buses per grid, plus other statistics; the axes differ.\\
+Texas tail-weight interval: too noisy to resolve.\par}
+\end{frame}
+
+% figure: figures/grids.py (fig3). fig2_nested_slide (ratio figure) dropped: 12-05 decision shows nested and linear values side by side
+% sources: results/ny_nested/nested_all_T_corr3/summary.md, results/texas2k_nested/nested_all_T2/summary.md (variant all: bias + spread + tail + skew + rho + nug, B = 100 draws x R = 1000; nested sd and linear B columns; TX 7293 mean - Q0 = 166, Q0 = 307)
+\slideA{The linear interval understates the spread}{fig3_tx_draws_slide.pdf}{0.46}{%
+\begin{itemize}
+\item Draws that cross into high-price regions raise the mean: at TX bus 7293 the mean over draws is 166 \$/MWh above the fitted-parameter value 307.
+\item A normal with sd $B$ is centred at the fitted value and allows negative prices.
+\end{itemize}
+\vspace{0.1em}
+\scriptsize\renewcommand{\arraystretch}{1.05}
+\begin{tabular}{@{}llrr@{}}
+\toprule
+grid & mean price at bus & nested sd & linear $B$ \\
+\midrule
+NY & 1486 & 5.44 (0.86) & 2.00 (0.56) \\
+NY & 1493 & 5.05 (0.80) & 1.86 (0.52) \\
+TX & 7293 & 387 (44) & 188 (10) \\
+TX & 7049 & 207 (27) & 88.5 (4.6) \\
+\bottomrule
+\end{tabular}\\[0.2em]
+\$/MWh; se in parentheses
+}
+
+% figure: figures/grids.py (fig4)
+% sources: results/ny_is_prod/samples.parquet, results/texas2k_is_prod/samples.parquet via figures.grids.is_demo (first 10,000 samples per run; variance ratio = (se_plain/se_IS)^2 = 333 NY, 13.9 TX; se ratio 18.2, 3.7; plain solves to match NY se = 333 x 10,000 = 3.33e6 vs IS 10,000 + scan 2,053 = 12,053, i.e. 0.36%); scan solves from the summary.md files
+\slideA{Importance sampling for rare shedding}{fig4_is_slide.pdf}{0.5}{%
+\begin{itemize}
+\item $P(\text{shed})$ is the probability that some load goes unserved.
+\item The rarer the event, the larger the gain, and shedding is rarer in New York.
+\item Importance sampling matches the plain-sampling NY se with under 0.5\% of the computation, counting the solves that build the importance distribution.
+\end{itemize}
+\vspace{0.3em}
+\scriptsize\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}lll@{}}
+\toprule
+$P(\text{shed})\times10^{-4}$ & NY & TX \\
+\midrule
+plain & $3.0$ (1.7) & $214$ (14) \\
+importance & $2.73$ (0.09) & $206$ (4) \\
+\bottomrule
+\end{tabular}\\[0.2em]
+se in parentheses\\
+$10^4$ samples each
+}
+
+% figure: figures/grids.py (fig6_methods_*), values printed by fig_methods
+% source: linear Q0, B over bias/spread/tail/skew/rho/nug from results/ny_nested/nested_all_T_corr3 and results/texas2k_nested/nested_all_T2 (delta.parquet, nested.parquet; nested draws now include rho, nug); data sampling per-summer values from results/{ny,texas2k}_bootstrap/samples.parquet
+\slideA{Three ways to put a 5--95\% range on mean price}{fig6_methods_mean_slide.pdf}{0.57}{%
+\begin{itemize}
+\item \key{Linear response}: value at fitted parameters $\pm 1.645\times$ sd from first-order sensitivities
+\item \key{Nested sampling}: draw parameters, sample prices per draw; range over draws
+\item \key{Data sampling}: the empirical distribution of past hours' errors, another error family with no fitted parameters; range over summers
+\item TX: linear range reaches below 0, nested shifted up: $\lambda$ rises faster than linearly with load
+\end{itemize}
+}
+
+\slideA{Chance of a high price}{fig6_methods_exceed_slide.pdf}{0.57}{%
+\begin{itemize}
+\item $c$: 90th percentile of $\lambda$ at the fitted parameters
+\item $P(\lambda>c)=0.1$ at the fitted parameters
+\item Linear 5--95\% range goes below 0 at three of four buses, impossible for a probability
+\end{itemize}
+}
+
+% figure: figures/grids.py (fig6_methods_tail_slide). Sources: nested T_b over 100 draws from results/{ny,texas2k}_nested/nested_all_T/nested.parquet (summary.md "Tail mean T"); data sampling 5--95% of the two-level replicates results/{ny,texas2k}_bootstrap/replicates_tail.parquet (summary.md "Tail mean"), tick = plain T. No linear-response bar: its tail_band interval is on the older pooled fit (T 44.8 vs 53.3 on the current fit, discussion_log 2026-12-04); the shifted-log interval (decided 12-04) is not implemented. NY nested T from nested_all_T_corr3, TX from nested_all_T2; four buses per grid await the mix_bus runs. c differs by <0.5% between the nested_all_T run (32.49, 234.97) and the data-sampling run (32.46, 235.42).
+\slideA{Tail mean under parameter uncertainty}{fig6_methods_tail_slide.pdf}{0.57}{%
+\begin{itemize}
+\item Only the hours above $c$ enter, so few hours support each estimate
+\item Tail mean $T$: mean of $\lambda$ over the hours with $\lambda>c$
+\item The nested range of $T$ is skewed right, so a symmetric linear interval does not fit
+\item TX 7293: data tail mean is below the nested range
+\end{itemize}
+}
+
+\slideA{Shedding probability known only to an order of magnitude}{fig6_methods_shed_slide.pdf}{0.57}{%
+\begin{itemize}
+\item Nested 5--95\% range about 10 times as wide as $P$ itself
+\item Linear range reaches 0 in both grids
+\end{itemize}
+}
+
+\secframe{Close}{What we can claim now, what limits it, and what comes next.}
+
+\begin{frame}{Takeaways, limits, next}
+\begin{columns}[T]
+\begin{column}{0.54\textwidth}\footnotesize
+\textbf{Takeaways}
+\begin{itemize}
+\item Bias and spread drive the price intervals in NY and TX.
+\item Linear $B$ understates the nested sd of mean price in NY and TX
+\item Nested sd over linear $B$ is about 3 in the 5-bus example and 0.97 for 118-bus means
+\item Parameter error exceeds sampling error beyond $n^*$ samples per parameter set ($n^*=4.9$ and 8.4 in the 5-bus example)
+\item At equal samples ($10^4$), importance sampling cuts the se of the shedding probability 18$\times$ (NY), 4$\times$ (TX)
+\end{itemize}
+\end{column}
+\begin{column}{0.42\textwidth}\footnotesize
+\textbf{Limits}
+\begin{itemize}
+\item One period, DC-OPF, load errors only.
+\item Errors fitted for summer 16 to 19 only.
+\end{itemize}
+\textbf{Next}
+\begin{itemize}
+\item What the intervals mean for a battery's decisions.
+\item Seasons other than summer 16 to 19.
+\item To update when the importance-sampling runs finish: $T$ at four buses per grid, $n^*$ for NY and TX, battery example.
+\end{itemize}
+\end{column}
+\end{columns}
+\vfill
+{\small Next paper: error-model parameters and their uncertainty for every ISO with public data.}
+\end{frame}
+
+\appendix
+\secframe{Backup}{Method details, extra real-data checks and the 118-bus results.}
+
+% figure: figures/slides.py (velocity_field_slide)
+% note that we don't actually use the flux version when we scale up, so this topic isn't that relevant
 \slideB{Price derivative: volume integral $\Leftrightarrow$ surface integral}{velocity_field_slide.pdf}{volume_facet_1d_slide.pdf}
-
 \begin{frame}{Price derivative: volume integral $\Leftrightarrow$ surface integral}
 A parameter change moves probability along a velocity field $v_\theta$.
 
@@ -193,171 +458,184 @@ A parameter change moves probability along a velocity field $v_\theta$.
 $\Delta\lambda_f$: price jump across facet $f$ (prices change only at facets)
 \end{frame}
 
+% figure: figures/slides.py (fig4_boundary_arrows)
 \slideC{Where the flux crosses when the spread grows}{fig4_boundary_arrows_slide.pdf}{%
-Parameter: spread (sd at every bus). Arrows: probability flux across the facets, Gaussian and Student-$t_4$ copula.}
+Parameter: spread ($\sigma$ at every bus). Arrows: probability flux across the facets, Gaussian and Student-$t_4$ errors.}
 
+% figure: figures/slides.py (rays_basecase_slide)
 \slideC{The ray method}{\raysfile}{%
-Rays from the forecast. Volume form: quadrature dots along each ray, coloured by price. Facet form: arrows where rays cross price jumps. Both give the same answer on every ray.}
-
-\slideC{Where each method evaluates the density}{integration_methods_slide.pdf}{%
-Dots: where the density is evaluated. Flux: nodes on the price boundaries. Region quadrature: polar nodes about the forecast, in every region. Rays: nodes along evenly spread directions. Sampling: random draws.}
-
-\begin{frame}{How the integrals are computed}
-\scriptsize
-\renewcommand{\arraystretch}{1.15}
-\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.16\textwidth}>{\raggedright\arraybackslash}p{0.45\textwidth}>{\raggedright\arraybackslash}p{0.33\textwidth}@{}}
-\toprule
-method & how & accuracy \\
-\midrule
-Flux, 2-D & Gauss--Legendre along each boundary segment; a bound covers unfound facets & against the reference: $10^{-14}$ (Gaussian); $2\times10^{-7}$ bias, $2\times10^{-6}$ spread ($t_4$) \\
-Flux, 3-D & polar Gauss--Legendre over each facet polygon & agrees with rays within 1--3 se \\
-Quadrature reference, 2-D & polar Gauss--Legendre over each region & independent check on the flux (agree as above) \\
-Rays, 3-D & randomised quasi-Monte Carlo directions (evenly spread low-discrepancy points, not random ones), Gauss--Legendre along rays, cut at a tolerance & standard error from scrambles \\
-Sampling & likelihood ratio; one OPF solve per region visited (cached), samples are cheap look-ups & se $\propto 1/\sqrt{n}$ \\
-\bottomrule
-\end{tabular}
-\par\vspace{0.3em}
-\begin{itemize}
-\item In higher dimensions facets need cubature or quasi-Monte Carlo too: flux becomes random, but it integrates one dimension fewer and only where prices jump.
-\end{itemize}
-\end{frame}
+Rays from the forecast. Quadrature dots along each ray are coloured by price. Facet form: arrows where rays cross price jumps.}
 
 \slideD{Remembering solved regions}{%
-
-Binary vector $z$  = active constraints
+\fcolorbox{red!10!white}{red!10!white}{
+  \parbox{0.8\linewidth}{
+Binary vector $a$ = active constraints
 \begin{align*}
   \min_x \quad& c^\top x 
-  \\\text{s.t.} \quad& A_z x = b_z + C_z \xi \; \text{(active)}
-  \\& A_{\bar{z}} x \le b_{\bar{z}} \; \text{(inactive)}
+  \\\text{s.t.} \quad& A_a x = b_a + C_a \xi \; \text{(active)}
+  \\& A_{\bar{a}} x \le b_{\bar{a}} \; \text{(inactive)}
 \end{align*}
 \begin{equation*}
-  \mathcal{L} = c^\top x + \lambda^\top A_z x - \lambda^\top b_z x
+  \mathcal{L} = c^\top x + \lambda^\top (A_a x - b_a - C_a \xi)
 \end{equation*}
+  }
+}
 
-KKT: $\lambda(\xi)=$ constant within region $z$.
+\vspace{1ex}
+\fcolorbox{blue!10!white}{blue!10!white}{
+  \parbox{0.8\linewidth}{
+KKT: $\lambda(\xi)=$ constant within region $a$.
 \begin{align*}
-  A_z x - b_z - C_z \xi = 0\\
-  c^\top + \lambda^\top A_z = 0
+  A_a x - b_a - C_a \xi = 0\\
+  c^\top + \lambda^\top A_a = 0
 \end{align*}
+  }
+}
 
-\vspace{2em}
+\vspace{1.5em}
 {\scriptsize Ji et al.\ 2017, Ng et al.\ 2018, Misra et al.\ 2022}
 }{%
+\#solves\,=\,\#regions visited, not \#samples.
+
+$\lambda$: price (LMP).
+
+\vspace{0.5em}
+\fcolorbox{green!15!white}{green!15!white}{
+  \parbox{0.8\linewidth}{
 \textbf{for each sample} $\xi$:
 \begin{enumerate}
-\item for stored $z$, check
- \[A_{\bar{z}} A_z^{-1} (b_z + C_z \xi) \le b_{\bar{z}} + C_{\bar{z}}\xi\] 
-\item \textbf{hit:} $\lambda(\xi)=\lambda_z$
+\item for stored $a$, check
+ \[A_{\bar{a}} A_a^{-1} (b_a + C_a \xi) \le b_{\bar{a}} + C_{\bar{a}}\xi\] 
+\item \textbf{hit:} $\lambda(\xi)=\lambda_a$
 \item \textbf{miss:} 
 \begin{enumerate}
 \item solve OPF at full $b + C\xi$
-\item store $(z, A_z^{-1}, \lambda_z)$
+\item store $(a, A_a^{-1}, \lambda_a)$
 \item set $\lambda(\xi)$ to that price
 \end{enumerate}
 \end{enumerate}
+  }
+}
 \vspace{0.5em}
 
-\#solves\,=\,\#regions visited
-
-(not \#samples)
 }
-
-\slideC{Flux vs volume}{samples_vs_facets_slide.pdf}{%
-Volume: 671,186 samples visit 8 regions. 
-
-\vspace{-1ex}
-Flux: explores 62 regions, then integrates over boundaries.}
-
-\slideC{Accuracy against samples}{budget_slide.pdf}{%
-Relative error = standard error / value. Sampling: 671,186 samples and 8 OPF solves for 1\%. Flux: 62 OPF solves, no sampling noise.}
-
-\newcommand{\stepfig}[1]{\IfFileExists{../results/pjm5_steps/#1}{\includegraphics[width=\linewidth]{#1}}{\fbox{\parbox{0.9\linewidth}{\centering\vspace{3em}to come\vspace{3em}}}}}
-\slideC{Which parameters the price statistics are sensitive to}{fig1_steps_slide.pdf}{%
-Each parameter changed by its reference change (typical one-year change, Part II). 3-D base case, $\rho=0.5$, price at B.}
-
-\slideA{Tail weight and skew}{fig4_tail_body_half_slide.pdf}{0.47}{%
-\begin{itemize}
-\item Tail weight: the excess above 50 \$/MWh at B rises as $\nu$ falls, by less than the $n=90$ estimation bands.
-\item Skew (1-D, $\nu=8$): $g=\pm0.05$ multiplies $P(\lambda_B>100)$ by 2.3 or 0.2.
-\end{itemize}
-}
-
-\slideD{Takeaways: Part I}{%
-\begin{itemize}
-\item Regions turn price sensitivity into boundary flux.
-\item Flux has no sampling noise; sampling needs many samples.
-\item Each price statistic is sensitive to different parameters.
-\end{itemize}
-}{%
-\textbf{Still open}
-\begin{itemize}
-\item Skew in more than one dimension.
-\item Persistence of errors across hours.
-\end{itemize}
-}
-
-\section{Part II: How the error parameters vary}
-
-\slideC{NYISO dataset}{fig18_dataset_slide.pdf}{%
-11 zones, 2015--2025, 96,156 hours each; error sd 3.2 to 7.2\% of load.}
-
-\slideC{Error series}{fig18_series_slide.pdf}{%
-Hourly day-ahead error of the NYC zone, in MW.}
-
-\slideC{Error sd by time of day}{fig19_partitions_sd_slide.pdf}{%
-Error sd (\% of load) by 4-hour block, month and season, one line per zone.}
-
-\slideC{Bias by time of day}{fig19_partitions_bias_slide.pdf}{%
-Bias (\% of load) by 4-hour block, month and season, one line per zone.}
-
-\slideC{Error distribution}{fig0_data_slide.pdf}{%
-Hourly day-ahead forecast errors of the NYISO zones.}
 
 \slideC{Seasonal curve}{fig12_seasonal_curve_slide.pdf}{%
-Monthly bias in two zones: dots are single months, the curve is the seasonal fit.}
+Monthly bias in two zones: dots are single years, the curve is the seasonal fit.}
 
-\slideB{Year-to-year change}{fig16_departures_slide.pdf}{fig17_departure_corr_slide.pdf}
+% figure: figures/slides.py (tracking_error_series)
+\slideC{Year-to-year tracking error series}{tracking_error_series_slide.pdf}{%
+Light: NYC daily error. Dot: one season of one year. Lines join the same season.}
 
-\slideA{Skew: Student-$t$ is mostly enough}{fig15_qq_families_deviation_slide.pdf}{0.47}{%
+\slideB{Year-to-year tracking error}{fig16_departures_slide.pdf}{fig17_departure_corr_slide.pdf}
+
+\slideA{Skew-$t$ fits; skew matters in one zone}{fig15_qq_families_deviation_slide.pdf}{0.47}{%
 \begin{itemize}
-\item Student-$t$ fits to about 3 sd in most zones.
-\item Skew matters for one zone (NORTH).
-\item Sinh-arcsinh tails are too light far out.
+\item Student-$t$ fits out to about 3 error sd in most zones.
+\item Skew matters for one NYISO zone (NORTH).
+\item Sinh-arcsinh (another skewed family) has tails that are too light far out.
 \item The skew-$t$ is the family to use.
 \end{itemize}
 }
 
-\slideD{Reference changes for Part I}{%
+\slideC{One-year tracking error: month vs season}{fig_steps_month_vs_season_slide.pdf}{%
+Tracking error $\Delta$: $\sigma$ of the change between the same month (season) in consecutive years, pooled over zones.}
+
+\slideC{One-year tracking error by zone}{fig_steps_by_zone_slide.pdf}{%
+Each dot is one zone ($\rho$: one zone pair) with $\pm 1$ se. Dashed line: pooled.}
+
+% figure: figures/forecast_test.py
+% source: results/nyiso_forecast_test/summary.md
+\slideA{Out-of-sample test: 2025}{../results/nyiso_forecast_test/nyiso_forecast_test_series.pdf}{0.56}{%
+\footnotesize
+\begin{itemize}\setlength\itemsep{2pt}
+\item Predict Mar 2025 to Feb 2026 from earlier years only.
+\item Default: zone-specific, season, 4-hour blocks, last year's parameters.
+\item Modified forecast = raw ISO forecast + last year's bias for that zone, season and block.
+\end{itemize}}
+
+% figure: figures/forecast_test.py
+% source: results/nyiso_forecast_test/summary.md
+\slideA{Which forecast corrections help}{../results/nyiso_forecast_test/nyiso_forecast_test_variants.pdf}{0.55}{%
+\footnotesize
+\begin{itemize}\setlength\itemsep{2pt}
+\item Pooled RMSE falls from 87.8 to 78.7 MW (5.55\% to 4.98\% of load).
+\item NYC RMSE falls from 2.98\% to 2.91\% of load.
+\item Same-calendar-day correction is worse (99.1 MW).
+\end{itemize}}
+
+\slideC{Price level by error model}{levels_area_slide.pdf}{%
+\definecolor{boxcolor}{HTML}{B5FFA5}
+\vspace{3mm}
+\begin{center}
+\begin{tikzpicture}
+\node (box) [rectangle, minimum width=2cm, minimum height=7mm, fill=boxcolor]{$\mathbb{E}[\lambda]$};
+\node [left=0mm of box]{price};
+\node [below=0mm of box]{probability};
+\node [right=1cm of box, text width=5cm]{
+Heavier tails move probability into the expensive blocks.
+};
+\end{tikzpicture}
+\end{center}
+}
+
+% figure: figures/slides.py (exceedance)
+\slideC{Heavier tails raise exceedance}{exceedance_slide.pdf}{%
+Heavier tails raise $P(\lambda_B > c)$ for $c$ above the usual price, and $E[(\lambda_B - c)^+]$ at every $c$. The gap closes at the top price.}
+
+% figure: figures/grids.py (fig5)
+% source: results/ny_nug_paired/summary.md (3,000,000 solves)
+\slideA{Paired nugget runs}{fig5_nug_slide.pdf}{0.57}{%
 \begin{itemize}
-\item Reference change: the sd of a parameter's change from one year to the next.
-\item It only sets a common scale for comparing sensitivities.
-\item One-year changes, not the long-run spread, because offsets persist.
+\item Common random numbers pair the runs at nugget 0.3 and 0.7.
+\item $E[\lambda_{1486}]$ changes by $-0.256\pm0.035$ \$/MWh. The unpaired se is 0.053.
+\item Paired to unpaired se ratios run 0.42 to 0.72.
+\end{itemize}
+}
+
+% sources: results/ny_buscorr_frac/summary.md, results/texas2k_buscorr_frac/summary.md
+\slideD{Bus correlation: nugget share}{%
+\begin{itemize}
+\item The data do not identify the share of correlation that is a nugget (profile is flat).
+\item We set it to 0.5, as a choice.
 \end{itemize}
 }{%
-\scriptsize\renewcommand{\arraystretch}{1.15}\textbf{MW at each bus}\\[0.4em]
-\begin{tabular}{@{}lll@{}}
+\scriptsize\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}lrr@{}}
 \toprule
-parameter & reference change & physical size \\
+ & NY & TX \\
 \midrule
-bias & $0.34$ sd & 22 MW (1.5\%) \\
-spread & $s$ $0.15$ & $\pm15\%$ \\
-correlation & $\rho$ $0.11$ & $\pm0.11$ \\
-tail weight & $1/\nu$ $0.035$ & $\nu$ 5.7 (4.7 to 7.1) \\
+correlation length (km) & 393.6 & 367.4 \\
+flat range of nugget share & 0 to 0.7 & 0 to 0.93 \\
 \bottomrule
 \end{tabular}
 }
 
-\slideD{Takeaways: Part II}{%
-\begin{itemize}
-\item Bias and spread have clear seasonal and time-of-day patterns.
-\item Parameters change from year to year by more than they are estimated within a season.
-\item Student-$t$ is adequate; skew matters for one zone.
-\end{itemize}
-}{%
-\textbf{Feeds Part I}
-\begin{itemize}
-\item Reference changes for comparing sensitivities.
-\end{itemize}
-}
+\secframe{Backup: 118 buses}{Parameter interval against sampling error on the 118-bus case. Intervals here come from the linear response and from nested simulation.}
+
+% figure: figures/slides.py (band_groups)
+% source: results/case118_buses/summary.md
+\slideC{Intervals by parameter group}{fig_band_groups_slide.pdf}{%
+Group interval over total interval. Bias and spread dominate. Tail weight and skew matter little.}
+
+% figure: figures/slides.py (gap)
+% source: results/case118_allbus/summary.md (nested/linear about 0.97 for bus means, 1.5 to 1.65 at event probability about 0.004)
+\slideC{Linear holds for means, understates rare events}{fig_gap_slide.pdf}{%
+Nested over linear interval: about 0.97 for bus means and 1.5 to 1.65 at an event probability of about 0.004.}
+
+% figure: figures/slides.py (nstar)
+% source: results/case118_span_sweep/summary.md (base span 502 km)
+\slideC{Samples before parameters dominate}{fig_nstar_slide.pdf}{%
+Sampling error $\sigma_Q/\sqrt{n}$ falls below the interval $B$ at $n^*=(\sigma_Q/B)^2$: 14 samples for $E[\lambda_{49}]$, 44 for $P(\lambda_{49}>35)$ (\$/MWh).}
+
+% figure: figures/slides.py (methods)
+% source: results/case118_lr_directions/summary.md
+\slideC{Interval estimators compared}{fig_methods_slide.pdf}{%
+Interval half-width from four estimators for $E[\lambda_{49}]$ and $P(\lambda_{49}>35)$. Whiskers: standard error.}
+
+% figure: figures/slides.py (span_sweep)
+% source: results/case118_span_sweep/summary.md
+\slideC{Correlation distance sweep}{fig_span_slide.pdf}{%
+Interval against the correlation span (base 502 km). Labels give $n^*$: 14 for $E[\lambda_{49}]$ at every span, 39 to 58 for $P(\lambda_{49}>35)$.}
 
 \end{document}

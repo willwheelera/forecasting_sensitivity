@@ -1,11 +1,13 @@
-"""Block and single-hour spread tracking (experiments/nyiso_spread_hour) against the exact Delta_s on synthetic data
+"""Block and single-hour spread tracking (experiments/spread_hour) against the exact Delta_s on synthetic data
 with a known hour-dependent spread; includes the very noisy single-hour observation log(z^2)/2."""
 
 import numpy as np
+import pytest
 
-from experiments import nyiso_spread_hour as nsh
+from experiments import spread_hour as nsh
 
 
+@pytest.mark.slow
 def test_spread_hour_delta_close_to_exact():
     nms = {"block": ["day ewma60", "block ewma 60", "block var-ewma 90"],
            "hour": ["day ewma60", "block ewma 60", "hour ewma 90", "hour var-ewma 90", "kernel ewma 90"]}

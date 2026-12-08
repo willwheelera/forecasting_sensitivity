@@ -1,8 +1,9 @@
 import numpy as np
 import scipy.integrate
 import scipy.special
+import pytest
 
-from experiments.nyiso_families import fit, ppf, shash_cdf, shash_logpdf, shash_ppf, shash_skewness, skewt_ppf
+from experiments.families import fit, ppf, shash_cdf, shash_logpdf, shash_ppf, shash_skewness, skewt_ppf
 from lmpsens.distributions import SkewT
 
 SH = (0.2, 1.3, 0.4, 0.7)  # xi, eta, eps, delta
@@ -33,6 +34,7 @@ def test_skewt_ppf_inverts_cdf():
     np.testing.assert_allclose(d.cdf(skewt_ppf(p, 0.1, 1.2, 7.0, 0.08)), p, rtol=1e-7)
 
 
+@pytest.mark.slow
 def test_fit_recovers_shash_and_skewt():
     rng = np.random.default_rng(1)
     u = rng.uniform(size=200_000)

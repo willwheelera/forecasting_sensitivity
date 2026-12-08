@@ -1,0 +1,7 @@
+suffix '' variant 'adopted' n 20000 seed 20262300 OPF solves 20000 (+200 pilot) time 390 s
+zone corr C and bus model from results/texas2k_buscorr_frac; ell 367.4 km, nug 0.5
+P 0.10195 +- 0.000893
+Pshed 0.02315 +- 0.00111
+Pn 0.0788 +- 0.00092
+T 1903.8 +- 71
+Tn 265.8 +- 4.45

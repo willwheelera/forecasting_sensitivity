@@ -1,0 +1,2 @@
+ny pairz (target summer1619, ell 251.1 km kept from exp_sharez_nug at nug 0.5): LOYO adopted 1.387  pairz 1.189  diff pairz-adopted -0.198 (paired se 0.036); folds 21; exact-model range 1.12 to 1.17 (n = 21)
+  adopted chi2 267.3/44; B range 0.219 to 1.146; |B|>1: ['CAPITL|WEST B=1.026', 'DUNWOD|HUDVL B=1.082', 'DUNWOD|MHKVL B=1.146', 'DUNWOD|MILLWD B=1.029', 'NORTH|WEST B=1.073']; min eig(B) -0.4470; se_B median 0.074 (min 0.016, max 0.242); adopted implied B = sqrt(beta beta): rms diff 0.178

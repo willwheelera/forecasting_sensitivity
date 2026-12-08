@@ -1,0 +1,350 @@
+% Section file, input by lmp_sensitivity.tex (Section~\ref{sec:nyiso}).
+
+\subsection{Tracking the bias}
+\label{sec:track}
+
+How well can an operator track the current bias from the whole record, and which estimator does it best?
+A Kalman filter on the departures from a seasonal curve tracks the bias to an estimation sd $\Delta$ of 0.13 to 0.25 error sds, depending on the target and on zones versus the NYCA.
+A seasonal curve plus a 30-day weighted average of recent departures is within about 0.02 of it.
+Both are far below the 0.441 of the seasonal curve alone and the 0.484 of last year's value for the zones (target (i), Table~\ref{tab:track}).
+
+\subsubsection{What an operator can know}
+
+Section~\ref{sec:steps} measures how far the bias $b$ moves from one year to the next and around its seasonal curve.
+These movements are the errors of two simple estimates of $b$, last year's value and the seasonal curve alone.
+An operator has more than that.
+The operator has the whole record, so the multi-year seasonal curve can be combined with this year's recent departures from it.
+The measure of success is the estimation sd $\Delta$.
+For an estimator $\hat b$ of the bias on a target day, $\Delta$ is the root mean square over the test days of $\hat b - b$.
+The unit of $\Delta$ is the error sd, the same as for $b$.
+That sd is the sd of the calendar month's hourly errors, averaged over years and not re-estimated.
+For the label ``zones'', the mean square is first averaged over the 11 zones and then the root is taken.
+
+\subsubsection{Data and test design}
+
+Each series is the mean over a day's hours of the forecast error (MW), divided by the sd of the hourly errors in that calendar month.
+The units are therefore error sds.
+The series are the 11 zones and the NYCA total, which is the sum of the zones' hourly errors divided by the sd of that sum.
+The data are the raw ISO day-ahead forecast errors from 2005-03-01 to 2026-02-28, 7627 days, and days with fewer than 20 hours are missing (43 zone days).
+The test uses a rolling origin.
+The estimate for day $t$ uses data through day $t-2$, because a day-ahead operator does not yet have day $t-1$.
+Everything fitted from the data, such as the seasonal curve, uses years before the test year only.
+The 18 test years are 2008 to 2025, counted as season-years from March to February.
+Two targets are scored on the same days.
+Target (i) is the daily value on day $t$.
+Target (ii) is the mean over days $t$ to $t+29$.
+
+\subsubsection{Removing the noise}
+
+The estimation sd cannot be read off the observed error, because the target is a day's mean error, and that mean contains noise that no estimator can predict.
+The daily model is $x_t = b_t + \varepsilon_t$, where $x_t$ is the daily series, $b_t$ is the slowly varying bias and $\varepsilon_t$ is short-memory noise.
+For one day, the noise variance is 0.521 for the zones and 0.489 for the NYCA.
+These are large next to the $\Delta^2$ of 0.0416 of the best estimator, the Kalman filter on target (i) for the zones (Table~\ref{tab:track}).
+For a 30-day mean it falls to 0.038 and 0.039.
+
+The observed squared error is the sum of $\Delta^2$ and the noise variance, plus a correction.
+The correction is needed because the noise is autocorrelated.
+An estimator that weights day $t-2$ is correlated with the noise of day $t$, and that correlation changes the observed error.
+
+\begin{proposition}\label{prop:delta}
+Let $\hat b$ estimate the bias from data through day $t-2$, and let $y = b_{\mathrm{target}} + \varepsilon_{\mathrm{target}}$ be the target.
+If the noise has mean zero and is independent of $b$, then
+\begin{equation}
+\Delta^2 = \mathrm{E}\big[(\hat b - y)^2\big] - \mathrm{Var}(\varepsilon_{\mathrm{target}}) + 2\,\mathrm{Cov}(\hat b, \varepsilon_{\mathrm{target}}).
+\end{equation}
+\end{proposition}
+
+\begin{proof}
+Write $\hat b - y = (\hat b - b_{\mathrm{target}}) - \varepsilon_{\mathrm{target}}$ and square it.
+The cross term is $-2\,\mathrm{E}[(\hat b - b_{\mathrm{target}})\varepsilon_{\mathrm{target}}]$, and the independence of $b$ and $\varepsilon$ reduces it to $-2\,\mathrm{Cov}(\hat b, \varepsilon_{\mathrm{target}})$.
+\end{proof}
+
+The noise variance and covariance come from the autocovariance of $x$ minus the seasonal curve, over the test years.
+Its slow part is a quadratic in the lag, fitted over lags 15 to 90 days and extended to short lags, and the noise autocovariance is what remains at lags up to 14 days.
+A bootstrap over the 18 test years (1000 replicates, seed 20261201) gives the standard errors.
+
+The method recovers a known $\Delta$ on synthetic data.
+The synthetic series have a known bias with an annual cycle and a slow autoregressive part, plus autocorrelated noise, over 30 realisations.
+The realisations use seeds 20261202 to 20261231.
+Across all 56 estimator and target rows, the recovered $\Delta^2$ differs from the exact value by $-0.0010$ to $+0.0039$ (mean $+0.0001$), and the largest $|z|$ is 1.6.
+The bootstrap standard errors are about 14\% too small, since their mean is 0.86 of the spread over realisations.
+
+\subsubsection{Estimators compared}
+
+Three estimators share one form.
+Write $\mathrm{curve}(t)$ for the seasonal curve on day $t$, a harmonic fit described in Section~\ref{sec:taumethod}.
+Write $x_{t-k}-\mathrm{curve}(t-k)$ for the departure of day $t-k$ from it.
+Then
+\begin{equation}
+\hat b_t = \mathrm{curve}(t) + \sum_{k \ge 2} w_k \,\big(x_{t-k} - \mathrm{curve}(t-k)\big),
+\end{equation}
+and the estimators differ only in how the weights $w_k$ are set.
+
+\begin{itemize}
+  \item \textbf{Curve + EWMA.} The weights decay as $w_k \propto 2^{-k/h}$, an exponentially weighted moving average (EWMA) with half-life $h$ days. The half-life $h = 30$ days is picked from a grid on the test years, so its $\Delta$ is slightly optimistic.
+  \item \textbf{Kalman.} The departure is modelled as a slow first-order autoregressive part plus short-memory noise, with the variances fitted by likelihood on the training years. Its steady-state weights decay geometrically, like an EWMA.
+  \item \textbf{BLUP.} The weights come from the measured covariance of the departures. This is the best linear unbiased predictor (BLUP), the standard form of best linear prediction (kriging).
+\end{itemize}
+
+Table~\ref{tab:track} compares the three estimators with six other estimates.
+Zero estimates no bias.
+The curve alone uses the seasonal curve.
+The month last year takes the same calendar month one year earlier.
+The trailing 30 is the mean of the last 30 days.
+The estimate reg30 is the curve plus a fitted multiple of the last 30 days' departure.
+The estimate reg3 adds the departure of days 31 to 90 and last year's annual departure.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r r r r}
+\toprule
+estimator & (i) zones & (i) NYCA & (ii) zones & (ii) NYCA \\
+\midrule
+zero & $1.129 \pm 0.038$ & $1.009 \pm 0.029$ & $1.126 \pm 0.037$ & $1.010 \pm 0.028$ \\
+curve & $0.441 \pm 0.052$ & $0.173 \pm 0.047$ & $0.432 \pm 0.051$ & $0.175 \pm 0.035$ \\
+month last year & $0.484 \pm 0.058$ & $0.245 \pm 0.041$ & $0.485 \pm 0.059$ & $0.282 \pm 0.027$ \\
+trailing 30 days & $0.249 \pm 0.013$ & $0.214 \pm 0.011$ & $0.291 \pm 0.016$ & $0.257 \pm 0.008$ \\
+reg30 & $0.224 \pm 0.015$ & $0.137 \pm 0.036$ & $0.265 \pm 0.021$ & $0.158 \pm 0.034$ \\
+reg3 & $0.219 \pm 0.017$ & $0.138 \pm 0.036$ & $0.256 \pm 0.022$ & $0.151 \pm 0.034$ \\
+curve + EWMA 30 & $0.226 \pm 0.021$ & $0.136 \pm 0.021$ & $0.254 \pm 0.025$ & $0.152 \pm 0.022$ \\
+Kalman & $0.204 \pm 0.017$ & $0.126 \pm 0.043$ & $0.249 \pm 0.018$ & $0.142 \pm 0.033$ \\
+BLUP & $0.235 \pm 0.014$ & $0.131 \pm 0.051$ & $0.254 \pm 0.018$ & $0.155 \pm 0.033$ \\
+\bottomrule
+\end{tabular}
+\caption{Estimation sd $\Delta$ of the bias, in error sds, for target (i), the day, and target (ii), the 30-day mean. The zones column pools the 11 zones, and standard errors are from the year bootstrap.}
+\label{tab:track}
+\end{table}
+
+\subsubsection{Estimation sd by estimator}
+
+The Kalman filter has the lowest $\Delta^2$ summed over the four columns of Table~\ref{tab:track}.
+It gives $\Delta$ of 0.204 for the zones and 0.126 for the NYCA on target (i), and 0.249 and 0.142 on target (ii).
+The curve plus a 30-day EWMA is close behind, at 0.226 and 0.136 on target (i).
+The paired difference in $\Delta^2$ of curve plus EWMA 30 from Kalman is $+0.0097 \pm 0.0071$ for the zones on target (i).
+The corresponding differences are $+0.0066 \pm 0.0038$ for reg3 and $+0.0138 \pm 0.0076$ for BLUP.
+No estimator among these four is therefore separated from Kalman by more than about two standard errors.
+Pooled over the zones, $\Delta$ for Kalman on target (i) is 0.185 without MHKVL.
+NORTH and MHKVL have the largest zone values, 0.377 and 0.337.
+The month last year alone gives 0.484 for the zones, which is 0.280 above Kalman.
+Kalman also beats the curve alone (0.441) and the trailing 30 days alone (0.249) for the zones.
+
+Last year's offset adds nothing once recent departures are in.
+Reg3 adds last year's annual departure and the days 31 to 90 to reg30, and its $\Delta$ is 0.219 against 0.224 for the zones and 0.138 against 0.137 for the NYCA on target (i).
+
+A single day is dominated by noise.
+For target (i), the mean squared error of the curve plus EWMA is 0.570 for the zones, and 0.521 of that is the noise variance of the day.
+The remaining 0.049 includes the estimation error and the covariance correction.
+
+\subsubsection{Earlier work}
+
+Earlier work uses the EWMA and the Kalman filter for bias correction.
+The US National Centers for Environmental Prediction correct weather forecasts with an average of past errors that has the form of our EWMA without the curve \cite{cui2012}.
+Delle Monache et al.\ track the bias of wind-speed forecasts with a Kalman filter that has an adaptive gain \cite{dellemonache2011}.
+M\"obius et al.\ correct German day-ahead load forecasts with a rolling 12-month hour-of-week mean plus a seasonal autoregressive moving-average remainder \cite{mobius2025}.
+De Vilmarest and Goude run a Kalman filter on the coefficients of a load regression, not on a bias \cite{devilmarest2022}.
+Delle Monache et al.\ and de Vilmarest and Goude compute a model-based variance of their estimate, but they do not check it against the realised error.
+Xie et al.\ correct hourly load forecasts for PJM zones, as we do \cite{xie2025}.
+Like ours, their method takes the bias from recent errors and adds it back to the forecast.
+Their estimator is a small tree model that takes the forecast value as input, and ours is a seasonal curve plus an EWMA of departures.
+Their window is fixed at three months, while we choose the half-life and compare estimators.
+They also add the latest error to the forecast, decayed by a fitted first-order autoregressive factor.
+Their forecast is issued at 10 AM on the same day, so that error is only hours old.
+Our estimators here have no such step, because at the day-ahead cutoff the newest error is from day $t-2$.
+They correct the mean only and report the RMSE of the forecast before and after correction, not the error of the bias estimate.
+We measure $\Delta$ and the correlation of the estimation errors between zones (Section~\ref{sec:zonecorr}), and track the spread in the same way (Section~\ref{sec:spreadtrack}).
+These tracking errors set the sizes of the parameter errors in the price study of Section~\ref{sec:case118}.
+
+\subsubsection{Correlation between zones}
+\label{sec:zonecorr}
+
+The estimation errors of two zones are about as correlated as the forecast errors themselves for the curve plus EWMA, and less so for Kalman.
+Over the zone pairs, the correlation of the estimation errors, after the noise correction, is a fraction of the correlation of the hourly forecast errors.
+The fraction is $0.95 \pm 0.14$ for the curve plus EWMA and $0.70 \pm 0.14$ for Kalman.
+The correlation of a pair is its error covariance divided by the product of the two sds.
+A distance and size fit of the form of Section~\ref{sec:sizeterm} to the curve plus EWMA gives $\kappa$ of $1896 \pm 1582$ MW and a decay length of $1094 \pm 120507$ km.
+With $\kappa$ fixed at 672 MW, the value fitted to the forecast errors, the decay length is $330 \pm 270$ km.
+The data do not identify the fit, since $R^2$ is 0.17 for the curve plus EWMA (55 pairs) and 0.33 for Kalman (43 pairs), and the standard errors are large.
+The size and distance model is therefore not used for the bias.
+
+The zones reproduce the NYCA's own $\Delta$ for the curve plus EWMA and, within noise, for Kalman.
+In the units of Table~\ref{tab:track}, the 11 zones with their measured correlations give 0.138 for the curve plus EWMA, against the NYCA's own 0.136, a gap of $+0.002 \pm 0.006$.
+For Kalman the zones give 0.105 against 0.126, a gap of $-0.021 \pm 0.025$.
+At a constant scale per series, the sd of each series is its rms over months, and the zones give 0.108 for the curve plus EWMA, the same as the NYCA's own 0.108.
+At that scale Kalman gives 0.066 against $0.101 \pm 0.050$, and the fitted size-model correlations give 0.115 to 0.125 for the curve plus EWMA.
+The measured correlations therefore combine the zone errors into the NYCA value for the curve plus EWMA.
+For Kalman they may understate it, but the gap is within its standard error.
+
+\subsubsection{By hour block}
+\label{sec:hourblock}
+
+A bias tracked separately for each 4-hour block has a smaller error $\Delta$ than the whole-day tracker.
+The target is the mean error of day $t$ in one of six blocks, which begin at local hours 0, 4, \dots, 20 (target (i) of Section~\ref{sec:track}).
+The block curve plus a 30-day EWMA of the block's own departures gives $\Delta$ of 0.277 for the zones and 0.211 for the NYCA.
+The whole-day tracker gives 0.369 and 0.371 on the same target.
+Here $\Delta$ is in units of the block's sd for the calendar month, the rms over earlier season-years of the within-month sd of the block's hourly errors.
+Section~\ref{sec:track} instead uses the sd of the whole-day errors in that month.
+
+Table~\ref{tab:hourblock} compares five estimators.
+All use data through day $t-2$ and the rolling-origin design of Section~\ref{sec:track}.
+\begin{itemize}
+\item \textbf{(a) Whole-day tracker.} The curve plus a 30-day EWMA of the whole-day series, applied as the same MW bias in every block.
+\item \textbf{(b) Block curve, whole-day EWMA.} A seasonal curve fitted for each block, plus the whole-day EWMA departure.
+\item \textbf{(c) Block curve, block EWMA.} The block curve plus an EWMA of that block's own departures.
+\item \textbf{(d) Rolling mean.} The mean of the block over the last 91 days, with no seasonal curve.
+\item \textbf{(e) Block curve, Kalman level.} The block curve plus the whole-day Kalman level.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r r}
+\toprule
+estimator & zones & NYCA \\
+\midrule
+(c) block curve + block EWMA 30 & 0.277 & 0.211 \\
+(e) block curve + Kalman level & 0.311 & 0.293 \\
+(b) block curve + whole-day EWMA 30 & 0.335 & 0.312 \\
+(d) block rolling mean, 91 days & 0.355 & 0.353 \\
+(a) whole-day curve + EWMA 30 & 0.369 & 0.371 \\
+\bottomrule
+\end{tabular}
+\caption{$\Delta$ of the tracked block bias for target (i), in block-sd units.}
+\label{tab:hourblock}
+\end{table}
+
+The gain comes from the departures specific to each block.
+Estimator (b) uses the block curve but the whole-day departure, and it improves on (a) by only $-0.0236 \pm 0.0127$ in $\Delta^2$ for the zones.
+The paired difference in $\Delta^2$ between (c) and (a) is $-0.0590 \pm 0.0087$ for the zones and $-0.0928 \pm 0.0185$ for the NYCA.
+The largest gain of (c) is in the block starting at hour 0, where $\Delta$ is 0.263 for the zones and 0.184 for the NYCA, against 0.518 and 0.591 for (a).
+The rolling mean (d) has no seasonal curve and improves on (a) by only $-0.0098 \pm 0.0080$ for the zones.
+
+\subsubsection{Single hours}
+\label{sec:singlehour}
+
+Tracking each hour separately improves on tracking 4-hour blocks, more clearly for the NYCA than for the zones.
+Here $\Delta$ is the rms error of the tracked bias against the true bias, in units of that hour's sd for the calendar month (Section~\ref{sec:track} gives the full definition).
+Pooled over the 24 hours, the best single-hour tracker has $\Delta$ of 0.299 for the zones and 0.233 for the NYCA.
+The block tracker (c), scored on single-hour targets instead of block means, has 0.320 and 0.277.
+
+The design is the same as for blocks, with the $\pm$ values from a bootstrap over years (Section~\ref{sec:biasdesign}).
+Table~\ref{tab:singlehour} compares seven estimators of four kinds, (a), (c), (f) and (h).
+The letters follow Section~\ref{sec:hourblock}, where (a) and (c) are defined.
+\begin{itemize}
+\item \textbf{(f) Hour curve, own EWMA.} A seasonal curve fitted for each hour, plus an EWMA of that hour's own departures with a half-life of 14, 30, 60 or 90 days.
+\item \textbf{(h) Hour curve, pooled EWMA.} The hour curve plus a 30-day EWMA of the departure pooled over neighbouring hours, with Gaussian weights in circular hour distance and a bandwidth of $b$ hours.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r r r r}
+\toprule
+ & \multicolumn{2}{c}{$\Delta$} & \multicolumn{2}{c}{$\Delta^2$ minus (c)} \\
+estimator & zones & NYCA & zones & NYCA \\
+\midrule
+(f) own EWMA 14 & 0.294 $\pm$ 0.013 & 0.258 $\pm$ 0.015 & $-0.0161 \pm 0.0068$ & $-0.0104 \pm 0.0072$ \\
+(f) own EWMA 30 & 0.298 $\pm$ 0.020 & 0.235 $\pm$ 0.021 & $-0.0135 \pm 0.0030$ & $-0.0215 \pm 0.0049$ \\
+(h) pooled EWMA 30, $b=1$ & 0.299 $\pm$ 0.021 & 0.233 $\pm$ 0.022 & $-0.0132 \pm 0.0028$ & $-0.0226 \pm 0.0056$ \\
+(c) block EWMA 30 & 0.320 $\pm$ 0.022 & 0.277 $\pm$ 0.019 & 0 & 0 \\
+(f) own EWMA 60 & 0.333 $\pm$ 0.028 & 0.242 $\pm$ 0.029 & $+0.0084 \pm 0.0055$ & $-0.0181 \pm 0.0080$ \\
+(f) own EWMA 90 & 0.356 $\pm$ 0.032 & 0.251 $\pm$ 0.033 & $+0.0245 \pm 0.0096$ & $-0.0140 \pm 0.0099$ \\
+(a) whole-day EWMA 30 & 0.405 $\pm$ 0.024 & 0.417 $\pm$ 0.030 & $+0.0616 \pm 0.0091$ & $+0.0970 \pm 0.0193$ \\
+\bottomrule
+\end{tabular}
+\caption{Pooled $\Delta$ of the tracked single-hour bias, in hour-sd units, and the paired difference in $\Delta^2$ from (c).}
+\label{tab:singlehour}
+\end{table}
+
+The pooled EWMA (h) and the own-hour EWMA (f) with a 30-day half-life are equally good.
+Both beat the block tracker (c), with a paired $\Delta^2$ difference of $-0.0132 \pm 0.0028$ for (h) in the zones and $-0.0226 \pm 0.0056$ in the NYCA.
+The own-hour EWMA with a half-life of 14 days is as good in the zones, but 60 and 90 days are no better than (c) there.
+The whole-day tracker (a) is worse than (c) by $0.0616 \pm 0.0091$ for the zones.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics{../results/nyiso_bias_hour/fig_hour_delta.pdf}
+\caption{Bias error $\Delta$ by hour of day for the day (a), block (c) and hour (h) trackers, with the zones pooled and the NYCA shown with $\pm 1$ standard error. The day tracker is worst at night and in the early morning.}
+\label{fig:biashour}
+\end{figure}
+
+Figure~\ref{fig:biashour} shows $\Delta$ at each hour for the trackers (a), (c) and (h).
+The day tracker is worst at hours 0 to 3.
+There it has $\Delta$ of 0.541 to 0.552 for the zones, against 0.28 to 0.33 for (c) and (h).
+
+A synthetic check with a known hour shape recovers $\Delta^2$ below the exact value by 0.0011 to 0.0026 for (a), (c), (h) and (f) with a 30-day half-life, and the largest $|z|$ is 2.5.
+For (a) the exact $\Delta$ is 0.356 and the recovered one 0.353, and for (h) they are 0.267 and 0.263.
+
+\subsubsection{Design of the hour trackers}
+\label{sec:biasdesign}
+
+This subsubsection states how the block and hour results above were computed, so that they can be reproduced from the text.
+The data are those of Section~\ref{sec:track}: the raw ISO hourly forecast errors in MW of the 11 NYISO zones and the NYCA total, 2005-03-01 to 2026-02-28, with days of fewer than 20 hours missing.
+The hours are local hours, and a block is four consecutive hours.
+\begin{itemize}
+\item \textbf{Trackers.} Tracker (a) uses the whole-day departure from its curve.
+Tracker (c) uses the block's departures, and tracker (f) uses the hour's own departures, each from its own curve.
+Tracker (h) is the hour curve plus a 30-day EWMA of departures pooled over neighbouring hours.
+The pooling weights are Gaussian in the circular distance between hours, with bandwidth $b$ hours.
+\item \textbf{Units.} The sd that sets the unit is the rms of the within-month sd of the block's (or hour's) errors, for each calendar month. For blocks the rms runs over the earlier season-years, and for hours over all years.
+Section~\ref{sec:track} uses the sd of the whole-day errors instead, and Table~\ref{tab:hourunits} converts between the two.
+\item \textbf{Seasonal curve.} Each block or hour has its own curve.
+The curve is a least-squares fit to the years before the test year.
+The fit uses a constant and two annual harmonics, which are the sine and cosine of the day of year and of twice the day of year.
+\item \textbf{EWMA.} An exponentially weighted average of the departures from the curve, with weights that halve every 30 days in the best trackers.
+The average uses days through $t-2$.
+\item \textbf{Kalman level.} Tracker (e) filters the whole-day departure with a local-level model.
+The level follows a persistent AR(1) process and the noise follows an AR(2) process.
+The variances are fitted on the years before the test year by maximising the Whittle likelihood, which compares the series' spectrum with the model's.
+\item \textbf{Noise correction.} The $\Delta^2$ of each block or hour comes from Proposition~\ref{prop:delta}.
+The noise autocovariance is estimated per block or hour, jointly with the series each estimator draws on (its own, the whole day's, the block's, or the neighbouring hours').
+\item \textbf{Pooling.} Pooled values average $\Delta^2$ over the six blocks or 24 hours, and over the 11 zones, and then take the root.
+\item \textbf{Bootstrap.} The $\pm$ values are standard errors from 1000 resamples of the 18 test years (2008 to 2025), with the same resampled years for every block, hour and estimator, so paired differences use matched resamples.
+The seeds are 20261221 for blocks and 20261231 for hours.
+\item \textbf{Synthetic check.} The block check simulates 20 realisations of 4 series over the same period (seeds 20261222 to 20261241), and the hour check simulates 12 realisations of 3 series (seeds 20261232 to 20261243).
+Each series has a known bias made of an annual shape that varies by block or hour, a common slow level (AR(1), time scale 120 days, sd 0.35), and slow departures specific to each block (AR(1), 60 days, sd 0.15) or hour (60 days, sd 0.12), plus AR(2) noise across days.
+The exact $\Delta$ is the root mean square, over test days, of the estimator's error against the simulated bias, which is known, in units of the series' sd.
+The recovered $\Delta$ is the one that Proposition~\ref{prop:delta} gives from the simulated data alone, and the two are compared.
+For blocks the recovered $\Delta^2$ is below the exact value by 0.0022 to 0.0047, and the largest $|z|$ is 3.8.
+% STALE: the bootstrap sizes of the synthetic block and hour checks are not in hourblock_summary.md or hour_summary.md.
+\end{itemize}
+The scripts are \texttt{experiments/\allowbreak bias\_\allowbreak hourblock.py} and \texttt{bias\_\allowbreak hour.py}.
+The results are in \texttt{results/\allowbreak nyiso\_\allowbreak bias\_\allowbreak hourblock/} and \texttt{results/\allowbreak nyiso\_\allowbreak bias\_\allowbreak hour/}.
+
+\subsubsection{Units of the hour tracker}
+
+Three sds set the units.
+The sd$_\mathrm{hour}$ is the sd of the errors at one hour of the day within one calendar month.
+The sd$_\mathrm{day}$ is the sd of the errors over all hours of the day within one calendar month.
+The whole-record sd is the sd of the hourly errors over all years and months.
+The tables above give $\Delta$, the rms error of the bias estimate in units of the hour's error sd.
+Here $\Delta_{\mathrm{MW}}$ is the rms error of the bias estimate in MW, and each row of Table~\ref{tab:hourunits} divides it by the sd named in the row.
+Multiplying by sd$_\mathrm{hour}$ / sd$_\mathrm{day}$ and then sd$_\mathrm{day}$ / whole-record sd converts hour-sd units to whole-record units.
+Table~\ref{tab:hourunits} converts $\Delta$ to day-sd and whole-record units, so that the hour-level bias error can be compared with the day-level one.
+The best single-hour tracker (h) has $\Delta_{\mathrm{MW}}$ of 0.274 for the zones and 0.228 for the NYCA in whole-record sd units, against 0.291 and 0.262 for the block tracker (c).
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r r r r}
+\toprule
+ & \multicolumn{2}{c}{all hours} & \multicolumn{2}{c}{hours 16--19} \\
+ & zones & NYCA & zones & NYCA \\
+\midrule
+sd$_\mathrm{hour}$ / sd$_\mathrm{day}$ & 0.946 & 0.920 & 1.090 & 1.095 \\
+sd$_\mathrm{day}$ / whole-record sd & 0.964 & 1.044 & 0.964 & 1.044 \\
+$\Delta_{\mathrm{MW}}$ / sd$_\mathrm{day}$, (h) & 0.282 $\pm$ 0.020 & 0.218 $\pm$ 0.021 & 0.341 $\pm$ 0.022 & 0.281 $\pm$ 0.028 \\
+$\Delta_{\mathrm{MW}}$ / whole-record sd, (h) & 0.274 $\pm$ 0.020 & 0.228 $\pm$ 0.022 & --- & --- \\
+$\Delta_{\mathrm{MW}}$ / whole-record sd, (c) & 0.291 $\pm$ 0.020 & 0.262 $\pm$ 0.020 & --- & --- \\
+$\Delta_{\mathrm{MW}}$ / whole-record sd, (a) & 0.353 $\pm$ 0.021 & 0.369 $\pm$ 0.026 & --- & --- \\
+\bottomrule
+\end{tabular}
+\caption{Month-sd ratios and $\Delta_{\mathrm{MW}}$ for the tracked single-hour bias, all hours and the evening.}
+\label{tab:hourunits}
+\end{table}
+
+In the evening, both the zones and the NYCA have a larger $\Delta_{\mathrm{MW}}$ for (h) in day-sd units.
+For the zones it is 0.341 for hours 16 to 19 against 0.282 over all hours, and for the NYCA 0.281 against 0.218.
+In the zones, the hour sd in those hours is 1.090 times the day sd, against 0.946 over all hours.
+Scaling 0.282 by $1.090/0.946$ gives 0.325.
+The larger hour sd therefore accounts for 0.043 of the rise from 0.282 to 0.341, which is 0.059 (computed here from the table).

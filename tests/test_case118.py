@@ -98,3 +98,27 @@ def test_case118_region_contains_forecast_and_keeps_prices():
     np.testing.assert_allclose(net.solve(case.pd + 0.5 * t * d).lmp, pr.lmp, atol=1e-6)
     np.testing.assert_raises(AssertionError, np.testing.assert_allclose,
                              net.solve(case.pd + 1.5 * t * d).lmp, pr.lmp, atol=1e-6)
+
+
+def test_cubic_cost_with_zero_c3_reads_as_quadratic():
+    from lmpsens.matpower import MatpowerCase
+    gc = np.array([[2, 0, 0, 4, 0.0, 0.01, 20, 7], [2, 0, 0, 4, 1.0, 0, 0, 0]])
+    case = MatpowerCase(100.0, np.zeros((1, 13)), np.zeros((2, 10)), np.zeros((0, 11)), gc)
+    with pytest.raises(ValueError):
+        case.poly_cost()
+    case.gencost = gc[:1]
+    np.testing.assert_allclose(case.poly_cost(), [[7, 20, 0.01]])
+
+
+def test_pwl_segments_match_quadratic_at_breakpoints():
+    from lmpsens.matpower import pwl_segments
+    c1, c2 = np.array([10.0, 5.0]), np.array([0.02, 0.0])
+    pmin, pmax = np.array([20.0, 0.0]), np.array([100.0, 50.0])
+    owner, cost, lo, hi = pwl_segments(c1, c2, pmin, pmax, 4)
+    assert list(owner) == [0, 0, 0, 0, 1]
+    assert np.allclose(hi[:4] - lo[:4], [20.0, 20.0, 20.0, 20.0]) and lo[0] == 20.0  # first carries pmin
+    # cumulative pwl cost from pmin equals the quadratic at each breakpoint
+    width = np.r_[20.0, 20.0, 20.0, 20.0]
+    q = lambda p: c1[0] * p + c2[0] * p**2
+    assert np.allclose(np.cumsum(cost[:4] * width), [q(p) - q(20.0) for p in (40, 60, 80, 100)])
+    assert np.all(np.diff(cost[:4]) > 0) and cost[4] == 5.0 and hi[4] == 50.0

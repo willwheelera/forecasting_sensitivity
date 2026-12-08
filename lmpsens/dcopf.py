@@ -30,6 +30,7 @@ class OPFResult:
     flow: np.ndarray  # MW, per line (from -> to)
     shed: np.ndarray  # MW of unserved load, per bus
     cost: float
+    spill: np.ndarray = None  # MW of relief load (over-generation), per bus
 
 
 class Network:
@@ -57,20 +58,23 @@ class Network:
         self.ref_bus = ref_bus
 
         N, L, G = n_bus, len(self.lines), len(self.gen_bus)
-        incidence = np.zeros((L, N))  # +1 at from-bus, -1 at to-bus
-        for l, (i, j) in enumerate(self.lines):
-            incidence[l, i], incidence[l, j] = 1.0, -1.0
-        gen_map = np.zeros((N, G))
-        gen_map[self.gen_bus, np.arange(G)] = 1.0
+        # sparse: dense (N + L, G + 3N + L) is ~2 GB on texas2k
+        import scipy.sparse
+
+        fr, to = np.asarray(self.lines, dtype=int).reshape(L, 2).T
+        incidence = scipy.sparse.csr_matrix((np.r_[np.ones(L), -np.ones(L)], (np.r_[np.arange(L), np.arange(L)],
+                                             np.r_[fr, to])), shape=(L, N))  # +1 at from-bus, -1 at to-bus
+        gen_map = scipy.sparse.csr_matrix((np.ones(G), (self.gen_bus, np.arange(G))), shape=(N, G))
 
         # variables: [g (G), shed (N), spill (N), theta (N), f (L)]
         self._sizes = (G, N, N, N, L)
         self._c = np.concatenate([self.gen_cost, np.full(N, voll),
                                   np.full(N, self.spill_cost), np.zeros(N + L)])
-        balance = np.hstack([gen_map, np.eye(N), -np.eye(N), np.zeros((N, N)), -incidence.T])
-        flow_def = np.hstack([np.zeros((L, G + 2 * N)),
-                              -incidence / self.reactance[:, None], np.eye(L)])
-        A_eq = np.vstack([balance, flow_def])
+        eye = scipy.sparse.identity
+        balance = scipy.sparse.hstack([gen_map, eye(N), -eye(N), scipy.sparse.csr_matrix((N, N)), -incidence.T])
+        flow_def = scipy.sparse.hstack([scipy.sparse.csr_matrix((L, G + 2 * N)),
+                                        -scipy.sparse.diags(1.0 / self.reactance) @ incidence, eye(L)])
+        A_eq = scipy.sparse.vstack([balance, flow_def]).tocsr()
 
         lb = np.zeros(G + 3 * N + L)
         lb[:G] = self.gen_pmin
@@ -85,14 +89,15 @@ class Network:
         self._model.setObjective(self._c @ self._x, GRB.MINIMIZE)
         self._rows = self._model.addMConstr(A_eq, self._x, "=", np.zeros(N + L))
 
-    def solve(self, load, pmax=None) -> OPFResult:
-        """Dispatch for nodal net load `load` (MW); `pmax` overrides generator limits."""
+    def solve(self, load, pmax=None, shed_cap=None) -> OPFResult:
+        """Dispatch for nodal net load `load` (MW); `pmax` overrides generator limits; `shed_cap` (N,) MW overrides
+        the shed bounds max(load, 0), e.g. to perturb only the balance rows (the derivative the LMP dual measures)."""
         load = np.asarray(load, dtype=float)
         pmax = self.gen_pmax if pmax is None else np.asarray(pmax, dtype=float)
         G, N, _, _, L = self._sizes
 
         self._x[:G].UB = pmax
-        self._x[G:G + N].UB = np.maximum(load, 0.0)  # shed
+        self._x[G:G + N].UB = np.maximum(load, 0.0) if shed_cap is None else shed_cap  # shed
         self._rows[:N].RHS = load
         self._model.optimize()
         if self._model.Status != GRB.OPTIMAL:
@@ -104,6 +109,7 @@ class Network:
             flow=x[G + 3 * N:],
             shed=x[G:G + N],
             cost=self._model.ObjVal,
+            spill=x[G + N:G + 2 * N],
         )
 
     def region(self, load, pmax=None) -> "PriceRegion":
@@ -177,6 +183,89 @@ class PriceRegion:
     labels: list
 
 
+class DualFace:
+    """Range of the LMP at one bus over the optimal dual face of a Network's DC-OPF.
+
+    The primal is min c^T x s.t. A x = b, l <= x <= u (b: nodal load on the balance rows, 0 on the flow rows; the
+    shed bounds u = max(load, 0)). Its dual is max b^T y + l^T a - u^T e s.t. A^T y + a - e = c, a, e >= 0, with
+    a_j = 0 where l_j = -inf and e_j = 0 where u_j = inf; y on the balance rows is the LMP (Gurobi Pi). Adding
+    b^T y + l^T a - u^T e >= D* - tol (D* the dual optimum, = the primal C*) gives the optimal face; max / min of y_i over it are the
+    right / left derivatives of C in the withdrawal at bus i (shed bounds fixed). One gurobipy model, separate from
+    the Network's, so the Network's warm start is untouched; only the face row is replaced per call. The
+    generator upper bounds are copied from the Network once, at construction (later pmax changes are not seen).
+    """
+
+    def __init__(self, net):
+        net._model.update()
+        G, N, _, _, L = net._sizes
+        A = net._model.getA().tocsc()  # (N + L, nx)
+        lb, ub = net._x.LB.copy(), net._x.UB.copy()
+        ub[G:G + N] = 0.0  # shed bounds are finite and set per call (before any solve the model holds inf)
+        nx = A.shape[1]
+        self._N, self._G, self._nx, self._L = N, G, nx, L
+        self._lb, self._ub = np.where(np.isfinite(lb), lb, 0.0), np.where(np.isfinite(ub), ub, 0.0)
+        self._model = gp.Model(env=_gurobi_env())
+        # the face row cuts at C* - tol with tol ~ 1e-9 |C*|: the dual LP's own residuals must be smaller than that
+        self._model.Params.FeasibilityTol = self._model.Params.OptimalityTol = 1e-9
+        self._model.Params.NumericFocus = 2
+        self._y = self._model.addMVar(N + L, lb=-np.inf)
+        self._a = self._model.addMVar(nx, ub=np.where(np.isfinite(lb), np.inf, 0.0))
+        self._e = self._model.addMVar(nx, ub=np.where(np.isfinite(ub), np.inf, 0.0))
+        self._rows = self._model.addConstr(A.T @ self._y + self._a - self._e == net._c)
+        self._net, self._face = net, None
+
+    def bounds(self, load, cost, i, tol=None, shed_cap=None, warm=False):
+        """(up, dn, ok) $/MWh: max and min of the LMP at bus index i over duals with objective >= D* - tol, for nodal
+        load (N,) MW with primal optimal cost `cost` $. D* is this model's own dual optimum (one extra LP): cutting at
+        the primal C* instead makes the face empty for tol below ~1e-8 |C*| on large cases, since C* carries the
+        primal solver's tolerances. tol defaults to 1e-9 max(1, |cost|). Because the cut admits duals up to tol below
+        the optimum, up / dn are chord slopes of the cost over about tol / (change in slope) MW on each side, not
+        exact one-sided derivatives; harmless unless another kink lies that close.
+        ok is False if any LP is not solved to optimality (up / dn then +inf / -inf for unbounded or infeasible-or-
+        unbounded, nan otherwise) or |D* - cost| > 1e-6 max(1, |cost|). After the call, self.n_lps is the number of
+        LPs solved (1 if D* fails) and self.dstar_ok the |D* - cost| check.
+        warm=True starts D* from the Network's current basis, so its last solve must have been at this load."""
+        G, N, m = self._G, self._N, self._model
+        load = np.asarray(load, dtype=float)
+        tol = 1e-9 * max(1.0, abs(cost)) if tol is None else tol
+        ub = self._ub.copy()
+        ub[G:G + N] = np.maximum(load, 0.0) if shed_cap is None else shed_cap
+        if self._face is not None:
+            m.remove(self._face)
+            self._face = None
+        oy = np.zeros(N + self._L)
+        oy[:N] = load
+        self._y.Obj, self._a.Obj, self._e.Obj = oy, self._lb, -ub  # dual objective b^T y + l^T a - u^T e
+        m.ModelSense = GRB.MAXIMIZE
+        if warm:
+            # the Network's optimal basis maps to a dual optimal basis: y basic on nonbasic (tight) rows, a_j basic for
+            # x_j at its lower bound, e_j for x_j at its upper; cold, D* takes ~7000 iterations on texas2k
+            m.update()  # a basis set with the face-row removal still pending is ignored
+            vb, cb = np.asarray(self._net._x.VBasis), np.asarray(self._net._rows.CBasis)
+            self._y.VBasis = np.where(cb == -1, 0, -1)
+            self._a.VBasis, self._e.VBasis = np.where(vb == -1, 0, -1), np.where(vb == -2, 0, -1)
+            self._rows.CBasis = np.full(self._nx, -1)
+        m.optimize()
+        self.n_lps, self.dstar_ok = 1, False
+        if m.Status != GRB.OPTIMAL:
+            return np.nan, np.nan, False
+        d_star = m.ObjVal
+        self.dstar_ok = abs(d_star - cost) <= 1e-6 * max(1.0, abs(cost))
+        self._face = m.addConstr(oy @ self._y + self._lb @ self._a - ub @ self._e >= d_star - tol)
+        oy[:] = 0.0
+        oy[i] = 1.0
+        self._y.Obj, self._a.Obj, self._e.Obj = oy, 0.0, 0.0
+        out, ok = [], self.dstar_ok
+        for sense, bad in ((GRB.MAXIMIZE, np.inf), (GRB.MINIMIZE, -np.inf)):
+            m.ModelSense = sense
+            m.optimize()
+            self.n_lps += 1
+            st = m.Status
+            out.append(m.ObjVal if st == GRB.OPTIMAL else (bad if st in (GRB.UNBOUNDED, GRB.INF_OR_UNBD) else np.nan))
+            ok = ok and st == GRB.OPTIMAL
+        return out[0], out[1], ok
+
+
 def three_bus() -> Network:
     """Classic congested 3-bus triangle.
 
@@ -205,8 +294,10 @@ def pjm5bus(gen_cost=None) -> Network:
     """PJM 5-bus system as modified by Li (2007, CLMP), buses A-E as indices 0-4.
 
     Generators: Alta (A, $14, 40 MW), Park City (A, $15, 170 MW), Solitude (C, $30,
-    520 MW), Sundance (D, $35, 200 MW), Brighton (E, $10, 600 MW). Loads 300 MW at
-    B, C, D in Li's base case. Lines A-B (limit 400 MW) and E-D (limit 240 MW) are
+    520 MW), Sundance (D, $35, 200 MW), Brighton (E, $10, 600 MW); these are Li's
+    offers, the default. The base case (experiments/pjm5_models.CASES["base"]) raises
+    Solitude to $100/MWh, with loads 320/220/260 MW at B, C, D (800 MW); Li's own
+    loads are 300 MW at each. Lines A-B (limit 400 MW) and E-D (limit 240 MW) are
     the only limited ones. Reproduces Li's 900 MW case: dispatch 40, 170, 0, 116.08,
     573.92 MW; LMPs 15.83, 23.68, 26.70, 35.00, 10.00 $/MWh; A-B flow 379.75 MW; and
     critical system loads 600, 640, 711.81, 742.80, 963.94 MW (tests/test_pjm5.py).

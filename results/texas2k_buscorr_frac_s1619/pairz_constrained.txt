@@ -1,0 +1,6 @@
+texas2k pairz constrained (target summer1619); ADOPTED matern52_sharez_nug free fit: ell 200.3 km, nug 4.061e-19, chi2 101.8/22, 10 parameters; folds 9; exact-model range 1.40 to 1.57
+LOYO ADOPTED (free nug, refitted per fold) 1.728
+LOYO pairz (unconstrained) (28 parameters) 1.524; diff pairz (unconstrained) - ADOPTED -0.204 (paired se 0.091)
+LOYO nearest corr (Higham) (28 parameters) 2.059; diff nearest corr (Higham) - ADOPTED +0.331 (paired se 0.113)
+LOYO factor k=1 (8 parameters) 3.284; diff factor k=1 - ADOPTED +1.556 (paired se 0.314)
+LOYO factor k=2 (15 parameters) 2.499; diff factor k=2 - ADOPTED +0.771 (paired se 0.198)

@@ -1,0 +1,330 @@
+% Section file, input by lmp_sensitivity.tex (Section~\ref{sec:nyiso}).
+
+\subsection{Tracking the spread and the correlation}
+\label{sec:spreadtrack}
+
+How well can an operator know the current spread of the forecast errors and the correlation between zones from recent data?
+The spread is known to a relative error of 0.12 for the zones and 0.08 for the NYCA, and the correlation is tracked no better than a one-year-old value.
+All errors here are those of the raw ISO day-ahead forecast, 2005 to 2026.
+
+Let $s$ be the sd of the day's errors about the tracked bias, relative to the calendar month's sd.
+Then $\Delta_s$ is the sd of the error of the estimate of $\log s$, at fixed scale.
+Fixed scale means that the errors are divided by the calendar month's sd, and that sd is not re-estimated.
+So $\Delta_s$ is the relative error of the sd.
+The tracked quantity for a pair of zones is the Fisher $z$ of the day's correlation, $z = \operatorname{arctanh} r$.
+The error $\Delta_z$ of that quantity is converted to correlation units as $\Delta_\rho = \Delta_z (1 - \rho^2)$, with $\rho$ the pair's hourly correlation.
+Both use the method and target (i) of Section~\ref{sec:track}, with the same estimators.
+
+\subsubsection{Daily observation}
+
+Which daily value of the spread can be tracked?
+The daily observation of $\log s$ is $y = \tfrac12 \log$ of the day's mean squared standardised error.
+The alternative is the squared-error value $(\varepsilon^2-1)/2$, with $\varepsilon$ the standardised error.
+Section~\ref{sec:acfse} uses that value for its standard errors.
+Its mean excess kurtosis is 1112, against 0.20 for $y$ (\texttt{results/nyiso\_spread\_tracking/summary.md}).
+A few days with errors of 5 to 10 sd then dominate every mean squared error.
+With a 60-day-half-life curve plus EWMA and target (ii), the $\Delta$ of $(\varepsilon^2-1)/2$ is 0.294 for the zones, against 0.128 for $y$.
+The noise in $y$ has variance 0.2280 and lag-1 autocorrelation 0.341.
+
+\subsubsection{Spread estimators}
+
+Which estimator tracks the spread best?
+The curve plus a 60-day EWMA is best on target (i), with $\Delta_s$ of 0.117 for the zones and 0.084 for the NYCA (Table~\ref{tab:spread}).
+A seasonal curve helps, because the plain EWMA 60 gives 0.132 for the zones and 0.112 for the NYCA.
+The Kalman filter gives 0.130 and 0.123.
+Two benchmarks apply to the zones on target (i).
+The sd of the one-year change of $\log s$ is 0.152, and last year's value for the same calendar month gives 0.209.
+The curve plus EWMA 60 is below both.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r r r r}
+\toprule
+estimator & (i) zones & (i) NYCA & (ii) zones & (ii) NYCA \\
+\midrule
+zero & 0.351 & 0.356 & 0.350 & 0.359 \\
+curve & 0.167 & 0.136 & 0.165 & 0.141 \\
+trailing 30 & 0.158 & 0.153 & 0.176 & 0.164 \\
+EWMA 30 & 0.127 & 0.111 & 0.146 & 0.130 \\
+EWMA 60 & 0.132 & 0.112 & 0.145 & 0.130 \\
+curve + EWMA 60 & 0.117 & 0.084 & 0.128 & 0.098 \\
+Kalman & 0.130 & 0.123 & 0.130 & 0.117 \\
+\bottomrule
+\end{tabular}
+\caption{$\Delta_s$ of the tracked spread, for targets (i) and (ii).}
+\label{tab:spread}
+\end{table}
+
+\subsubsection{Correlation tracking}
+
+Does tracking the Fisher $z$ of a pair's daily correlation beat last year's correlation?
+Barely.
+The best estimator, the curve plus a 90-day EWMA, gives $\Delta_z = 0.113 \pm 0.009$ and $\Delta_\rho = 0.097 \pm 0.008$ for target (i).
+The one-year change of $\rho$ has sd 0.091, so the tracker is no better than last year's value.
+The curve plus a 60-day EWMA gives $\Delta_\rho = 0.098$.
+
+\subsubsection{Correlation between errors}
+
+Are the tracking errors of different zones correlated?
+For the spread, no.
+The between-zone correlation $\bar r$ is $-0.048 \pm 0.175$ for the curve plus 60-day EWMA on target (i), and the 55 pairs average $-0.083$.
+For the correlation tracker, yes.
+The errors of the curve plus 90-day EWMA have $\bar r = 0.291 \pm 0.059$.
+Fits of the spread tracker's pair correlations to distance or to zone size are not identified.
+Their parameter standard errors are as large as the estimates, and the in-sample $R^2$ is 0.33 to 0.47.
+No such model is used.
+Table~\ref{tab:spreadhour} reports a different $\bar r$ for the whole-day tracker, 0.220 and 0.092, because it scores that tracker on block and hour targets instead of the day.
+
+\subsubsection{NYCA consistency}
+
+Does tracking the 11 zones separately imply the NYCA's own $\Delta_s$?
+Yes.
+On target (i), the zone spreads (EWMA 60) and the correlations (curve plus 90-day EWMA) imply a NYCA $\Delta_s$ of $0.108 \pm 0.036$, against the NYCA's own $0.112 \pm 0.032$ (EWMA 60).
+The gap of $0.004 \pm 0.014$ is not significant.
+
+The NYCA log sd depends on the zone sds and on the correlations between zones, so its tracking error has three parts (Table~\ref{tab:nycaspread}).
+The first is the error of the zone spreads alone, $0.091 \pm 0.023$, with each zone weighted by its share of the NYCA error variance and the errors at their measured correlations.
+The second is the tracking error of the correlations.
+The third is the covariance between the spread-tracking errors and the correlation-tracking errors.
+The parts add in $\Delta^2$ (last column) to a first-order approximation of the NYCA log sd, and their sum is the implied $\Delta_s$ of 0.108.
+Computing the NYCA sd directly from the tracked spreads and correlations gives $0.102 \pm 0.036$, close to the NYCA's own 0.112.
+These values come from one 200-replicate bootstrap (seed 20261217) of the joint errors.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r r}
+\toprule
+part & $\Delta$ & $\Delta^2$ \\
+\midrule
+zone spreads & 0.091 & 0.00829 \\
+correlations & 0.047 & 0.00217 \\
+covariance of the two & 0.035 & 0.00125 \\
+sum of parts, first order & 0.108 & 0.01171 \\
+NYCA own, measured & 0.112 & 0.01265 \\
+\bottomrule
+\end{tabular}
+\caption{Parts of the NYCA's $\Delta_s$ from the zone spreads and correlations.}
+\label{tab:nycaspread}
+\end{table}
+
+\subsubsection{One year left out}
+
+Does one year drive these results?
+For the NYCA spread, 2020 and 2016 do.
+Without 2020, the NYCA $\Delta_s$ of the curve plus 60-day EWMA on target (i) falls from 0.084 to 0.064, and without 2016 it falls to 0.069.
+Dropping any other year gives 0.076 to 0.100.
+The zones' value stays between 0.112 and 0.121, against 0.117 with all years.
+For comparison, the bias tracker is not driven by one year: the zones' $\Delta$ of the curve plus 30-day EWMA on target (i) stays between 0.209 and 0.231, against 0.226 with all years.
+The NYCA value stays between 0.123 and 0.144, against 0.136.
+
+\subsubsection{Spread by block}
+
+Tracking the spread separately for each 4-hour block beats the whole-day tracker for the zones and the NYCA.
+The daily observation for a block is $y = \tfrac12 \log$ of the mean squared error in the block's hours, about the tracked block bias and in units of the block's sd for the month.
+The block EWMA with a 60-day half-life gives $\Delta_s$ of 0.157 for the zones and 0.137 for the NYCA, pooled over the six blocks (Table~\ref{tab:spreadhour}).
+The whole-day tracker with the same half-life gives 0.179 and 0.153 on the same targets.
+The paired difference in $\Delta_s^2$ is $-0.0075 \pm 0.0026$ for the zones and $-0.0046 \pm 0.0019$ for the NYCA.
+Without 2020, the zones' values are 0.155 for the block tracker and 0.178 for the whole-day tracker.
+The between-zone correlation $\bar r$ of the tracking errors is 0.078 for the block tracker and 0.220 for the whole-day tracker.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l l r r r r}
+\toprule
+target & tracker & zones & NYCA & $\Delta_s^2$ diff. & $\bar r$ \\
+\midrule
+block & block EWMA 60 & 0.157 $\pm$ 0.011 & 0.137 $\pm$ 0.025 & $-0.0075 \pm 0.0026$ & 0.078 $\pm$ 0.111 \\
+block & block EWMA 90 & 0.159 $\pm$ 0.013 & 0.136 $\pm$ 0.029 & $-0.0069 \pm 0.0024$ & 0.070 $\pm$ 0.121 \\
+block & whole-day EWMA 60 & 0.179 $\pm$ 0.014 & 0.153 $\pm$ 0.027 & 0 & 0.220 $\pm$ 0.106 \\
+hour & block EWMA 60 & 0.179 $\pm$ 0.014 & 0.157 $\pm$ 0.034 & $-0.0018 \pm 0.0019$ & 0.074 $\pm$ 0.110 \\
+hour & kernel EWMA 90 & 0.180 $\pm$ 0.015 & 0.150 $\pm$ 0.037 & $-0.0015 \pm 0.0019$ & 0.040 $\pm$ 0.121 \\
+hour & whole-day EWMA 60 & 0.184 $\pm$ 0.017 & 0.151 $\pm$ 0.037 & 0 & 0.092 $\pm$ 0.119 \\
+\bottomrule
+\end{tabular}
+\caption{$\Delta_s$ of the tracked spread for target (i), pooled over six blocks or 24 hours. The $\Delta_s^2$ difference is from the whole-day tracker, for the zones.}
+\label{tab:spreadhour}
+\end{table}
+
+\subsubsection{Spread by single hour}
+
+Tracking the spread of single hours adds nothing to tracking blocks.
+On single-hour targets, the best hour tracker (a kernel EWMA with a 90-day half-life over neighbouring hours) gives $\Delta_s$ of 0.180 for the zones, the same as the block EWMA with a 60-day half-life (0.179) in Table~\ref{tab:spreadhour}.
+Against the whole-day tracker's 0.184, the best hour tracker's paired difference is $-0.0015 \pm 0.0019$, which is not significant.
+One hour's observation $\tfrac12 \log \varepsilon^2$ has noise variance 1.291, which is 46 times the variance of the slowly varying log spread, against 19 for a block observation and 11 for a whole-day observation.
+Single-hour values are therefore noisy, and only the pooled values are reliable.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics{../results/nyiso_spread_tracking/fig_hour_delta.pdf}
+\caption{Spread error $\Delta_s$ by block (6 blocks, left) and by hour (24 hours, right), zones pooled, with negative $\Delta^2$ clipped to 0. The block tracker beats the whole-day tracker modestly, and the hour tracker matches the block tracker.}
+\label{fig:spreadhour}
+\end{figure}
+
+Figure~\ref{fig:spreadhour} shows the comparison, but the two panels use different targets.
+The left panel scores block EWMA 90 on block targets, with $\Delta_s$ of 0.159 against 0.179 for the whole-day tracker.
+The right panel scores block EWMA 60, the whole-day tracker and the hour tracker (hour EWMA 180) on hour targets, where they give 0.179, 0.184 and 0.182.
+
+\subsubsection{Design of the spread trackers}
+\label{sec:spreaddesign}
+
+The data, the lag of 2 days, the test years 2008 to 2025 and the noise correction are those of the bias trackers (Sections~\ref{sec:track} and~\ref{sec:biasdesign}).
+\begin{itemize}
+\item \textbf{Observation.} The spread $s$ is the sd of the error $z$ defined below, and $y$ is a noisy observation of $\log s$.
+For a block, $y = \tfrac12 \log \bar{z^2}$, where $\bar{z^2}$ is the mean of $z^2$ over the block's four hours.
+Here $z$ is the hourly error minus the tracked bias of the same block, in units of the block's sd for the month.
+For a single hour, $y = \tfrac12 \log z^2$ with the hour's own sd and tracked bias, and $|z|$ floored at 0.001 so that the logarithm is finite.
+The tracked bias is the best bias tracker of Sections~\ref{sec:hourblock} and~\ref{sec:singlehour}: the block curve plus a 30-day block EWMA, or the hour curve plus a 30-day EWMA pooled over neighbouring hours with bandwidth 1 hour.
+\item \textbf{Offset.} The mean of $y$ is $\log s$ plus a constant, because the log of a mean of one to four squares sits below the log of its mean.
+For a single hour with Gaussian $z$ the constant is $\tfrac12(\psi(\tfrac12) + \log 2)$, where $\psi$ is the digamma function.
+The errors are not exactly Gaussian or independent, so the constant is fitted instead, on the years before the test year, which an operator could do.
+% STALE: the first year of the offset-fit window of the current run is not confirmed in the summary.
+\item \textbf{Estimators.} An EWMA of $y$ with half-life 30, 60, 90 or 180 days.
+The series it averages is the block's own $y$ (for hour targets, the block containing the hour), the hour's own $y$, or the $y$ of neighbouring hours with Gaussian weights of bandwidth 1 hour (the kernel EWMA).
+\item \textbf{Pooling and correlation.} Pooled $\Delta_s^2$ averages over the targets and the zones before the root.
+The correlation $\bar r$ is the mean off-diagonal over the mean diagonal of the zones' $\Delta_s^2$ matrix.
+\item \textbf{Bootstrap.} The $\pm$ values come from 1000 resamples of the 18 test years (seed 20261241), the same for every target.
+One extra row repeats the pooled value without the test year 2020, to show how much that year affects it.
+\item \textbf{Synthetic check.} Ten realisations of 3 series with no bias and a known hour-dependent spread (seeds 20261242 to 20261251, bootstrap size 50).
+The log spread of hour $h$ is $0.1\cos(2\pi h/24) + 0.05\sin(2\pi h/24)\cos(\text{season})$ plus three slow AR(1) terms with a 60-day time scale.
+The terms are common to all hours (sd 0.15, correlation 0.3 across series), specific to the block (sd 0.06) and specific to the hour (sd 0.06).
+\end{itemize}
+The script is \texttt{spread\_hour.py} in \texttt{experiments/}.
+The results are in \texttt{results/\allowbreak nyiso\_\allowbreak spread\_\allowbreak tracking/}.
+
+\subsubsection{Check on the hour trackers}
+
+A synthetic check simulates ten realisations with a known hour-dependent spread and no bias.
+The recovered $\Delta_s^2$ minus the exact value is $-0.0025 \pm 0.0008$ for blocks, where the exact $\Delta_s^2$ is 0.0214.
+For hours it is $-0.0029 \pm 0.0011$, where the exact value is 0.0253.
+So $\Delta_s$ is about 6\% low at hour resolution.
+% STALE: the summary's reading of the hour check says the bootstrap standard error is about 20% low, which disagrees with the median ratio of 1.01 in the same summary. Not repeated here.
+The daily spread check (30 realisations, seeds 20261212 to 20261241) has offsets from $-0.0014$ to $+0.0003$, and its bootstrap standard error is 1.03 times the spread over realisations.
+
+\subsection{Tail weight and skew tracking}
+\label{sec:shapetrack}
+
+Neither the tail weight $1/\nu$ (estimated in Section~\ref{sec:tailweight}) nor the skew parameter $g$ is tracked better from recent data than by its long-run value.
+The best trackers beat the long-run value by no more than 2 standard errors.
+Most of the variation in the daily observations is noise, so the long-run values suffice.
+The tracked $\Delta_{1/\nu}$ is 0.060 with $\bar r = 0.29$, and $\Delta_g$ is 0.024 with $\bar r = 0.35$ (Table~\ref{tab:shapetrack}).
+Both parameters are dimensionless, at fixed mean and sd.
+
+\subsubsection{Daily observation}
+
+The daily observation is $y_d = p_0 + \bar\imath_d$.
+Here $p_0$ is the parameter's value in the fit to all hours of all years, and $\bar\imath_d$ is the day's mean of the hourly influence terms.
+One step of refitting the skew-$t$ model from the all-years fit makes each day's contribution additive, and $\bar\imath_d$ is that day's contribution.
+A weighted mean of $y$ over a set of days is therefore the one-step refit on those days.
+Averaged over a calendar year, the one-step value has correlation 0.993 with the full refit for $1/\nu$ and 0.995 for $g$.
+The rms differences are 0.0085 and 0.0026.
+The daily noise variance is 100 to 300 times the variance of the parameter's true month-to-month variation, and the excess kurtosis of $y$ is 380 for $1/\nu$ and 45 for $g$.
+
+\subsubsection{Estimation sd}
+
+Table~\ref{tab:shapetrack} gives $\Delta$ for the 30-day mean of each parameter (target (ii)), pooled over the 11 zones.
+The noise is estimated after centring $y$ on a local 61-day mean (the next subsubsection gives the steps).
+Then $\Delta^2$ is the mean squared error minus that noise plus twice the covariance of the estimate with the target noise, as in Proposition~\ref{prop:delta}.
+For $1/\nu$, the curve plus a 365-day EWMA is best.
+Its paired difference in $\Delta^2$ from the long-run value is $-0.00037 \pm 0.00050$, which is 0.8 standard errors.
+For $g$, the 365-day EWMA is best, with $-0.00006 \pm 0.00004$ (1.3 standard errors).
+The all-years value uses data from after each day, so an operator could not compute it.
+It is a hindsight reference, not a bound, because the curve plus a 365-day EWMA is lower for $1/\nu$.
+It is 0.0604 for $1/\nu$ and 0.0236 for $g$.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l l r r r}
+\toprule
+parameter & estimator & $\Delta$, zones & $\Delta^2$ minus long-run & $\bar r$ \\
+\midrule
+$1/\nu$ & long-run & 0.0631 $\pm$ 0.0075 & 0 & 0.29 $\pm$ 0.09 \\
+$1/\nu$ & EWMA 365 & 0.0621 $\pm$ 0.0080 & $-0.00013 \pm 0.00021$ & 0.30 $\pm$ 0.09 \\
+$1/\nu$ & curve + EWMA 365 & 0.0601 $\pm$ 0.0076 & $-0.00037 \pm 0.00050$ & 0.29 $\pm$ 0.10 \\
+$1/\nu$ & all years (hindsight) & 0.0604 $\pm$ 0.0084 & $-0.00034 \pm 0.00010$ & 0.30 $\pm$ 0.10 \\
+$g$ & long-run & 0.0251 $\pm$ 0.0028 & 0 & 0.31 $\pm$ 0.08 \\
+$g$ & EWMA 365 & 0.0239 $\pm$ 0.0028 & $-0.00006 \pm 0.00004$ & 0.35 $\pm$ 0.09 \\
+$g$ & curve + EWMA 365 & 0.0252 $\pm$ 0.0028 & $+0.00001 \pm 0.00007$ & --- \\
+$g$ & all years (hindsight) & 0.0236 $\pm$ 0.0030 & $-0.00007 \pm 0.00003$ & 0.32 $\pm$ 0.08 \\
+\bottomrule
+\end{tabular}
+\caption{$\Delta$ of the tracked tail weight $1/\nu$ and skew $g$ for the 30-day mean, with the paired difference in $\Delta^2$ from the long-run value.}
+\label{tab:shapetrack}
+\end{table}
+
+The year-to-year change of $1/\nu$ is real but small next to the noise.
+Its sd is $0.0422 \pm 0.0084$ from one year to the next, which is larger than sampling noise alone would produce (Section~\ref{sec:tailfloor}).
+The change between seasons is $0.0691 \pm 0.0073$, also larger than sampling noise.
+For $g$, the sd of the one-year change is $0.0156 \pm 0.0042$ and of the change between seasons $0.0284 \pm 0.0096$, both within what sampling noise could produce.
+
+\subsubsection{Settings of the shape tracker}
+
+The data are the hourly errors of the 11 zones and the NYCA total, 2005 to 2026, standardised within each series, season-year and 4-hour block by that cell's mean and sd.
+The reference $\theta_0$ is the skew-$t$ maximum-likelihood fit to all hours of a series, which for the NYCA gives $\nu = 6.80$ and $g = +0.0210$.
+The design is the rolling origin of Section~\ref{sec:track}, with data through day $t-2$ and test years 2008 to 2025.
+\begin{itemize}
+\item \textbf{Estimators.} The long-run value is the mean of $y$ over all days from 2005 through day $t-2$.
+The others are trailing means over 90, 180 or 365 days and EWMAs with half-lives of 30 to 365 days.
+\item \textbf{Noise.} The noise autocovariance $\gamma(d)$ of $y$ feeds the correction of Proposition~\ref{prop:delta}, and it is taken to be zero at lags $|d| > 14$ days.
+The residual $r(t)$ is $y(t)$ minus the mean of $y$ over the $L = 61$ days centred on $t$.
+Subtracting a window mean changes the covariances.
+The covariance of $r(t)$ and $r(t+h)$ at lag $h$ is then
+\begin{equation}
+\gamma(h) - \frac1L\sum_d \gamma(d) - \frac1{L^2}\sum_d |d-h|\,\gamma(d),
+\end{equation}
+with the sums over $|d| \le 14$.
+The observed residual covariances at lags $h = 0, \dots, 14$ give 15 linear equations, which are solved for $\gamma(0), \dots, \gamma(14)$.
+The window is 61 days, the shortest tested length with $L \ge 4\cdot 14 + 1 = 57$, so that every window covers the noise memory of both days.
+Slow variation of the parameter inside the window is counted as noise, which lowers $\Delta$ slightly.
+On the real data, the all-years $\Delta_{1/\nu}$ is 0.0604 with the 61-day window, 0.0563 with 121 days and 0.0458 with 241 days, and 0.0600 with the quadratic slow part used for the bias.
+The bias trackers instead fit a quadratic in the lag to the autocovariance at lags 15 to 90 days, take that as the slow part, and call what remains at shorter lags the noise.
+That quadratic slow part is too noisy for $y$, so it appears only as a comparison in the robustness values below.
+\item \textbf{Bootstrap.} The $\pm$ values are from 1000 resamples of the 18 test years (seed 20261221).
+\item \textbf{Synthetic check.} The seeds are 20261222 to 20261251, one per replicate, and the bootstrap size is 100.
+The simulated errors and their recovery are described in the next subsubsection.
+\end{itemize}
+The script is \texttt{shape\_tracking.py} in \texttt{experiments/}.
+The results are in \texttt{results/\allowbreak nyiso\_\allowbreak shape\_\allowbreak tracking/}.
+
+\subsubsection{Check on synthetic data}
+
+A synthetic check simulates 30 replicates of 11 series of skew-$t$ errors with slowly varying $1/\nu$ and $g$.
+The tail weight is $1/\nu_t = 0.13 + 0.025\cos(\text{season})$ plus an AR(1) term with a 180-day time scale and sd 0.03.
+The skew is $g_t = 0.01$ plus an AR(1) term with a 365-day time scale and sd 0.015.
+The slow terms are correlated 0.4 across series.
+The simulated errors are not standardised, so the true parameters are known exactly.
+For $g$, the recovered $\Delta^2$ exceeds the exact value by about $+0.00002$.
+For $1/\nu$, the recovered long-run $\Delta^2$ is 0.0392 against an exact 0.0370.
+The difference is $0.000166 \pm 0.000094$, and $\Delta$ is about 3\% high.
+
+\subsection{Bias at every hour}
+
+Over all zones and days, the actual load exceeds the forecast at every hour of the day, including the night (Table~\ref{tab:biashour}).
+The raw ISO day-ahead bias is 1.59\% to 3.27\% of load over all hours, 2.15\% to 3.56\% in winter and 0.90\% to 3.28\% in summer.
+Solar generation is zero at night, so behind-the-meter solar does not explain the night-time bias.
+These data cannot show whether the bias is a real under-forecast or comes from a difference in how the two series are defined.
+The model of Section~\ref{sec:errormodels} treats it as a bias parameter whatever its cause.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r r r}
+\toprule
+hours (local) & all year (\%) & winter (\%) & summer (\%) \\
+\midrule
+00--02 & 2.06 & 2.41 & 1.69 \\
+03--05 & 2.77 & 3.05 & 2.59 \\
+06--08 & 3.27 & 3.44 & 3.28 \\
+09--11 & 2.69 & 3.11 & 2.29 \\
+12--14 & 2.49 & 3.09 & 1.76 \\
+15--17 & 2.62 & 3.56 & 1.39 \\
+18--20 & 2.27 & 2.65 & 1.42 \\
+21--23 & 1.59 & 2.15 & 0.90 \\
+\bottomrule
+\end{tabular}
+\caption{Bias by 3-hour block, total error over total actual load, all zones, in \% of load.}
+\label{tab:biashour}
+\end{table}

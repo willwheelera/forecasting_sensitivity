@@ -9,7 +9,7 @@ breakpoints (lmpsens.exact1d). Against that ground truth this script checks:
   B. estimators on real LP solves: likelihood ratio vs pathwise vs finite differences
   C. estimator error vs sample size
   D. "solve once, reweight many": one set of OPF solves, many error models
-  E. KL robustness band on E[LMP]
+  E. KL robustness interval on E[LMP]
   F. how much LMP uncertainty comes from estimating the error model (delta method)
 
 Writes results/toy_3bus/summary.md and data.npz; figures/toy_3bus.py plots them.
@@ -247,7 +247,7 @@ def main():
            " Always sample from the heavier-tailed model and reweight toward lighter tails.")
 
     # ---------------------------------------------------------------- E
-    report("\n## E. KL robustness band around the Gaussian error model\n")
+    report("\n## E. KL robustness interval around the Gaussian error model\n")
     probs, vals = pc.region_probs(G), pc.levels[:, BUS]
     mean_g = probs @ vals
     var_g = probs @ (vals - mean_g) ** 2
@@ -258,10 +258,10 @@ def main():
                           limit=200)[0]
     hi_t = kl_worst_case(vals, probs, kl_t)
     report(f"KL(t nu={NU:.0f} || Gaussian), same variance: {kl_t:.4f}.")
-    report(f"At eta = {kl_t:.4f}: band = [{kl_worst_case(vals, probs, kl_t, upper=False):.2f}, {hi_t:.2f}];"
+    report(f"At eta = {kl_t:.4f}: interval = [{kl_worst_case(vals, probs, kl_t, upper=False):.2f}, {hi_t:.2f}];"
            f" small-eta approximation mean ± sqrt(2 eta Var) = "
            f"[{mean_g - np.sqrt(2 * kl_t * var_g):.2f}, {mean_g + np.sqrt(2 * kl_t * var_g):.2f}];"
-           f" E under t = {pc.expectation(T)[BUS]:.2f} (inside the band, as it must be).")
+           f" E under t = {pc.expectation(T)[BUS]:.2f} (inside the interval, as it must be).")
     for e in (0.01, 0.05, 0.1):
         lo, hi = kl_worst_case(vals, probs, e, upper=False), kl_worst_case(vals, probs, e)
         report(f"eta = {e}: E[LMP3] in [{lo:.2f}, {hi:.2f}] (Gaussian value {mean_g:.2f})")

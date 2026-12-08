@@ -67,11 +67,46 @@ def build_models(sd):
 
 
 class Regions:
-    """Global table of price regions, keyed by LP basis, with binding constraints and QP distances."""
+    """Global table of price regions, keyed by LP basis, with binding constraints and QP distances.
 
-    def __init__(self, net, pd0, P, metrics):
+    Labels (keys), LMPs and info are kept for every region. The polytope A xi <= b (A (rows, k)) and info['label_rows']
+    are kept for at most `cap` regions (None: all), evicting the least-used (uses = samples assigned through `hit`;
+    ties: oldest) when a new one is stored, plus every region with pin(lmp) True, never evicted. An evicted region's
+    A, b are None; a later solve in it stores them again (`restored` True after that add). Walk needs cap None, and so
+    do the case118_is readers of table.A / table.b (the scan, find_region, the region_cache.npz export).
+    After each add, `slack` = max(A xi - b) of the solved sample in its region's polytope (<= TOL; near 0 on a face)."""
+
+    def __init__(self, net, pd0, P, metrics, cap=None, pin=None):
         self.net, self.pd0, self.P, self.metrics = net, pd0, P, metrics
         self.key, self.A, self.b, self.lmp, self.info = {}, [], [], [], []
+        self.cap, self.pin = cap, pin
+        self.uses, self.evictable = np.zeros(64, np.int64), np.zeros(64, bool)  # (capacity,), grown by doubling
+        self.restored, self.restores, self.evictions, self.slack = False, 0, 0, 0.0
+
+    def set_cap(self, cap, pin=None):
+        """Set the cap and pin rule after construction (regions already stored are re-pinned, then evicted to cap)."""
+        self.cap, self.pin = cap, pin
+        m = len(self.A)
+        self.evictable[:m] = [self.A[r] is not None and (pin is None or not pin(np.asarray(self.lmp[r]))) for r in range(m)]
+        self._evict(None)
+
+    def hit(self, r, n):
+        """Record n samples assigned to region r (LFU counts)."""
+        self.uses[r] += n
+
+    def _evict(self, keep):
+        """Drop the polytopes of the least-used evictable regions (not `keep`) until at most cap are stored."""
+        if self.cap is None:
+            return
+        m = len(self.A)
+        while self.evictable[:m].sum() > self.cap:
+            u = np.where(self.evictable[:m], self.uses[:m], np.iinfo(np.int64).max)
+            if keep is not None:
+                u[keep] = np.iinfo(np.int64).max
+            j = int(np.argmin(u))
+            self.A[j] = self.b[j] = self.info[j]["label_rows"] = None
+            self.evictable[j] = False
+            self.evictions += 1
 
     def add(self, xi):
         """Solve at forecast + P xi; return (global id, solve time in s)."""
@@ -81,8 +116,10 @@ class Regions:
         pr = net.region(load)
         dt = time.perf_counter() - t0
         key = (pr.basis, tuple(np.flatnonzero((load <= 0) & (self.pd0 > 0))))  # the region also depends on each load's sign
-        if key in self.key:
-            return self.key[key], dt
+        self.restored = False
+        r = self.key.get(key)
+        if r is not None and self.A[r] is not None:
+            return r, dt
         x, vb = net._x.X, np.asarray(net._x.VBasis)
         G, N, _, _, L = net._sizes
         A, b = pr.G @ self.P, pr.h - pr.G @ self.pd0
@@ -92,6 +129,13 @@ class Regions:
         A, b = A[nz], b[nz]
         if not (xi @ A.T <= b + TOL).all():
             raise RuntimeError("sample outside the region of its own basis")
+        self.slack = float((xi @ A.T - b).max())
+        if r is not None:  # evicted polytope: store it again
+            self.A[r], self.b[r], self.info[r]["label_rows"] = A, b, [pr.labels[i] for i in np.flatnonzero(nz)]
+            self.evictable[r], self.restored = True, True
+            self.restores += 1
+            self._evict(r)
+            return r, dt
         fl = G + 3 * N + np.arange(L)
         lines = np.flatnonzero((vb[fl] != 0) & np.isfinite(net.flow_limit))
         gb = np.flatnonzero((vb[:G] != 0) & (net.gen_pmax > net.gen_pmin))
@@ -109,6 +153,11 @@ class Regions:
         r = len(self.A)
         self.key[key] = r
         self.A.append(A), self.b.append(b), self.lmp.append(pr.lmp), self.info.append(info)
+        if r >= len(self.uses):
+            self.uses = np.r_[self.uses, np.zeros_like(self.uses)]
+            self.evictable = np.r_[self.evictable, np.zeros_like(self.evictable)]
+        self.evictable[r] = self.pin is None or not self.pin(np.asarray(pr.lmp))
+        self._evict(r)
         return r, dt
 
 
@@ -127,38 +176,67 @@ def qp_distance(AL, b):
 
 
 class Cache:
-    """One model's region cache: tests its stored regions in order of samples held so far, solves on a miss."""
+    """One model's region cache: tests its stored regions in order of samples held so far, solves on a miss.
+    solve_sample[i]: run-level index (assign's offset + position in the call) of the sample whose look-up made solve i
+    (bookkeeping only).
+
+    With a Regions cap: the table's LFU counts are halved when a cache starts (ageing, so earlier runs do not fix the
+    kept set); skips = tests skipped because the region's polytope was evicted; resolves = solves in a region this
+    cache already held (evicted, stored again), the cap's extra solves (not counted as the method's solves); boundary
+    = solves after an evicted-region skip in the same call that found a region new to this cache with the sample
+    within BOUNDARY of its face (max(A xi - b) >= -BOUNDARY): such a sample may lie within TOL of an evicted region
+    too, which the uncapped cache could have assigned it to instead (upper-bound proxy for the boundary cases)."""
+
+    BOUNDARY = 1e-6
 
     def __init__(self, table):
         self.table, self.ids, self.counts = table, [], []
-        self.t_solve, self.t_lookup, self.tries = [], 0.0, 0
+        self.t_solve, self.t_lookup, self.tries, self.solve_sample = [], 0.0, 0, []
+        self.skips, self.resolves, self.boundary = 0, 0, 0
+        if table.cap is not None:
+            table.uses //= 2
 
     def assign(self, x, offset, first):
         """(n,) global region id of samples x (n, k); `first` maps global id -> first sample index (this model)."""
         out = np.full(len(x), -1)
         t0 = time.perf_counter()
         order = np.argsort(-np.asarray(self.counts), kind="stable")
+        skipped = False
         for j in order:
             idx = np.flatnonzero(out < 0)
             if len(idx) == 0:
                 break
-            self.tries += len(idx)
             r = self.ids[j]
-            out[idx[(x[idx] @ self.table.A[r].T <= self.table.b[r] + TOL).all(1)]] = r
+            if self.table.A[r] is None:  # polytope evicted (Regions cap): found again by a solve
+                self.skips += 1
+                skipped = True
+                continue
+            self.tries += len(idx)
+            ok = (x[idx] @ self.table.A[r].T <= self.table.b[r] + TOL).all(1)
+            out[idx[ok]] = r
+            self.table.hit(r, int(ok.sum()))
         self.t_lookup += time.perf_counter() - t0
         while (out < 0).any():
             i = np.flatnonzero(out < 0)[0]
             r, dt = self.table.add(x[i])
             self.t_solve.append(dt)
-            if r in self.ids:
+            self.solve_sample.append(offset + int(i))
+            known = r in self.ids
+            if known and not self.table.restored:
                 A_, b_ = self.table.A[r], self.table.b[r]; v = x[i] @ A_.T - b_; j = np.argmax(v)
                 raise RuntimeError(f"cached region missed its own sample: violation {v[j]:.3g} row {self.table.info[r]['label_rows'][j]}, |xi|max {np.abs(x[i]).max():.1f}")
-            self.ids.append(r), self.counts.append(0)
+            if known:
+                self.resolves += 1
+            else:
+                self.ids.append(r), self.counts.append(0)
+                self.boundary += int(skipped and self.table.slack >= -self.BOUNDARY)
             first.setdefault(r, offset + i)
             t0 = time.perf_counter()
             idx = np.flatnonzero(out < 0)
             self.tries += len(idx)
-            out[idx[(x[idx] @ self.table.A[r].T <= self.table.b[r] + TOL).all(1)]] = r
+            ok = (x[idx] @ self.table.A[r].T <= self.table.b[r] + TOL).all(1)
+            out[idx[ok]] = r
+            self.table.hit(r, int(ok.sum()))
             self.t_lookup += time.perf_counter() - t0
         pos = {r: j for j, r in enumerate(self.ids)}
         for r, c in zip(*np.unique(out, return_counts=True)):
@@ -177,18 +255,23 @@ class Walk:
     grouped by their current region, so one matrix product serves a group. Fallback to a solve at the sample itself:
     an exit point within STEP of the sample, more than MAX_STEPS steps, or a solve past an exit whose region does
     not hold its own solve point. Same interface as Cache: assign, ids (regions holding samples), t_solve,
-    t_lookup."""
+    t_lookup, solve_sample (per solve, the run-level index offset + position of the sample being looked up; -1 for
+    the forecast solve in __init__; bookkeeping only)."""
 
     STEP, MAX_STEPS = 1e-4, 2000
 
     def __init__(self, table):
+        if table.cap is not None:
+            raise ValueError("Walk reads every region's polytope: use Regions(cap=None)")
         self.table, self.adj, self.ids, self.t_solve, self.t_lookup = table, {}, [], [], 0.0
-        self.r0 = self._solve(np.zeros(table.P.shape[1]))
+        self.solve_sample = []
+        self.r0 = self._solve(np.zeros(table.P.shape[1]), -1)
         self.seen = set()
 
-    def _solve(self, xi):
+    def _solve(self, xi, sample):
         r, dt = self.table.add(xi)
         self.t_solve.append(dt)
+        self.solve_sample.append(int(sample))
         return r
 
     def assign(self, x, offset, first):
@@ -220,7 +303,7 @@ class Walk:
                     th = te[j == jj] + dt[h]
                     far = (th >= 1) | (steps[h] > self.MAX_STEPS)
                     for i in h[far]:
-                        res[i] = self._solve(x[i])
+                        res[i] = self._solve(x[i], offset + i)
                     h, th = h[~far], th[~far]
                     if not len(h):
                         continue
@@ -237,13 +320,13 @@ class Walk:
                     stuck = np.zeros(len(h), bool)
                     while left.any():
                         li = np.flatnonzero(left)
-                        c = self._solve(Y[li[0]])
+                        c = self._solve(Y[li[0]], offset + h[li[0]])
                         if c not in cand:
                             cand.append(c)
                         ok = (Y[li] @ tab.A[c].T <= tab.b[c] + TOL).all(1)
                         if not ok[0]:  # the solve point is outside (by > TOL) its own basis's region
                             i = h[li[0]]
-                            res[i] = self._solve(x[i])
+                            res[i] = self._solve(x[i], offset + i)
                             stuck[li[0]] = True
                             left[li[0]] = False
                         cur[h[li[ok]]] = c
@@ -258,6 +341,13 @@ class Walk:
                 self.ids.append(int(r))
         self.t_lookup += time.perf_counter() - t0 - (sum(self.t_solve) - s0)
         return res
+
+
+def solve_log(cache, run):
+    """One row per OPF solve of a look-up (Walk or Cache): run, solve (0-based order), sample (run-level index of the
+    sample being looked up; -1 for Walk's forecast solve), t_solve (s)."""
+    return pd.DataFrame({"run": run, "solve": np.arange(len(cache.t_solve)), "sample": cache.solve_sample,
+                         "t_solve": cache.t_solve})
 
 
 def ptdf(net):

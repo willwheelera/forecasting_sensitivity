@@ -47,7 +47,7 @@ def main():
     pd.concat(lev).to_parquet(OUT / "levels.parquet")
     pd.concat(exc).to_parquet(OUT / "exceedance.parquet")
     (OUT / "summary.md").write_text(
-        "# 1-D price tables at bus B (base case)\n\n"
+        "# 1-D price tables at bus B (the 5-bus example)\n\n"
         f"Error at B: sd {sd:g} MW (10% of {FORECAST[PRICE_BUS]:g} MW); Gaussian and t{NU:g} of the same sd. "
         f"Breakpoints of LMP_B (MW): {np.round(pc.breakpoints, 2).tolist()}; levels ($/MWh): {np.round(price, 2).tolist()}.\n")
     print(steps)

@@ -2,13 +2,13 @@
 
 Change = sensitivity x step. Step = sigma_D, the sd of a parameter's change from one year to the
 next in the NYISO day-ahead load errors (results/nyiso_params/step_sizes.parquet; whole day,
-month level, pooled over zones), translated to the model:
+season level, pooled over zones), translated to the model:
   bias_X    b-step (bias / sd) x the model's error sd at bus X (MW); alternative basis: the
             b-step as % of load (pct_load) x the bus load
   bias_all  the same b-step at every uncertain bus at once
   log_s     all error sds scaled by exp(step); fixed rho and nu
   rho       absolute change of the equicorrelation
-  inv_nu    absolute change of 1/nu, kurtosis-based sigma_D (the maximum-likelihood one is only an
+  inv_nu    absolute change of 1/nu, season-level pooled inv_nu_k sigma_D (the maximum-likelihood one is only an
             upper bound at season level)
 The skew has no step yet and is left out.
 
@@ -46,6 +46,7 @@ from scipy import stats
 from scipy.stats import qmc
 
 from experiments import pjm5_flux as fx
+from experiments.dataset import season_steps
 from experiments import pjm5_models as pm
 from experiments import pjm5_risk as pr
 from experiments.pjm5_models import FORECAST, NU, PRICE_BUS, RHOS
@@ -71,9 +72,8 @@ def report(s=""):
 
 
 def step_sizes():
-    """{name: (sigma_D, se)} and the bias step as % of load, from the NYISO month-level pooled rows."""
-    st = pd.read_parquet(STEP_FILE)
-    st = st[(st.grouping == "month") & (st.block == "all") & (st.unit == "pooled")].set_index("parameter")
+    """{name: (sigma_D, se)} and the bias step as % of load, from the NYISO season-level pooled rows."""
+    st = season_steps(STEP_FILE)
     out = {k: (st.loc[p, "sigma"], st.loc[p, "se"]) for k, p in
            [("b", "b"), ("log_s", "log_s"), ("rho", "rho"), ("inv_nu", "inv_nu_k")]}
     out["b_pct"] = (st.loc["b", "pct_load"], st.loc["b", "pct_se"])
@@ -316,7 +316,7 @@ def summarize(df, steps, comp, gcheck, solves, secs, reps):
     load3 = FORECAST[list(pm.UNCERTAIN[3])]
     report("# Price change for a typical one-year change of each error-model parameter (PJM 5-bus)\n")
     report("Change = sensitivity × step, first order. Step = σ_Δ, the sd of a parameter's change from one year to "
-           "the next in NYISO day-ahead load errors (results/nyiso_params/step_sizes.parquet: whole day, month level, "
+           "the next in NYISO day-ahead load errors (results/nyiso_params/step_sizes.parquet: whole day, season level, "
            "pooled over zones). Statistics at every bus; tables below for bus B.\n")
     report("## Steps\n")
     report("| parameter | σ_Δ ± se (NYISO) | in the model |")
@@ -337,8 +337,8 @@ def summarize(df, steps, comp, gcheck, solves, secs, reps):
     report(f"| 1/ν (kurtosis-based) | {s:.3f} ± {sse:.3f} | +{s:.3f} absolute: t{NU:g} → ν {1 / (1 / NU + s):.2f}; "
            f"Gaussian → ν {1 / s:.0f} (NYISO: ν {nu0:.1f} → {nulo:.1f}) |")
     report("")
-    report("- The maximum-likelihood 1/ν gives only an upper bound at season level (≤ 0.062), so the kurtosis-based "
-           "0.035 is used. The skew has no step yet and is left out.")
+    report(f"- The maximum-likelihood 1/ν gives only an upper bound at season level (≤ 0.062), so the kurtosis-based "
+           f"season-level pooled σ_Δ {steps['inv_nu'][0]:.3f} is used. The skew has no step yet and is left out.")
     report(f"- NYISO error sd is 3–7% of load; the model's is 10%, so a step in sd units is larger in MW in the model "
            f"than in NYISO. The % of load basis ({bp:.2f}% × bus load) gives the smaller MW steps above; both are in "
            "steps.parquet (column basis).")

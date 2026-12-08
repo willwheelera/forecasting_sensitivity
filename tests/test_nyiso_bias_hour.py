@@ -1,11 +1,13 @@
-"""Single-hour bias tracking (experiments/nyiso_bias_hour) against the exact Delta on synthetic data with a known
+"""Single-hour bias tracking (experiments/bias_hour) against the exact Delta on synthetic data with a known
 hour shape and hour-specific departures; the noise correction uses each estimator's source series."""
 
+import pytest
 import numpy as np
 
-from experiments import nyiso_bias_hour as nh
+from experiments import bias_hour as nh
 
 
+@pytest.mark.slow
 def test_hour_delta_close_to_exact():
     nms = ["(a) day c+e30", "(c) block c+e30", "(f) hour c+e 30", "(g) hour curve+block e30",
            "(h) hour curve+kernel e30 b=1"]

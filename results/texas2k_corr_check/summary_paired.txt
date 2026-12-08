@@ -1,0 +1,6 @@
+paired difference (_s1619) - (pooled), 10 blocks, se = sd of block differences / sqrt(10)
+P -0.00365 +- 0.00232
+Pshed -0.0079 +- 0.000737
+Pn +0.00425 +- 0.002
+T -505.1 +- 54.4
+Tn -1.2571 +- 7.82

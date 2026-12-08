@@ -140,7 +140,7 @@ It costs two solves per sample per parameter.
 
 \subsection{Exact values}
 Gaussian: $\E[\lambda] = 68.4$, $P(\lambda = 1000) = 0.38\%$.
-Student-$t$ with the same variance: $\E[\lambda] = 77.0$ (+13\%), $P(\lambda = 1000) = 0.98\%$.
+Student-$t$ with the same variance: $\E[\lambda] = 76.7$ (+12\%), $P(\lambda = 1000) = 0.98\%$.
 The \$920 jump at 280\,MW dominates Eq.~\eqref{eq:flux} even though it is crossed with probability below 1\%.
 
 \subsection{Estimator convergence}
@@ -180,8 +180,8 @@ $N = 20{,}000$ was chosen generously; Section~\ref{sec:smalln} asks how small $N
   \label{fig:rw}
 \end{figure}
 
-\subsection{KL band on the expected price}
-The KL band is the range of $\E_Q[\lambda]$ over every error distribution $Q$ within Kullback--Leibler divergence $\eta$ of the Gaussian error model $P$, $\KL(Q\|P) \le \eta$, with no parametric restriction.
+\subsection{KL interval on the expected price}
+The KL interval is the range of $\E_Q[\lambda]$ over every error distribution $Q$ within Kullback--Leibler divergence $\eta$ of the Gaussian error model $P$, $\KL(Q\|P) \le \eta$, with no parametric restriction.
 Its ends are attained by exponentially tilting the region probabilities, $Q(R_r) \propto P(R_r)\,e^{t\lambda_r}$ with $t$ set so that the divergence equals $\eta$, so it needs only the four exact region probabilities (Figure~\ref{fig:kl}).
 
 \begin{figure}[htbp]

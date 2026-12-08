@@ -17,7 +17,9 @@ Event: some bus's LMP >= VOLL - 1 $/MWh; per-bus rates likewise. Errors in MW, p
    multi-bus modes the larger of the one-big-jump sum over the carriers and the Gaussian tail of a x
    (an approximation; it only sets pi). alpha, c, gamma chosen on exact single-bus tails (no OPF), every setting's
    variance estimated from one sample of the heaviest setting h, reweighted.
-   Weight w = p/q exact, <= 1/(1 - alpha) (lmpsens.importance.mixture_log_weight_sets).
+   Weight w = p/q <= 1/(1 - alpha), with the heavier draws and the normal scores from the JF quantile grid
+   (sample_mixture(weights='grid'), lmpsens.importance.mixture_log_weight_latent; 1e-7 from exact) in every run since
+   2026-11-17. Earlier runs: --weights table (theta0, known, settings study) --nested-weights exact --quantile grid-v1.
 Region look-up: case118_sampling.Walk (from the forecast; --lookup cache for the count-ordered Cache), in calls of
 --call-size samples (nested: consecutive theta draws gathered into one call).
 3. Runs: theta0 t / skew-t; known case (t, spreads s = 1.5) against the plain MC of results/case118_is_prod; nested
@@ -25,10 +27,12 @@ Region look-up: case118_sampling.Walk (from the forecast; --lookup cache for the
 
 Writes results/case118_is/: summary.md, scan.parquet (per bus), modes.parquet, scan_regions.parquet (QP distances),
 region_cache.npz (scan regions: A, b relative to the forecast pd0, and pd0), regions.parquet (every region: LMPs,
-basis, runs), design.parquet, samples.parquet, estimates.parquet, nested_draws.parquet, solves.parquet.
+basis, runs), design.parquet, samples.parquet, estimates.parquet, nested_draws.parquet, solves.parquet,
+solve_log.parquet (per OPF solve during sampling: run, sample index).
 
 Run:  uv run python experiments/case118_is.py [--scan-only] [--B 1000] [--R 1000]
       settings study only: ... --design-only FILE.parquet [--n-design N] [--grid-alpha 0.8 0.9 0.95 ...]
+      weight paths: [--weights {grid,table,exact}] [--nested-weights {grid,exact}] (default grid for both)
 """
 
 import os
@@ -43,17 +47,18 @@ import numpy as np
 import pandas as pd
 
 from experiments import case118_nested as cn
-from experiments.case118_is_prod import ALLBUS, exact_tail, family_model, is_est, plain_nested, weight_diag
-from experiments.case118_sampling import TOL, Cache, Walk
+from experiments.case118_is_prod import (ALLBUS, VOLL, exact_tail, f3, family_model, is_est, pm, plain_nested, sdiv,
+                                        weight_diag)
+from experiments.case118_sampling import TOL, Cache, Walk, solve_log
 from lmpsens.distributions import _jf_ab, _jf_from_score, jf_moments
-from lmpsens.importance import jf_parts, mixture_log_weight_sets
+from lmpsens.importance import (component_cells, latent_p_scores, mixture_log_weight_latent,
+                                mixture_log_weight_reweight, mixture_log_weight_sets)
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "results" / "case118_is"
 PROD = ROOT / "results" / "case118_is_prod"
 SEED = 20261600  # theta0 t/skewt SEED + 1/2; known IS SEED + 3; nested inner t/skewt SEED + 10/11;
 #                  design study SEED + 1000 + 100 D_H (bootstrap SEED + 1050 + 100 D_H)
-VOLL = 1000.0
 MAX_SD = 30.0
 STEP = 1e-4  # MW past an exit point, to land in the next region
 SHARE = 0.05  # a bus carries a mode if it holds >= 5% of var(a x) (independent approximation)
@@ -193,12 +198,24 @@ def mixture_pi(P, gamma):
     return w / w.sum()
 
 
-def sample_mixture(rng, n, b, s, sd, R, nu, g, comps, pi, alpha, c, table=None, table_scores=False, latent=False):
+WEIGHTS = ("grid", "table", "exact")  # sample_mixture's paths for the heavier draws and the weights; see there
+
+
+def sample_mixture(rng, n, b, s, sd, R, nu, g, comps, pi, alpha, c, table=None, weights="grid", latent=False):
     """n samples from the defensive mixture at theta. Returns x (n, k) MW, log w (n,), component (n,) (0 = p,
-    m + 1 = q_m). table_scores=True (fixed theta only) takes the weights' normal scores from cached per-shape tables
-    (lmpsens.importance.ScoreTable) and the heavier components' draws from per-component quantile evaluators (cn.shape_table).
+    m + 1 = q_m). The target's cells come from `table` (default cn.shape_table(nu, g)); `weights` selects how the
+    heavier components' cells and the weights' normal scores are computed, from the same random numbers:
+      'grid' (default since 2026-11-17 for every run; needs the 'grid' quantile method): heavier cells from the grid,
+             one evaluator of q's shapes for all of them, weights from the latent scores
+             (lmpsens.importance.mixture_log_weight_latent);
+      'table' (fixed theta only; the theta0 / known runs before 2026-11-17): heavier cells from per-component quantile
+             evaluators (cn.shape_table), weight scores from cached per-shape tables (lmpsens.importance.ScoreTable);
+      'exact' (the nested runs before 2026-11-17): heavier cells by the exact inverse, weight scores by the
+             incomplete beta (mixture_log_weight_sets).
     latent=True also returns the standardised errors E (n, k) and the latent normal scores z (n, k) used to draw them
     (z equals the normal score under p except in a heavier component's cells), for reweighting."""
+    if weights not in WEIGHTS:
+        raise ValueError(f"weights must be one of {WEIGHTS}, not {weights!r}")
     k = len(sd)
     b, s = np.broadcast_to(b, k), np.broadcast_to(s, k)
     comp = rng.choice(len(comps) + 1, n, p=np.r_[1 - alpha, alpha * pi])
@@ -211,6 +228,18 @@ def sample_mixture(rng, n, b, s, sd, R, nu, g, comps, pi, alpha, c, table=None, 
     nu_q, g_q = heavy_shape(nu, g, c)
     aq, bq, _, _ = _jf_ab(nu_q, g_q)
     mq, sq, _, _ = jf_moments(aq, bq)
+    if weights == "grid":
+        if not hasattr(tab, "T_at"):
+            raise ValueError("weights='grid' needs the 'grid' quantile method (lmpsens.quantile.JFGrid)")
+        U, H = component_cells(comp, comps)
+        ev_q = tab.grid.for_shapes(nu_q[U], g_q[U])  # same grid as the target draw
+        i, j = np.nonzero(H)
+        E[i, U[j]] = (ev_q.T_at(z[i, U[j]], j) - mq[U[j]]) / sq[U[j]]
+        lw = mixture_log_weight_latent(E, z, comp, np.linalg.inv(R), comps, tab.take(U), ev_q, alpha, pi)
+        if latent:
+            return b * sd + s * sd * E, lw, comp, E, z
+        return b * sd + s * sd * E, lw, comp
+    table_scores = weights == "table"
     for mi, cols in enumerate(comps):
         i = np.flatnonzero(comp == mi + 1)
         if len(i):
@@ -302,20 +331,34 @@ def settings_grid(cap, alphas=GRID_ALPHA):
     return (H_ALPHA, cap, H_GAMMA), [(a_, c_, gm) for a_ in alphas for c_ in GRID_C + (cap,) for gm in GRID_GAMMA]
 
 
-def setting_values(E, z, F, lw_h, Rinv, nu, g, comps, settings, table=True):
+def setting_values(E, z, comp, F, lw_h, Rinv, nu, g, comps, settings, weights="grid", table=None):
     """Second-moment terms of each setting's IS estimator, from samples of h.
 
-    E, z (r, k): standardised errors and latent scores of r samples from h (sample_mixture(latent=True)); F (r, m)
-    bool events; lw_h (r,) log p/h; settings: S tuples (alpha, c, pi (M,)) defining q_s. Returns V (S, r, m),
-    V = (p/h)(p/q_s) f, so that E_h[V_s] = E_p[(p/q_s) f] = E_{q_s}[((p/q_s) f)^2], the per-sample second moment of
-    setting s's estimator; and lw (S, r), log (p/h)(p/q_s). Only rows with some event contribute, so pass only those."""
+    E, z (r, k), comp (r,): standardised errors, latent scores and components of r samples from h
+    (sample_mixture(latent=True)); F (r, m) bool events; lw_h (r,) log p/h; settings: S tuples (alpha, c, pi (M,))
+    defining q_s. Returns V (S, r, m), V = (p/h)(p/q_s) f, so that E_h[V_s] = E_p[(p/q_s) f] = E_{q_s}[((p/q_s) f)^2],
+    the per-sample second moment of setting s's estimator; and lw (S, r), log (p/h)(p/q_s). Only rows with some event
+    contribute, so pass only those.
+    weights 'grid' (default; table = p's grid evaluator over all k columns, default cn.shape_table(nu, g)): p's scores
+    at the components' columns once from the latent scores (lmpsens.importance.latent_p_scores), each q_s's by
+    inverting the grid (mixture_log_weight_reweight). 'table' / 'exact': mixture_log_weight_sets with per-shape score
+    tables / the incomplete beta (the settings studies before 2026-11-17 used 'table')."""
     V = np.zeros((len(settings),) + F.shape)
     LW = np.full((len(settings), len(F)), -np.inf)
     if len(F) == 0:
         return V, LW
+    if weights == "grid":
+        tab = table if table is not None else cn.shape_table(nu, g)
+        U, H = component_cells(comp, comps)
+        zp, lp = latent_p_scores(E, z, U, H, tab.take(U))
     for i, (alpha, c, pi) in enumerate(settings):
         nu_q, g_q = heavy_shape(nu, g, c)
-        LW[i] = lw_h + mixture_log_weight_sets(E, z, Rinv, comps, (nu, g), (nu_q, g_q), alpha, pi, table)
+        if weights == "grid":
+            lr = mixture_log_weight_reweight(E, z, U, zp, lp, Rinv, comps, tab.grid.for_shapes(nu_q[U], g_q[U]),
+                                             alpha, pi)
+        else:
+            lr = mixture_log_weight_sets(E, z, Rinv, comps, (nu, g), (nu_q, g_q), alpha, pi, weights == "table")
+        LW[i] = lw_h + lr
         V[i] = np.exp(LW[i])[:, None] * F
     return V, LW
 
@@ -328,7 +371,7 @@ def bootstrap_counts(n, r, boot, rng):
 
 
 def design_study(m, comps, members, modes, axis, n, boot=200, chunk=100_000, h=None, settings=None, d_h=D_H,
-                 alphas=GRID_ALPHA):
+                 alphas=GRID_ALPHA, weights="grid"):
     """No OPF, theta0 (t). One run of n samples from h (seed SEED + 1000 + 100 d_h, chunks of `chunk`), events f: each
     single-bus tail P(x_j > thr_j) beyond its axis-scan threshold (MW) and their union 'any' (exact = sum; overlaps
     negligible). Per event, h's own estimate mean((p/h) f) with se from all n samples and z against the exact value.
@@ -338,7 +381,8 @@ def design_study(m, comps, members, modes, axis, n, boot=200, chunk=100_000, h=N
     ratio to the best setting's gain for the same event. Extra event 'worst bus': min over the buses with hits under
     h of gain_s,j (in a resample, a bus with no hits has zero variance and does not set the minimum). max_w: largest
     (p/h)(p/q_s) among the samples where 'any' occurs; w_bound = 1 / ((1 - alpha_h)(1 - alpha_s)) bounds it. var_rse: se of mean(v_s) from all n samples over Var_s, the relative se of the variance
-    itself (linear in the samples, so it scales as 1/sqrt(n)). Returns one row per (setting, event)."""
+    itself (linear in the samples, so it scales as 1/sqrt(n)). `weights`: the sample_mixture / setting_values path
+    (h's draws and weights, and the reweighting to every setting). Returns one row per (setting, event)."""
     sd, R, nu, g = m["sd"], m["R"], m["nu"], m["g"]
     k = len(sd)
     h0, s0 = settings_grid(c_cap(nu, g), alphas)
@@ -355,22 +399,22 @@ def design_study(m, comps, members, modes, axis, n, boot=200, chunk=100_000, h=N
     t0 = time.perf_counter()
     keep, lw_all = [], []
     for lo in range(0, n, chunk):
-        x, lw, _, E, z = sample_mixture(rng, min(chunk, n - lo), 0.0, 1.0, sd, R, nu, g, comps, mixture_pi(P, h[2]),
-                                        h[0], h[1], tab, table_scores=True, latent=True)
+        x, lw, comp, E, z = sample_mixture(rng, min(chunk, n - lo), 0.0, 1.0, sd, R, nu, g, comps,
+                                           mixture_pi(P, h[2]), h[0], h[1], tab, weights=weights, latent=True)
         f = x[:, cols] / sd[cols] > thr
         F = np.column_stack([f, f.any(1)])
         i = np.flatnonzero(F[:, -1])
-        keep.append((E[i], z[i], F[i], lw[i]))
+        keep.append((E[i], z[i], comp[i], F[i], lw[i]))
         lw_all.append(lw)
-    E, z, F, lw = (np.concatenate([kk[j] for kk in keep]) for j in range(4))
+    E, z, comp, F, lw = (np.concatenate([kk[j] for kk in keep]) for j in range(5))
     lw_all = np.concatenate(lw_all)
     t_sample = time.perf_counter() - t0
     t0 = time.perf_counter()
     Wf = np.exp(lw)[:, None] * F  # (p/h) f on the event rows; zero elsewhere
     est = Wf.sum(0) / n
     se = np.sqrt(((Wf**2).sum(0) / n - est**2) / (n - 1))
-    V, LW = setting_values(E, z, F, lw, np.linalg.inv(R), nu, g, comps,
-                           [(a_, c_, mixture_pi(P, gm)) for a_, c_, gm in settings])
+    V, LW = setting_values(E, z, comp, F, lw, np.linalg.inv(R), nu, g, comps,
+                           [(a_, c_, mixture_pi(P, gm)) for a_, c_, gm in settings], weights, tab)
     C = bootstrap_counts(n, len(F), boot, np.random.default_rng(seed_b))
     with np.errstate(divide="ignore", invalid="ignore"):
         m2 = V.sum(1) / n
@@ -403,7 +447,8 @@ def design_study(m, comps, members, modes, axis, n, boot=200, chunk=100_000, h=N
 
     gain_se, ratio_se = bse(gain_b), bse(ratio_b)
     w_h = np.exp(lw_all)
-    h_info = dict(n=n, seed=seed, seed_boot=seed_b, boot=boot, d_h=d_h, h_alpha=h[0], h_c=h[1], h_gamma=h[2],
+    h_info = dict(n=n, seed=seed, seed_boot=seed_b, boot=boot, d_h=d_h, weights=weights, h_alpha=h[0], h_c=h[1],
+                  h_gamma=h[2],
                   h_ess_frac=w_h.sum() ** 2 / (n * (w_h**2).sum()), h_max_w=w_h.max(), seconds_sample=t_sample,
                   seconds_reweight=t_rw)
     rows = []
@@ -426,9 +471,9 @@ def pick(design):
     return a.sort_values("gain").iloc[-1]
 
 
-def choose_design(m, comps, members, modes, axis, n, boot=200, alphas=GRID_ALPHA):
+def choose_design(m, comps, members, modes, axis, n, boot=200, alphas=GRID_ALPHA, weights="grid"):
     """Settings table (design_study over settings_grid(c_cap, alphas) from one sample of h) and the chosen row."""
-    design = design_study(m, comps, members, modes, axis, n, boot, alphas=alphas)
+    design = design_study(m, comps, members, modes, axis, n, boot, alphas=alphas, weights=weights)
     return design, pick(design)
 
 
@@ -452,6 +497,26 @@ def facet_hit(x, FA, Fb):
     return (x @ FA.T > Fb).any(1)
 
 
+def plain_solves():
+    """Plain-MC reference per run: (samples, OPF solves) dicts keyed by run name, read from the source runs' summary.md
+    (the counts are not saved elsewhere): θ0 and nested from results/case118_nested/<allbus tag>/ ("Delta run n samples
+    (k OPF solves); nested B × R (k OPF solves)"), known IS from the 'known plain' row of results/case118_is_prod."""
+    import re
+    n, k = {}, {}
+    for fam, (tag, _) in ALLBUS.items():
+        txt = (ROOT / "results" / "case118_nested" / tag / "summary.md").read_text()
+        m = re.search(r"Delta run ([\d,]+) samples \((\d+) OPF solves\); nested (\d+) × ([\d,]+) \((\d+) OPF solves\)", txt)
+        if m is None:
+            raise ValueError(f"no delta/nested solve line in results/case118_nested/{tag}/summary.md")
+        n[f"theta0 {fam}"], k[f"theta0 {fam}"] = int(m[1].replace(",", "")), int(m[2])
+        n[f"nested {fam}"], k[f"nested {fam}"] = int(m[3]) * int(m[4].replace(",", "")), int(m[5])
+    m = re.search(r"^\| known plain \| ([\d,]+) \| \d+ \| (\d+) \|", (PROD / "summary.md").read_text(), re.M)
+    if m is None:
+        raise ValueError("no 'known plain' row in results/case118_is_prod/summary.md")
+    n["known IS"], k["known IS"] = int(m[1].replace(",", "")), int(m[2])
+    return n, k
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--scan-only", action="store_true")
@@ -470,10 +535,18 @@ def main():
     ap.add_argument("--call-size", type=int, default=10_000,
                     help="samples per look-up call; nested: consecutive theta draws gathered until a call holds this many")
     ap.add_argument("--out", default=None, help="output directory (default results/case118_is)")
-    ap.add_argument("--quantile", choices=("direct", "table", "grid"), default=cn.QUANTILE_DEFAULT,
+    ap.add_argument("--quantile", choices=cn.QUANTILE_NAMES, default=cn.QUANTILE_DEFAULT,
                     help="method for the Jones-Faddy quantiles T_i(z) (lmpsens.quantile)")
+    ap.add_argument("--weights", choices=WEIGHTS, default="grid",
+                    help="theta0, known and settings-study runs: heavier draws and weight scores from the quantile grid "
+                         "(default since 2026-11-17), per-shape score tables ('table', earlier runs) or exact")
+    ap.add_argument("--nested-weights", choices=("grid", "exact"), default="grid",
+                    help="nested runs: quantile grid (default since 2026-11-17) or exact (incomplete beta, earlier "
+                         "runs). Earlier runs: --weights table --nested-weights exact --quantile grid-v1")
     args = ap.parse_args()
     cn.set_quantile(args.quantile)
+    if "grid" in (args.weights, args.nested_weights) and not args.quantile.startswith("grid"):
+        ap.error("--weights / --nested-weights grid need a grid quantile method (--quantile grid or grid-v1)")
     global OUT
     if args.out:
         OUT = Path(args.out)
@@ -491,7 +564,8 @@ def main():
     axis = [r_ for r_ in rows if r_["family"] == "axis" and r_["shed_region"] >= 0]
     if args.design_only:
         t0 = time.perf_counter()
-        design, best = choose_design(m_t, comps, members, modes, axis, args.n_design, args.boot, args.grid_alpha)
+        design, best = choose_design(m_t, comps, members, modes, axis, args.n_design, args.boot, args.grid_alpha,
+                                     args.weights)
         design.to_parquet(OUT / args.design_only, index=False)
         print(f"settings study {time.perf_counter() - t0:.1f} s ({sinfo['solves']} scan solves); best 'any': "
               f"({best.alpha:g}, {best.c:.3f}, {best.gamma:g}) gain {best.gain:.3g} ± {best.gain_se:.2g}", flush=True)
@@ -519,7 +593,8 @@ def main():
 
     # ---- 2. proposal choice (no OPF)
     t0 = time.perf_counter()
-    design, best = choose_design(m_t, comps, members, modes, axis, args.n_design, args.boot, args.grid_alpha)
+    design, best = choose_design(m_t, comps, members, modes, axis, args.n_design, args.boot, args.grid_alpha,
+                                 args.weights)
     ALPHA, C, GAMMA = PROD_SETTING
     design.to_parquet(OUT / "design.parquet", index=False)
     T_design = time.perf_counter() - t0
@@ -527,25 +602,25 @@ def main():
           f"{best.gamma:g})", flush=True)
 
     # ---- 3. runs
-    info, samp, exact_rows, nest_rows = {}, [], [], []
+    info, samp, exact_rows, nest_rows, logs = {}, [], [], [], []
     cols_ax = np.array([a_["ray"] for a_ in axis])
     thr_ax = np.array([a_["thr_mw"] for a_ in axis])
 
     chunk = args.call_size if args.lookup == "walk" else 20000
 
-    def draw_samples(rng, b, s, R, nu, g, n, table_p=None, table_scores=False):
+    def draw_samples(rng, b, s, R, nu, g, n, weights, table_p=None):
         P = comp_probs(modes, members, np.broadcast_to(b, k), np.broadcast_to(s, k), m_t["sd"], R, nu, g)
         pi = mixture_pi(P, GAMMA)
         ts = time.perf_counter()
-        x, lw, comp = sample_mixture(rng, n, b, s, m_t["sd"], R, nu, g, comps, pi, ALPHA, C, table_p, table_scores)
+        x, lw, comp = sample_mixture(rng, n, b, s, m_t["sd"], R, nu, g, comps, pi, ALPHA, C, table_p, weights)
         return x, lw, comp, time.perf_counter() - ts
 
     def frame(name, draw, x, lw, comp, reg):
         return pd.DataFrame({"run": name, "draw": draw, "sample": np.arange(len(x)), "log_w": lw, "component": comp,
                              "region": reg, "facet_hit": facet_hit(x, FA, Fb)})
 
-    def run(name, rng, b, s, R, nu, g, n, seed, table_p=None, draw=0, cache=None, offset=0, table_scores=False):
-        x, lw, comp, t_s = draw_samples(rng, b, s, R, nu, g, n, table_p, table_scores)
+    def run(name, rng, b, s, R, nu, g, n, seed, table_p=None, draw=0, cache=None, offset=0):
+        x, lw, comp, t_s = draw_samples(rng, b, s, R, nu, g, n, args.weights, table_p)
         reg = classify_calls(cache, x, offset, chunk)
         return x, lw, frame(name, draw, x, lw, comp, reg), t_s
 
@@ -554,7 +629,7 @@ def main():
         cache = seeded_cache(table, scan_ids, args.lookup)
         t0 = time.perf_counter()
         x, lw, df, t_s = run(f"theta0 {fam}", np.random.default_rng(SEED + 1 + fi), 0.0, 1.0, m["R"], m["nu"],
-                             m["g"], args.n, SEED + 1 + fi, cache=cache, table_scores=True)
+                             m["g"], args.n, SEED + 1 + fi, cache=cache)
         w = np.exp(lw)
         sd = m["sd"]
         evs = [(f"x112 > {c_:g} sd", S112 := int(np.flatnonzero(ids_l == 112)[0]), c_ * sd[S112]) for c_ in (6.0, 9.5)]
@@ -570,9 +645,10 @@ def main():
                                exact=float(exact_tail(thr_ax / sd[cols_ax], 0.0, 1.0, m["nu"][cols_ax],
                                                       m["g"][cols_ax]).sum()), est=e_[0], se=s_[0], hits=int(fx.sum())))
         samp.append(df)
-        info[f"theta0 {fam}"] = dict(n=args.n, seed=SEED + 1 + fi, solves=len(cache.t_solve),
+        info[f"theta0 {fam}"] = dict(n=args.n, seed=SEED + 1 + fi, weights=args.weights, solves=len(cache.t_solve),
                                      t_solve=float(np.sum(cache.t_solve)), t_lookup=cache.t_lookup, t_sample=t_s,
                                      t_total=time.perf_counter() - t0)
+        logs.append(solve_log(cache, f"theta0 {fam}"))
         print(f"theta0 {fam}: {len(cache.t_solve)} new solves", flush=True)
         del x
 
@@ -580,7 +656,7 @@ def main():
     cache = seeded_cache(table, scan_ids, args.lookup)
     t0 = time.perf_counter()
     x, lw, df, t_s = run("known IS", np.random.default_rng(SEED + 3), 0.0, args.s_known, m["R"], m["nu"], m["g"],
-                         args.n, SEED + 3, cache=cache, table_scores=True)
+                         args.n, SEED + 3, cache=cache)
     w = np.exp(lw)
     j = int(np.flatnonzero(ids_l == 112)[0])
     for c_ in (6.0, 9.5):
@@ -590,14 +666,17 @@ def main():
                                exact=float(exact_tail(c_, 0.0, args.s_known, m["nu"][j], m["g"][j])), est=e_[0],
                                se=s_[0], hits=int(f.sum())))
     samp.append(df)
-    info["known IS"] = dict(n=args.n, seed=SEED + 3, solves=len(cache.t_solve), t_solve=float(np.sum(cache.t_solve)),
+    info["known IS"] = dict(n=args.n, seed=SEED + 3, weights=args.weights, solves=len(cache.t_solve),
+                            t_solve=float(np.sum(cache.t_solve)),
                             t_lookup=cache.t_lookup, t_sample=t_s, t_total=time.perf_counter() - t0)
+    logs.append(solve_log(cache, "known IS"))
     print(f"known IS: {len(cache.t_solve)} new solves", flush=True)
     del x
 
     for fi, fam in enumerate(("t", "skewt")):
         _, m, rc, groups = models[fam]
         tag, base_seed = ALLBUS[fam]
+        cn.load_run_rc(ROOT / "results" / "case118_nested" / tag, fam)
         t0 = time.perf_counter()
         draws, rej = cn.draw_theta(np.random.default_rng(base_seed + 100), m, rc, groups, args.B, {})
         saved = pd.read_parquet(ROOT / "results" / "case118_nested" / tag / "draws.parquet")
@@ -605,6 +684,7 @@ def main():
         repro = max(np.abs(saved.b_mean.to_numpy() - [d_[0].mean() for d_ in draws]).max(),
                     np.abs(saved.s_mean.to_numpy() - [d_[1].mean() for d_ in draws]).max(),
                     np.abs(saved.inv_nu_mean.to_numpy() - [np.mean(1 / d_[3]) for d_ in draws]).max())
+        assert repro < 1e-9, f"{fam}: theta redraw does not reproduce {tag}/draws.parquet (max diff {repro:.3g})"
         rng_x = np.random.default_rng(SEED + 10 + fi)
         cache = seeded_cache(table, scan_ids, args.lookup)
         t_s_tot, sd = 0.0, m["sd"]
@@ -625,7 +705,7 @@ def main():
             pending.clear()
 
         for bi, (b, s, Rb, nu_d, g_d) in enumerate(draws):
-            x, lw, comp, t_s = draw_samples(rng_x, b, s, Rb, nu_d, g_d, args.R)
+            x, lw, comp, t_s = draw_samples(rng_x, b, s, Rb, nu_d, g_d, args.R, args.nested_weights)
             t_s_tot += t_s
             pending.append((bi, (b, s, Rb, nu_d, g_d), x, lw, comp))
             if len(pending) * args.R >= args.call_size or bi == len(draws) - 1:
@@ -633,7 +713,8 @@ def main():
         info[f"nested {fam}"] = dict(n=args.B * args.R, seed=SEED + 10 + fi, seed_theta=base_seed + 100,
                                      solves=len(cache.t_solve), t_solve=float(np.sum(cache.t_solve)),
                                      t_lookup=cache.t_lookup, t_sample=t_s_tot, t_total=time.perf_counter() - t0,
-                                     repro=repro, rejected=rej)
+                                     repro=repro, rejected=rej, weights=args.nested_weights)
+        logs.append(solve_log(cache, f"nested {fam}"))
         print(f"nested {fam}: {len(cache.t_solve)} new solves, {time.perf_counter() - t0:.0f} s, repro {repro:.1g}",
               flush=True)
 
@@ -647,6 +728,7 @@ def main():
     S_all["shed_buses"] = np.where(S_all.shed, labels[S_all.region.to_numpy()], "")
     S_all["in_scan"] = np.isin(S_all.region.to_numpy(), scan_ids)
     S_all.to_parquet(OUT / "samples.parquet", index=False)
+    pd.concat(logs, ignore_index=True).to_parquet(OUT / "solve_log.parquet", index=False)
     runs_of = S_all.groupby("region").run.unique()
     pd.DataFrame(lmp, columns=[f"lmp_{b_}" for b_ in bus_all]).assign(
         region=np.arange(len(lmp)), scan=np.isin(np.arange(len(lmp)), scan_ids),
@@ -696,7 +778,7 @@ def main():
         ev_ess = [(w * F[:, q]).sum() ** 2 / ((w * F[:, q]) ** 2).sum() if F[:, q].any() else 0 for q in range(F.shape[1])]
         results[run_] = (e_, s_, F.sum(0), np.array(ev_ess))
         diag_rows.append(dict(run=run_, **weight_diag(S_all.log_w.to_numpy()[mask], F[:, 0])))
-        anyc, per_bus, Rp, bl = plain_nested(ALLBUS[fam][0], args.B)
+        anyc, per_bus, Rp, bl = plain_nested(ALLBUS[fam][0], args.B, fam)
         pcol = {int(b_): i for i, b_ in enumerate(bl)}
         cnt = np.column_stack([anyc, per_bus[:, [pcol[b_] for b_ in shed_seen]]])[:args.B]
         pe = cnt.sum(0) / (args.B * Rp)
@@ -713,9 +795,7 @@ def main():
     # solves
     sol_rows = [dict(run="scan", samples=0, new_solves=sinfo["solves"], regions_sampled=np.nan, in_scan=np.nan,
                      frac_samples_in_scan=np.nan, plain_solves=np.nan)]
-    plain_ref = {"theta0 t": 643, "theta0 skewt": 508, "known IS": 15948, "nested t": 2828, "nested skewt": 2776}
-    plain_n = {"theta0 t": 100_000, "theta0 skewt": 100_000, "known IS": 1_000_000, "nested t": 1_000_000,
-               "nested skewt": 1_000_000}
+    plain_n, plain_ref = plain_solves()
     for run_, d_ in info.items():
         g_ = S_all[S_all.run == run_]
         ur = np.unique(g_.region)
@@ -728,20 +808,6 @@ def main():
     ct = pd.crosstab(S_all.run, [S_all.shed, S_all.facet_hit])
     write_summary(args, sinfo, scan_df, modes, comps, members, qp, ids_l, design, (ALPHA, C, GAMMA), exact_rows,
                   results, names, info, plain_cmp, nd, diag_rows, sol, ct, T_design, len(lmp), Np)
-
-
-def f3(v, d=2):
-    if v is None or not np.isfinite(v):
-        return "-"
-    return f"{v:.{d}g}" if abs(v) < 1e-2 or abs(v) >= 1e4 else f"{v:.{d + 1}g}"
-
-
-def pm(v, s_):
-    return f"{f3(v)} ± {f3(s_)}"
-
-
-def sdiv(a, b):
-    return a / b if b > 0 else np.nan
 
 
 TRUST_HITS, TRUST_ESS = 10, 5.0  # a rate is 'trusted' with >= 10 shedding samples and event ESS >= 5
@@ -937,8 +1003,8 @@ def write_summary(args, sinfo, scan_df, modes, comps, members, qp, ids_l, design
            "sampling (one OPF each). ")
           + f"Samples per look-up call: {args.call_size:,} (nested: consecutive θ draws gathered into one call). "
           "Regions sampled = distinct regions holding samples, of which found by the scan. "
-          "Plain MC reference (no scan): θ0 100k samples 643 (t) / 508 (skew-t) solves; nested 1M 2,828 / 2,776; known "
-          "case 1M 15,948.\n",
+          "Plain MC reference (no scan, last column): θ0 and nested from results/case118_nested/<allbus run>, known case "
+          "from results/case118_is_prod (plain_solves()).\n",
           "| run | samples | scan solves | new solves | regions sampled | of which from scan | samples in scan regions | plain MC: samples / solves |",
           "|---|---|---|---|---|---|---|---|"]
     for _, r_ in sol.iterrows():
@@ -946,7 +1012,11 @@ def write_summary(args, sinfo, scan_df, modes, comps, members, qp, ids_l, design
             continue
         L.append(f"| {r_.run} | {int(r_.samples):,} | {sinfo['solves']} | {int(r_.new_solves)} | {int(r_.regions_sampled)} | "
                  f"{int(r_.in_scan)} | {r_.frac_samples_in_scan:.1%} | {int(r_.plain_samples):,} / {int(r_.plain_solves):,} |")
-    L += ["", "Timing (serial, one thread):\n", "| run | sampling + weights | look-up | solve time | total |",
+    wdesc = {"grid": "quantile grid (sample_mixture(weights='grid'))", "table": "per-shape score tables (--weights table)",
+             "exact": "exact incomplete beta"}
+    L += ["", f"Timing (serial, one thread). Quantile method '{cn.QUANTILE.name}'. Heavier draws and weights: θ0 and "
+          f"known runs and the settings study {wdesc[args.weights]}; nested runs {wdesc[args.nested_weights]}.\n",
+          "| run | sampling + weights | look-up | solve time | total |",
           "|---|---|---|---|---|"]
     for run_, d_ in info.items():
         L.append(f"| {run_} | {d_['t_sample']:.1f} s | {d_['t_lookup']:.1f} s | {d_['t_solve']:.1f} s | {d_['t_total']:.1f} s |")
@@ -957,6 +1027,10 @@ def write_summary(args, sinfo, scan_df, modes, comps, members, qp, ids_l, design
           "(MW) relative to the forecast pd0 (stacked rows, `offsets`), with pd0, loaded, lmp, bus_ids; for another "
           "forecast pd1 on the same loaded buses b1 = b − A (pd1 − pd0)[loaded]. `regions.parquet`: every region "
           f"({n_regions}): LMP at all 118 buses, scan flag, shed MW, LP basis and nonpositive-load buses (the key), runs. "
+          "`solve_log.parquet`: one row per OPF solve during sampling (scan solves not included): run, solve (order within "
+          "the run), sample (run-level index of the sample being looked up, draw R + position for nested runs; -1 = the "
+          "walk's forecast solve), t_solve (s). Within a look-up call solves follow the walk's order, not the "
+          "sample order, so for cumulative solves against samples count the solves with sample <= i. "
           "`design.parquet`, `estimates.parquet`, `nested_draws.parquet`, `solves.parquet`, `samples.parquet` (run, "
           "draw, sample, log_w, component, region, facet_hit, shed, shed_buses, in_scan).\n"]
     (OUT / "summary.md").write_text("\n".join(L) + "\n")

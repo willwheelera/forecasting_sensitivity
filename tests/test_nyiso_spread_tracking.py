@@ -1,13 +1,14 @@
-"""Delta_s of experiments/nyiso_spread_tracking against the exact value on synthetic hourly errors with a known,
+"""Delta_s of experiments/spread_tracking against the exact value on synthetic hourly errors with a known,
 slowly varying log s (zero bias). The daily observation log(mean_h x^2)/2 is log s plus noise with a constant mean c;
 the recovered Delta^2 (MSE - noise + cov, no access to log s) must match the exact mean (estimate - log s - c)^2.
 """
 
+import pytest
 import numpy as np
 import pandas as pd
 
-from experiments import nyiso_bias_tracking as nbt
-from experiments import nyiso_spread_tracking as nst
+from experiments import bias_tracking as nbt
+from experiments import spread_tracking as nst
 
 
 def test_daily_moments_give_log_sd():
@@ -19,6 +20,7 @@ def test_daily_moments_give_log_sd():
     assert np.allclose(nst.obs_log(x.mean(1), (x**2).mean(1), m), direct)
 
 
+@pytest.mark.slow
 def test_recovered_delta_s_matches_exact():
     rows = []
     for k in range(6):

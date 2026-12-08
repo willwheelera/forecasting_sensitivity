@@ -16,6 +16,8 @@ These are the checks below in a form that can be applied while drafting. Follow 
 
 After drafting, reread each new sentence against these rules before reporting.
 
+When the user asks to find bad sentences, check the paragraph level first (point, place, one point per paragraph), then the sentences. Diagnose the pattern, don't just rewrite. When the user diagnoses a new problem, add the pattern and its example to this guide.
+
 ## Checks for each paragraph
 
 1. **Point.** Say in one line what the paragraph is for. If you can't, or the sentences make unrelated points, the paragraph has no point. Fix that before touching any sentence.
@@ -76,3 +78,18 @@ Before reporting a flag, reread the sentence to confirm the fault is really ther
   - Prepositional phrases are chained (of … of … at).
   - The closing noun phrase ("the size …") could attach to "effect", "bias", "standard deviations" or "bus".
 - **Sentence 4.** It uses the wrong verb, and "own" contrasts with nothing.
+
+## Say "interval", not "band"
+
+For the range of a statistic under parameter uncertainty, write "interval" ("linear-response interval", "nested interval", "robustness interval").
+"Band" is vague, is not standard terminology, and reads as AI-written.
+Where "interval" is awkward for a drawn region, describe it as the shading of the interval.
+Keep "band" only for a different meaning, such as a frequency band.
+
+## Introduce an example by its purpose and setup first
+
+When a paragraph presents an example or a comparison, open with what is compared and what it illustrates, then give the specifics.
+Lead with the reason for the modelling choice before the result: say what the choice restricts and what it leaves out.
+- Unfocused: "Choosing a family is itself uncertain, and parameter uncertainty is the special case of a fixed family. In the 5-bus example, swapping the skew-t for a Johnson SU ..."
+- Focused: "Uncertainty in a distribution is very broad. To study a few canonical aspects, we pick one family whose familiar parameters can be differentiated; this greatly reduces the perturbations considered, and variations outside the family are not described. On the 5-bus example, we compare families with the same moments to illustrate the effect. The families are ..."
+The unfocused version opens with an abstract claim and jumps to a particular swap, so the reader meets details before knowing what they are for.

@@ -1,19 +1,20 @@
-"""experiments/nyiso_shape_tracking: the one-step daily observation, the local noise estimate, and the recovered
+"""experiments/shape_tracking: the one-step daily observation, the local noise estimate, and the recovered
 Delta^2 against the exact value on synthetic skew-t errors with a known, drifting 1/nu and g."""
 
 import numpy as np
 import pandas as pd
 import scipy.signal
+import pytest
 
-from experiments import nyiso_bias_tracking as nbt
-from experiments import nyiso_shape_tracking as nsh
+from experiments import bias_tracking as nbt
+from experiments import shape_tracking as nsh
 from lmpsens.distributions import SkewT
 
 
 def test_one_step_daily_mean_matches_refit():
     """SkewT(0, 1, 6, 0.05) hours: from a reference 0.01 off the sample's MLE in 1/nu and in g, the mean of y over all
     days (the one-step update) is within 0.002 of the MLE, i.e. the error is second order (<= 20% of the offset)."""
-    from experiments.nyiso_families import fit
+    from experiments.families import fit
     rng = np.random.default_rng(11)
     n_days = 3000
     x = SkewT(0.0, 1.0, 6.0, 0.05).sample(24 * n_days, rng)
@@ -42,6 +43,7 @@ def test_local_gamma_recovers_ma_autocovariance():
     assert abs(est[0] - 1.45) < 0.03
 
 
+@pytest.mark.slow
 def test_recovered_delta_matches_exact():
     rows = []
     for k in range(4):

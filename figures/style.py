@@ -6,7 +6,7 @@ import numpy as np
 
 # first three categorical slots + text and surface tokens
 C1, C2, C3 = "#2a78d6", "#eb6834", "#1baf7a"
-INK, INK2, GRID, SURFACE = "#0b0b0b", "#52514e", "#e4e3df", "#fcfcfb"
+INK, INK2, GRID, SURFACE = "#0b0b0b", "#52514e", "#e4e3df", "#ffffff"  # white: matches slide and page background
 # one-hue sequential ramp (blue, light to dark) for magnitudes such as a price map
 SEQ_BLUE = ("#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b")
 # LMP as a fill behind other marks: a continuous rainbow (gist_rainbow, blue for cheap to red for expensive)

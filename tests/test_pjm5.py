@@ -80,6 +80,7 @@ def test_t_tables_match_scipy():
         np.testing.assert_allclose(z, -np.sign(y) * stats.norm.ppf(tail), rtol=1e-7, atol=1e-8)
         # error relative to the tail P(Y > |y|), which d/dnu of it falls like; the scipy central
         # difference itself loses accuracy where the tail is ~1e-100 and below
+        dT = dT * stats.norm.pdf(z)  # _t_marginal returns d/dnu T / phi(z)
         err = np.abs(dT + np.sign(y) * _dnu_sf(stats.t.sf, np.abs(y), nu)) / tail
         assert err[np.abs(y) < 1e3].max() < 1e-5 and err.max() < 1e-4
         zz = np.r_[0.0, rng.standard_normal(20000), rng.uniform(-12, 12, 2000)]

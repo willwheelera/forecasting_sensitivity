@@ -1,0 +1,290 @@
+% Section file, input by lmp_sensitivity.tex (Section~\ref{sec:nyiso}).
+
+\subsection{Year-to-year variation}
+\label{sec:variation}
+
+\subsubsection{Size of the variation}
+
+``The model'' below is the error model of Section~\ref{sec:errormodels}, and each of its parameters is estimated from the data.
+The parameter $b$ is the bias divided by the error sd.
+The fitted level of the spread is the error sd as a percentage of the zone's mean load.
+The parameter $s$ multiplies this fitted sd, so a change of the sd by a factor $x$ is $s = x$ relative to the fitted value.
+The year-to-year sd $\sigma_{\mathrm{yr}}$ of the spread is the year-to-year sd of $\log s$, a relative change in the sd.
+The parameter $1/\nu$ is the tail weight of the Student-$t$ distribution, estimated by maximum likelihood (Section~\ref{sec:tailweight}).
+The parameter $1/\nu_k$ is the tail weight of the Student-$t$ distribution whose excess kurtosis equals the measured one.
+The parameter $\rho$ is the correlation of the errors of two zones, measured for each of the 55 zone pairs.
+Skew and excess kurtosis are also tracked.
+
+The year-to-year sd $\sigma_{\mathrm{yr}}$ of a parameter is the spread of its true value from one year to the next in the same season.
+Each year's estimate carries sampling noise, so $\sigma_{\mathrm{yr}}$ is the spread of the estimates after the sampling variance is subtracted (Sections~\ref{sec:acfse} and~\ref{sec:taumethod}).
+A $\sigma_{\mathrm{yr}}$ of 0.000 means that the variance of the estimates is no larger than the sampling variance, so the difference is set to zero.
+Figure~\ref{fig:variation} compares $\sigma_{\mathrm{yr}}$ with the standard error of one season-year of data.
+A parameter whose $\sigma_{\mathrm{yr}}$ is well above that standard error changes from year to year by more than one year of data can resolve.
+
+\clearpage
+\begin{figure}[!t]
+  \centering
+  \includegraphics{fig9_variation.pdf}
+  \caption{Year-to-year sd (blue) and standard error of one season-year (orange) for each parameter, by season, whole day, pooled over zones (over zone pairs for $\rho$).}
+  \label{fig:variation}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Bias.} The $\sigma_{\mathrm{yr}}$ of $b$ is 0.344 to 0.381, which is 2.6 to 2.8 times the standard error of one season-year (0.131 to 0.143). Bias is the parameter that one year of data resolves best relative to its variation.
+  \item \textbf{Spread, tail weight and correlation.} The $\sigma_{\mathrm{yr}}$ is 0.143 to 0.193 for $s$, 0.000 to 0.058 for $1/\nu$ and 0.081 to 0.105 for $\rho$. For $s$, $\sigma_{\mathrm{yr}}$ is 1.2 to 1.6 times the standard error of one season-year (0.096 to 0.129). For $\rho$ the standard error is similar (0.078 to 0.084), and for $1/\nu$ it is larger than $\sigma_{\mathrm{yr}}$ (0.076 to 0.079).
+  \item \textbf{Shape moments.} The $\sigma_{\mathrm{yr}}$ is 0.524 to 0.968 for skew and 0.000 to 14.539 for excess kurtosis.
+  The largest kurtosis value comes from a few extreme zone-seasons rather than from every zone: single season-years of zone NORTH reach 238 (summer 2006) and 226 (summer 2012), against a median of 1.1 to 1.9 over the seasons (computed from \texttt{params.parquet}).
+  The kurtosis-matched $1/\nu_k$ has a $\sigma_{\mathrm{yr}}$ of 0.000 to 0.042.
+  \item \textbf{Precision.} The ratio of the standard error of one season-year to $\sigma_{\mathrm{yr}}$ is 0.42 for $b$ and 0.71 to 3.86 for the other parameters (rms over zones and seasons).
+\end{itemize}
+
+\subsubsection{Standard errors}
+\label{sec:acfse}
+
+The standard error of an estimate comes from the day-to-day autocorrelation of the daily values that the estimate averages.
+To first order, each estimate is the average over the days of a cell of one daily value.
+That daily value is the day's mean of the standardised error $z$ for $b$ and of $(z^2-1)/2$ for $s$, the score in $s$ at $s = 1$.
+For $\rho$ it is the day's mean of $z_i z_j$ for zones $i$ and $j$.
+For $1/\nu$ it is the day's slope of the log-likelihood at the fitted value.
+For skew and kurtosis it is built from $z^3$ and $z^4$.
+If the days were independent, the standard error would be the sd of the daily values divided by $\sqrt{n}$ for $n$ days.
+Neighbouring days are correlated, so fewer than $n$ days carry independent information.
+
+The integrated autocorrelation time $\tau_{\mathrm{int}}$ is the number of correlated days that carry the information of one independent day, so $n$ days carry that of about $n/\tau_{\mathrm{int}}$ independent days.
+With $r_k$ the correlation of the daily values $k$ days apart, $\tau_{\mathrm{int}}$ is
+\begin{equation}
+  \tau_{\mathrm{int}} = 1 + 2\sum_{k=1}^{M} r_k .
+\end{equation}
+The window $M$ is the smallest number of days with $M \ge 5\,\tau_{\mathrm{int}}$, capped at 30 days (Sokal's rule).
+The $r_k$ are pooled over years and zones (over zone pairs for $\rho$).
+They come from series centred within each season-year, with the seasonal shape common to all years removed, a sum of 3 harmonics of the annual cycle.
+The same $r_k$ serve month cells, which at about 30 days are too short to estimate $r_k$ themselves.
+The standard error of $\tau_{\mathrm{int}}$ comes from 200 resamples of the 21 season-years.
+
+The variance inflation of an $n$-day mean is $f(n) = 1 + 2\sum_{k \le \min(M,\,n-1)}(1 - k/n)\,r_k$, the factor by which correlation raises the variance above the independent case.
+Centring a cell on its own mean biases each estimated $r_k$ downward by about $f/n$.
+The corrected value is $r_k = r_k^{\mathrm{raw}}(1 - f/n) + f/n$, with $f$ and the window found by iteration.
+The standard error of a cell is then
+\begin{equation}
+  \mathrm{se} = \mathrm{se}_{1\text{-day}}\,\sqrt{\frac{f(n)}{1 - f(n)/n}} .
+\end{equation}
+The $\mathrm{se}_{1\text{-day}}$ is the standard error that treats days as independent.
+It is a Poisson bootstrap over single days (200 replicates, seed 20261131), in which each day gets a random weight drawn from a Poisson distribution with mean 1.
+
+\begin{figure}[!t]
+  \centering
+  \includegraphics{fig11_acf.pdf}
+  \caption{Autocorrelation of the daily values at lags of 1 to 30 days, pooled over years and zones. The dashed line marks the window $M$, and the label gives $\tau_{\mathrm{int}}$ with its standard error.}
+  \label{fig:acf}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Bias.} The autocorrelation is 0.431 at 1 day, and $\tau_{\mathrm{int}}$ is 2.33 $\pm$ 0.31 days (window $M = 12$).
+  \item \textbf{Spread and correlation.} The $\tau_{\mathrm{int}}$ is 2.53 $\pm$ 0.29 days for $s$ ($M = 13$) and 1.65 $\pm$ 0.05 days for $\rho$ ($M = 9$).
+  \item \textbf{Tail weight.} The $\tau_{\mathrm{int}}$ of $1/\nu$ is 3.78 $\pm$ 0.47 days ($M = 19$), the longest of the four.
+  \item \textbf{Shape moments.} The $\tau_{\mathrm{int}}$ is 1.34 days for skew and 2.23 days for excess kurtosis.
+\end{itemize}
+
+Table~\ref{tab:rmsse} compares the three standard errors for $b$, $s$, $1/\nu$ and $\rho$.
+For season-years, the autocorrelation-based standard error is 1.3 to 1.9 times the 1-day one, which matches $\sqrt{\tau_{\mathrm{int}}}$ of each parameter.
+The 7-day column is a block bootstrap with $L = 7$ days, the method that Section~\ref{sec:blocks} drops.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r r r r r r}
+\toprule
+ & \multicolumn{3}{c}{season-year} & \multicolumn{3}{c}{month-year} \\
+\cmidrule(lr){2-4} \cmidrule(lr){5-7}
+parameter & 1-day & autocorr. & 7-day & 1-day & autocorr. & 7-day \\
+\midrule
+$b$ & 0.098 & 0.151 & 0.141 & 0.164 & 0.256 & 0.262 \\
+$s$ & 0.073 & 0.116 & 0.098 & 0.103 & 0.165 & 0.142 \\
+$1/\nu$ & 0.039 & 0.076 & 0.049 & 0.060 & 0.115 & 0.070 \\
+$\rho$ & 0.063 & 0.081 & 0.077 & 0.097 & 0.127 & 0.120 \\
+\bottomrule
+\end{tabular}
+\caption{Root-mean-square standard error of one cell by method (1-day, autocorrelation-based, and 7-day block), whole day.}
+\label{tab:rmsse}
+\end{table}
+
+\subsubsection{Why not blocks}
+\label{sec:blocks}
+
+The block bootstrap was tried first and dropped, because its standard error keeps growing with block length.
+A block is a run of $L$ consecutive days kept together in the bootstrap, so the correlation between nearby days stays in the resampled data.
+Figure~\ref{fig:reblock} shows the standard error for $L$ from 1 to 60 days, divided by its value at $L = 1$.
+The block standard error grows with $L$ for every parameter, and for one season-year it is still growing at 30 to 45 days.
+Growth beyond about 7 days means that long blocks pick up slow drift within a season, which is not sampling noise.
+The block standard error therefore has no stable value, and the autocorrelation window replaces the choice of $L$.
+
+\begin{figure}[!t]
+  \centering
+  \includegraphics{fig7_reblocking.pdf}
+  \caption{Standard error against block length $L$, as a ratio to its value at $L = 1$. (a) Parameters of one season-year. (b) $1/\nu$ for one season-year and pooled over years.}
+  \label{fig:reblock}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Bias.} The standard error of $b$ for one season-year grows from 0.098 at $L = 1$ to 0.141 at $L = 7$ and 0.232 at $L = 45$.
+  \item \textbf{Other parameters.} Skew and kurtosis change little with $L$. Spread grows by a factor of 1.9 at $L = 45$, and correlation and the tail weights by 1.3 to 1.5.
+  \item \textbf{Pooled tail weight.} The standard error of $1/\nu$ pooled over years and zones grows from 0.0050 at $L = 1$ to 0.0069 at $L = 7$ and 0.0102 at $L = 45$.
+  \item \textbf{Limit.} A season-year holds about 90 days, so the standard error at the longest blocks is itself uncertain.
+\end{itemize}
+
+\subsubsection{Seasonal curve and departures}
+\label{sec:taumethod}
+
+The year-to-year sd is measured as the spread of month-year estimates around a smooth seasonal curve.
+Each parameter is estimated in every cell, that is, for each zone, month, year and hour block.
+Let $\hat\theta$ be the estimate of a cell with standard error $\mathrm{se}$, and $m = 1,\dots,12$ the month.
+The seasonal curve of one zone, parameter and hour block is
+\begin{equation}
+  \theta(m) = c + \sum_{h=1}^{H}\big(a_h \cos ht + b_h \sin ht\big), \qquad t = 2\pi(m - 0.5)/12 .
+\end{equation}
+It is fitted by weighted least squares through the 252 month-year estimates (21 years of 12 months).
+Each estimate gets the weight $1/(\mathrm{se}^2 + \sigma_{\mathrm{yr}}^2)$.
+The $\sigma_{\mathrm{yr}}$ in the weight is re-estimated at each iteration.
+The departure of a cell is $d = \hat\theta - \theta(m)$.
+The year-to-year sd is then
+\begin{equation}
+  \sigma_{\mathrm{yr}} = \sqrt{\max\!\big(0,\; \textstyle\sum d^2/(n-p) - \mathrm{mean}\,\mathrm{se}^2\big)} ,
+\end{equation}
+with $n = 252$ cells and $p = 2H+1$ curve parameters.
+The curve's own standard error is a jackknife over years, leaving out all months of a year together.
+
+The number of harmonics $H$ is the smallest one whose leave-one-year-out prediction error is within one standard error of the best $H$'s.
+Table~\ref{tab:harm} lists the chosen $H$ for each parameter.
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r r r r r r r}
+\toprule
+parameter & $b$ & $\rho$ & $s$ & $1/\nu_k$ & skew & excess kurtosis & $1/\nu$ \\
+\midrule
+$H$ & 4 & 2 & 4 & 1 & 3 & 0 & 0 \\
+\bottomrule
+\end{tabular}
+\caption{Number of harmonics $H$ chosen for each parameter.}
+\label{tab:harm}
+\end{table}
+
+Figure~\ref{fig:curve} shows the curve for the bias of three zones.
+
+\clearpage
+\begin{figure}[!t]
+  \centering
+  \includegraphics{fig12_seasonal_curve.pdf}
+  \caption{Bias divided by sd against calendar month in three zones, with the seasonal curve $\pm$ one standard error.}
+  \label{fig:curve}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Dots.} Each grey dot is one month-year estimate.
+  \item \textbf{Curve.} The blue line is the fitted curve and its band is one jackknife standard error.
+  \item \textbf{Seasons.} The orange dashed lines are the mean of each season, which is what the season-level analysis uses.
+  \item \textbf{Size.} For $b$ over all zones, the raw sd of the departures is 0.486 and the rms standard error of a month is 0.256, which leaves $\sigma_{\mathrm{yr}} = 0.413$.
+\end{itemize}
+
+\begin{figure}[!t]
+  \centering
+  \includegraphics{fig13_departure_persistence.pdf}
+  \caption{Correlation of the departures against the number of months apart, by parameter.}
+  \label{fig:persist}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Bias.} The persistence falls from 0.84 at 1 month to 0.55 at 6 months, so most of a year's offset is shared by all its months.
+  \item \textbf{Spread and correlation.} The persistence falls from 0.79 to 0.46 for $s$ and from 0.65 to 0.29 for $\rho$.
+  \item \textbf{Tail weight.} The persistence is 1.02 at 1 month and 0.93 at 6 months for $1/\nu_k$, with a dip to 0.59 at 4 months.
+  A value above 1 is possible because the persistence is a ratio of sums of products of noisy departures, which is not bounded by 1.
+  The values for $1/\nu_k$ are therefore too noisy to show a trend.
+  \item \textbf{Skew.} The persistence is 0.24 at 1 month and 0.11 at 6 months, and between 0.06 and 0.14 in between.
+\end{itemize}
+
+The implied season sd is $\sigma_{\mathrm{yr}}\sqrt{(3 + 4c_1 + 2c_2)/9}$ for the three months of a season, the sd of a 3-month average of departures with lag correlations $c_1$ and $c_2$.
+The implied season sd equals $\sigma_{\mathrm{yr}}$ if the offset is the same in all three months, and $\sigma_{\mathrm{yr}}/\sqrt{3}$ if the months are independent.
+Table~\ref{tab:compare-yr} compares the curve $\sigma_{\mathrm{yr}}$ with the season-based value, and for $b$, $s$ and $\rho$ the two differ by at most 0.05.
+For skew and excess kurtosis the implied season sd (0.492 and 6.082) is well below the season-based value (0.784 and 8.803), so the two methods disagree for the shape moments.
+Skew and excess kurtosis from moments are rough, and a likelihood fit of the Jones--Faddy skew-$t$ distribution, now in the \texttt{lmpsens} library, will replace them.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r r r r}
+\toprule
+parameter & season-based & curve $\sigma_{\mathrm{yr}}$ & implied season sd & $c_1$ \\
+\midrule
+$b$ & 0.364 & 0.413 & 0.387 & 0.84 \\
+$s$ & 0.163 & 0.176 & 0.160 & 0.79 \\
+$\rho$ & 0.093 & 0.101 & 0.087 & 0.65 \\
+$1/\nu_k$ & 0.026 & 0.032 & 0.032 & 1.02 \\
+$1/\nu$ & 0.020 & 0.000 & & \\
+skew & 0.784 & 0.728 & 0.492 & 0.24 \\
+excess kurtosis & 8.803 & 8.679 & 6.082 & 0.26 \\
+\bottomrule
+\end{tabular}
+\caption{Year-to-year sd by two methods, whole day. The season-based value uses season-year cells, and the curve value uses month-year cells.}
+\label{tab:compare-yr}
+\end{table}
+
+For $1/\nu$ the standard error of a month-year cell (0.115) exceeds the sd of the estimates around the curve (0.101), so $\sigma_{\mathrm{yr}} = 0.000$ and no persistence can be computed.
+The year-to-year sd of $1/\nu$ is therefore taken at season level.
+
+\subsubsection{Check on synthetic data}
+
+The standard error and the $\sigma_{\mathrm{yr}}$ are checked on synthetic Gaussian errors.
+The first check uses errors with persistence from day to day, so the exact standard error of a cell is known.
+Each day's error has a part that is constant within the day and follows an AR(1) process across days, with coefficient 0.7 and weight 0.5.
+The rest is an hourly AR(1) process with coefficient 0.9.
+The data have 12 years and 11 zones, and every parameter is constant.
+Table~\ref{tab:acfsynth} shows that, for month cells of 30 days, the autocorrelation-based standard error is within about 1\% of the empirical sd for $b$, $s$ and $\rho$.
+The standard error is about 9 to 10\% low for skew and kurtosis, which single events dominate.
+The 1-day standard error is far too small for $b$, at 0.164 against 0.343.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r r r r}
+\toprule
+parameter & autocorr. se & 1-day se & exact sd & empirical sd \\
+\midrule
+$b$ & 0.340 & 0.164 & 0.312 & 0.343 \\
+$s$ & 0.131 & 0.091 & 0.137 & 0.132 \\
+skew & 0.245 & 0.224 & 0.361 & 0.273 \\
+excess kurtosis & 0.384 & 0.372 & 0.602 & 0.420 \\
+$\rho$ & 0.175 & 0.124 & 0.194 & 0.176 \\
+\bottomrule
+\end{tabular}
+\caption{Standard error of a month cell on synthetic data with day-to-day persistence.}
+\label{tab:acfsynth}
+\end{table}
+
+The second check draws $b$ anew each year from a Gaussian of mean 0.5 and sd 0.3.
+It draws the error sd anew each year log-normally, with median 0.05 of load and a relative sd of 0.15, which is a year-to-year change in $s$.
+Skew, kurtosis and $\rho$ are held constant, and the hourly errors have an autocorrelation of 0.9.
+Table~\ref{tab:synth} shows that $\sigma_{\mathrm{yr}}$ recovers the known variation of $b$ and $s$.
+For the constant parameters the correct $\sigma_{\mathrm{yr}}$ is 0, and the values found are 0.064 for skew, 0.167 for kurtosis, 0.013 for $1/\nu_k$, 0.000 for $1/\nu$ and 0.027 for $\rho$.
+A measured $\sigma_{\mathrm{yr}}$ near these values is indistinguishable from zero.
+The column se (one month) gives the standard error of one month of synthetic data.
+Gaussian errors have no heavy tails, so Section~\ref{sec:tailsynth} repeats the check for $1/\nu$ with Student-$t$ errors.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r r r}
+\toprule
+parameter & $\sigma_{\mathrm{yr}}$ found & true sd across years & se (one month) \\
+\midrule
+$b$ & 0.282 & 0.279 & 0.171 \\
+$s$ & 0.143 & 0.139 & 0.078 \\
+skew & 0.064 & 0 & 0.192 \\
+excess kurtosis & 0.167 & 0 & 0.294 \\
+$1/\nu_k$ & 0.013 & 0 & 0.020 \\
+$1/\nu$ & 0.000 & 0 & 0.044 \\
+$\rho$ & 0.027 & 0 & 0.110 \\
+\bottomrule
+\end{tabular}
+\caption{Synthetic check of $\sigma_{\mathrm{yr}}$, month cells, whole day.}
+\label{tab:synth}
+\end{table}

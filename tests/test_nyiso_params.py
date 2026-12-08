@@ -1,4 +1,4 @@
-"""The between-year sd (tau) of experiments/nyiso_params recovers known parameter variation.
+"""The between-year sd (tau) of experiments/params recovers known parameter variation.
 
 Synthetic errors (nyiso_params.synthetic): 11 zones, 12 years, AR(1) within each day (hourly autocorrelation 0.9), Gaussian.
 Each calendar year draws b ~ N(0.5, 0.3) and log s ~ N(log 0.05, 0.15) per zone; skew and kurtosis are 0 and
@@ -6,7 +6,7 @@ constant, so their tau should be near 0. Sampling noise is subtracted, so tau mu
 """
 
 import numpy as np
-from experiments import nyiso_params as npar
+from experiments import params as npar
 
 
 def test_tau_recovers_known_variation():

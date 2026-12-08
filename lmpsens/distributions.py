@@ -16,6 +16,71 @@ from functools import lru_cache
 import numpy as np
 from scipy import special, stats
 
+# ---------------------------------------------------------------- stable log-gamma / digamma differences
+# gammaln(x + h) - gammaln(x) and digamma(x + h) - digamma(x) cancel at large x (gammaln ~ x log x), which broke the
+# t and Jones-Faddy densities' Gaussian limit (log-density error 0.02 at nu = 1e14). These keep only the small
+# remainders, from the Stirling series at x >= _BIG (first omitted term < 1e-17) and directly below.
+
+_LOG_SQRT_2PI = 0.5 * np.log(2 * np.pi)
+_BIG = 20.0
+
+
+def _log1pmx(y):
+    """log(1 + y) - y elementwise (y > -1): Taylor series sum_{n=2}^{18} (-1)^(n+1) y^n / n for |y| < 0.1, direct
+    otherwise."""
+    y = np.asarray(y, float)
+    small = np.abs(y) < 0.1
+    ys = np.where(small, y, 0.0)
+    p = np.zeros_like(ys)
+    for n in range(18, 1, -1):  # Horner: y^2 (c_2 + y (c_3 + ...)), c_n = (-1)^(n+1) / n
+        p = (-1) ** (n + 1) / n + ys * p
+    yd = np.where(small, 0.0, y)
+    return np.where(small, ys * ys * p, np.log1p(yd) - yd)
+
+
+def _stirling_rem(x):
+    """mu(x) = log G(x) - (x - 1/2) log x + x - log sqrt(2 pi) elementwise (x > 0): the series
+    sum_n B_2n / (2n (2n - 1) x^(2n - 1)) for x >= _BIG, direct otherwise."""
+    x = np.asarray(x, float)
+    big = x >= _BIG
+    r = 1 / np.where(big, x, _BIG)
+    r2 = r * r
+    ser = r * (1 / 12 + r2 * (-1 / 360 + r2 * (1 / 1260 + r2 * (-1 / 1680 + r2 / 1188))))
+    xs = np.where(big, 1.0, x)
+    return np.where(big, ser, special.gammaln(xs) - (xs - 0.5) * np.log(xs) + xs - _LOG_SQRT_2PI)
+
+
+def _lgamma_shift(x, h):
+    """R(x, h) = log G(x + h) - log G(x) - h log x elementwise (x, x + h > 0), to relative precision. With y = h / x:
+    R = (x + h - 1/2) log1p(y) - h + mu(x + h) - mu(x), and (x + h - 1/2) log1p(y) - h = x (log1p(y) - y + y log1p(y))
+    - log1p(y) / 2, whose terms are O(h^2 / x)."""
+    x = np.asarray(x, float)
+    y = h / x
+    l = np.log1p(y)
+    return x * (_log1pmx(y) + y * l) - 0.5 * l + _stirling_rem(x + h) - _stirling_rem(x)
+
+
+def _digamma_shift(x, h):
+    """psi(x + h) - psi(x) - h / x elementwise (x, x + h > 0), to relative precision. For x, x + h >= _BIG, from
+    psi(x) ~ log x - 1/(2x) - sum_n B_2n / (2n x^2n): log1p(y) - y + h / (2 x (x + h))
+    - sum_n B_2n / (2n) x^-2n expm1(-2n log1p(y)), y = h / x; direct otherwise."""
+    x = np.asarray(x, float)
+    big = np.minimum(x, x + h) >= _BIG
+    safe = _BIG + abs(h)
+    xb, xs = np.where(big, x, safe), np.where(big, safe, x)
+    y = h / xb
+    l = np.log1p(y)
+    ser = _log1pmx(y) + h / (2 * xb * (xb + h))
+    for n, B in enumerate((1 / 6, -1 / 30, 1 / 42, -1 / 30, 5 / 66), 1):
+        ser = ser - B / (2 * n) * xb ** (-2.0 * n) * np.expm1(-2 * n * l)
+    return np.where(big, ser, special.digamma(xs + h) - special.digamma(xs) - h / xs)
+
+
+def t_logconst(nu):
+    """log G((nu + 1)/2) - log G(nu/2) - log(nu pi)/2, the log normalising constant of the standard t_nu
+    (elementwise), as -log sqrt(2 pi) + R(nu/2, 1/2): no cancellation, Gaussian constant to rounding as nu -> inf."""
+    return _lgamma_shift(np.asarray(nu, float) / 2, 0.5) - _LOG_SQRT_2PI
+
 
 @dataclass(frozen=True)
 class Gaussian:
@@ -82,10 +147,7 @@ class StudentT:
         q = nu + z**2
         d_mu = (nu + 1) * z / (s * q)
         d_sigma = -1.0 / s + (nu + 1) * z**2 / (s * q)
-        d_nu = (0.5 * (special.digamma((nu + 1) / 2) - special.digamma(nu / 2))
-                - 0.5 / nu - 0.5 * np.log1p(z**2 / nu)
-                + 0.5 * (nu + 1) * z**2 / (nu * q))
-        return np.column_stack([d_mu, d_sigma, d_nu])
+        return np.column_stack([d_mu, d_sigma, _t_dnu_logpdf(z, nu)])
 
     def cdf_grad(self, x):
         nu, s = self.nu, self.sigma
@@ -115,7 +177,7 @@ class StudentT:
 # since finite-difference checks in theta need them exact and smooth.
 
 _N_TAB = 2**16  # table points
-_T_SMAX = np.arcsinh(1e6)  # t tables cover |y| <= 1e6 (tail ~1e-24 for nu = 4); scipy beyond
+_T_SMAX = np.arcsinh(1e6)  # t tables cover |y| <= 1e6 (tail ~1e-24 for nu = 4), or where logsf underflows (large nu); log-tail formulas beyond
 
 
 def _lerp(v, h, *tables):
@@ -136,7 +198,11 @@ def _t_table(nu):
     normal score on 0 .. its value at the end of the s grid, step hz. Linear interpolation is
     accurate to ~1e-8: all are smooth, and the logs keep relative accuracy far in the tail, where
     the sf itself falls as a^-nu. Returns (hs, score, log sf, d/dnu log sf, hz, s of score)."""
-    s = np.linspace(0.0, _T_SMAX, _N_TAB)
+    # end where logsf is still finite (it underflows to -inf for large nu); -600 is z ~ 34.5, safely above the sf
+    # underflow (z ~ 37.5); callers' `far` branches use the log-tail formulas beyond
+    coarse = np.linspace(0.0, _T_SMAX, 4096)
+    smax = coarse[stats.t.logsf(np.sinh(coarse), nu) > -600][-1]
+    s = np.linspace(0.0, smax, _N_TAB)
     a, h = np.sinh(s), 1e-5 * nu
     log_tail = stats.t.logsf(a, nu)
     zt = stats.norm.isf(np.exp(log_tail))
@@ -145,41 +211,72 @@ def _t_table(nu):
     return s[1], zt, log_tail, dlog, zg[1], np.interp(zg, zt, s)
 
 
+def _t_logsf(y, nu):
+    """Elementwise log P(T_nu > y), y > 0, finite where scipy's logsf underflows to -inf: there
+    sf = f(y) R, R = int_0^inf (1 + (2yu + u^2) / (nu + y^2))^-(nu+1)/2 du (the density ratio), by 64-node
+    Gauss-Laguerre in v = a u with a = (nu+1) y / (nu + y^2), the decay rate of the integrand."""
+    out = np.asarray(stats.t.logsf(y, nu), float)
+    bad = ~np.isfinite(out)
+    if bad.any():
+        yb = np.asarray(y, float)[bad]
+        a = (nu + 1) * yb / (nu + yb**2)
+        v, wt = np.polynomial.laguerre.laggauss(64)
+        u = v[None, :] / a[:, None]
+        h = np.exp(v[None, :] - 0.5 * (nu + 1) * np.log1p((2 * yb[:, None] * u + u**2) / (nu + yb[:, None] ** 2)))
+        out[bad] = _t_logpdf(yb, nu) + np.log((h * wt).sum(1) / a)
+    return out
+
+
 def _t_marginal(y, nu, need_nu):
-    """Elementwise for y (any shape): normal score z = Phi^-1(T_nu(y)), and d/dnu T_nu(y) if need_nu
-    (else None), from _t_table, with scipy where |y| is beyond the table."""
+    """Elementwise for y (any shape): normal score z = Phi^-1(T_nu(y)), and (d/dnu T_nu(y)) / phi(z) if need_nu
+    (else None), from _t_table, with log-tail formulas (_t_logsf, ndtri_exp) where |y| is beyond the table.
+    The ratio is returned, not d/dnu T, because both underflow in the far tail while the ratio stays ~ 1/z."""
     hs, zt, log_tail, dlog, _, _ = _t_table(nu)
     sign, s = np.sign(y), np.arcsinh(np.abs(y))
     if need_nu:
         z, lt, dl = _lerp(s, hs, zt, log_tail, dlog)
-        dT = -sign * np.exp(lt) * dl
+        dT = -sign * np.exp(lt + 0.5 * z**2 + 0.5 * np.log(2 * np.pi)) * dl
     else:
         (z,), dT = _lerp(s, hs, zt), None
     z = sign * z
     far = s > hs * (_N_TAB - 1)
     if far.any():
-        tail = stats.t.sf(np.abs(y[far]), nu)
-        z[far] = sign[far] * stats.norm.isf(tail)
+        ya = np.abs(y[far])
+        lt = _t_logsf(ya, nu)
+        zf = -special.ndtri_exp(lt)
+        z[far] = sign[far] * zf
         if need_nu:
-            dT[far] = -sign[far] * _dnu_sf(stats.t.sf, np.abs(y[far]), nu)  # central: few points
+            h = 1e-5 * nu  # d/dnu T = -sign exp(lt) d/dnu log sf
+            dl = (_t_logsf(ya, nu + h) - _t_logsf(ya, nu - h)) / (2 * h)
+            dT[far] = -sign[far] * np.exp(lt + 0.5 * zf**2 + 0.5 * np.log(2 * np.pi)) * dl
     return z, dT
 
 
 def _t_from_score(z, nu):
-    """Elementwise T_nu^-1(Phi(z)), from _t_table's inverse (scipy beyond it)."""
+    """Elementwise T_nu^-1(Phi(z)), from _t_table's inverse (log-tail inversion beyond it)."""
     _, _, _, _, hz, s_of_z = _t_table(nu)
     a = np.abs(z)
     y = np.sign(z) * np.sinh(_lerp(a, hz, s_of_z)[0])
     far = a > hz * (_N_TAB - 1)
     if far.any():
-        y[far] = -np.sign(z[far]) * stats.t.ppf(stats.norm.cdf(-a[far]), nu)
+        y[far] = np.sign(z[far]) * _t_isf_log(special.log_ndtr(-a[far]), nu)
     return y
 
 
+def _t_isf_log(lt, nu):
+    """Elementwise y > 0 with log P(T_nu > y) = lt, by bisection in s = asinh y on [0, 350] (_t_logsf is
+    decreasing in y; 80 halvings), so lt far below the sf underflow still inverts."""
+    lo, hi = np.zeros_like(lt), np.full_like(lt, 350.0)
+    for _ in range(80):
+        mid = 0.5 * (lo + hi)
+        up = _t_logsf(np.sinh(mid), nu) > lt
+        lo, hi = np.where(up, mid, lo), np.where(up, hi, mid)
+    return np.sinh(0.5 * (lo + hi))
+
+
 def _t_logpdf(y, nu):
-    """Elementwise log density of the standard t_nu, closed form."""
-    c = special.gammaln((nu + 1) / 2) - special.gammaln(nu / 2) - 0.5 * np.log(nu * np.pi)
-    return c - 0.5 * (nu + 1) * np.log1p(y**2 / nu)
+    """Elementwise log density of the standard t_nu, closed form (stable constant, t_logconst)."""
+    return t_logconst(nu) - 0.5 * (nu + 1) * np.log1p(y**2 / nu)
 
 
 @lru_cache(maxsize=32)
@@ -212,9 +309,12 @@ def _chol_tangent(L, C):
 
 
 def _t_dnu_logpdf(y, nu):
-    """d/dnu log t_nu(y) for the standard Student-t density."""
-    return (0.5 * (special.digamma((nu + 1) / 2) - special.digamma(nu / 2)) - 0.5 / nu
-            - 0.5 * np.log1p(y**2 / nu) + 0.5 * (nu + 1) * y**2 / (nu * (nu + y**2)))
+    """d/dnu log t_nu(y) for the standard Student-t density, elementwise. With w = y^2 / nu it is
+    (psi((nu+1)/2) - psi(nu/2) - 1/nu) / 2 - (log1p(w) - w / (1 + w)) / 2 + w / (2 nu (1 + w)), each part kept to
+    relative precision (log1p(w) - w/(1+w) = log1pmx(w) + w^2/(1+w)), so it is accurate where it is O(1/nu^2)."""
+    w = y**2 / nu
+    return (0.5 * _digamma_shift(nu / 2, 0.5) - 0.5 * (_log1pmx(w) + w * w / (1 + w))
+            + 0.5 * w / (nu * (1 + w)))
 
 
 def _dnu_sf(sf, y, nu, sf0=None):
@@ -339,7 +439,7 @@ class MvStudentT:
         S = np.asarray(self.cov) * (nu - 2.0) / nu
         Se = np.linalg.solve(S, e.T).T
         q = (e * Se).sum(1)
-        dconst = 0.5 * (special.digamma((nu + k) / 2) - special.digamma(nu / 2)) - 0.5 * k / nu
+        dconst = 0.5 * _digamma_shift(nu / 2, k / 2)  # (psi((nu+k)/2) - psi(nu/2) - k/nu) / 2
         out = []
         for a, C, eta in tangents:
             dS = self._shape_tangent(C, eta)
@@ -419,15 +519,15 @@ class GaussianCopulaT:
 
     def _common(self, x, need_nu, exact=False):
         """Pieces shared by scores and velocities: marginal t value y, normal score z, their log
-        densities, and d/dnu T_nu(y) if needed: from tables (_t_marginal), or with exact=True from
+        densities, and (d/dnu T_nu(y)) / phi(z) if needed: from tables (_t_marginal), or with exact=True from
         scipy with a central difference (_dnu_sf), smooth in y for the velocities' divergence test."""
         std, scale, corr = self._scales()
         y = (np.atleast_2d(x) - self.mu) / scale
         if exact:
             tail = stats.t.sf(np.abs(y), self.nu)  # P(Y > |y|), through the tail for precision
             z = -np.sign(y) * stats.norm.ppf(tail)
-            # d/dnu T_nu(y) = -sign(y) d/dnu P(Y > |y|)
-            dT = -np.sign(y) * _dnu_sf(stats.t.sf, np.abs(y), self.nu) if need_nu else None
+            # d/dnu T_nu(y) = -sign(y) d/dnu P(Y > |y|), divided by phi(z) to match _t_marginal
+            dT = -np.sign(y) * _dnu_sf(stats.t.sf, np.abs(y), self.nu) * np.exp(0.5 * z**2 + 0.5 * np.log(2 * np.pi)) if need_nu else None
         else:
             z, dT = _t_marginal(y, self.nu, need_nu)
         logt, logphi = _t_logpdf(y, self.nu), -0.5 * z**2 - 0.5 * np.log(2 * np.pi)
@@ -460,7 +560,7 @@ class GaussianCopulaT:
                - c @ A.T - (c * y) @ Dl.T)
         if need_nu:
             eta = np.array([e for *_, e in tangents], dtype=float)
-            out += np.outer(((z - Rz) * dT * np.exp(-logphi) + _t_dnu_logpdf(y, nu)).sum(1), eta)
+            out += np.outer(((z - Rz) * dT + _t_dnu_logpdf(y, nu)).sum(1), eta)
         return logp, out
 
     def velocities(self, x, tangents):
@@ -474,7 +574,7 @@ class GaussianCopulaT:
         for a, C, eta in tangents:
             _, dlsc, dR = self._tangent_parts(std, C, eta)
             dz = w @ _chol_tangent(L, dR).T
-            dg = np.exp(logphi - logt) * dz - (eta * dT * np.exp(-logt) if eta else 0.0)
+            dg = np.exp(logphi - logt) * dz - (eta * dT * np.exp(logphi - logt) if eta else 0.0)
             out.append(a + scale * (dlsc * y + dg))
         return np.stack(out, axis=1)
 
@@ -497,8 +597,12 @@ class GaussianCopulaT:
 
 
 def _jf_ab(nu, g):
-    """a, b and their derivatives (da/dnu, da/dg), (db/dnu, db/dg), elementwise."""
+    """a, b and their derivatives (da/dnu, da/dg), (db/dnu, db/dg), elementwise. Raises ValueError unless both
+    tail weights 1/nu -+ g/2 are positive (|g| < 2/nu), i.e. a, b > 0 so the density exists. Shapes with a or b <= 1
+    pass but have infinite variance, so jf_moments (and SkewT, which standardises by it) give nan there."""
     uL, uR = 1 / nu - g / 2, 1 / nu + g / 2
+    if not np.all((uL > 0) & (uR > 0)):  # also catches nan
+        raise ValueError(f"Jones-Faddy shape needs |g| < 2/nu (positive tail weights); got nu = {nu}, g = {g}")
     a, b = 0.5 / uL, 0.5 / uR
     # da = -2 a^2 duL, duL = -dnu / nu^2 - dg / 2
     return a, b, (2 * a**2 / nu**2, a**2), (2 * b**2 / nu**2, -(b**2))
@@ -517,12 +621,38 @@ def _jf_logpdf(t, a, b):
     c = a + b
     rp, rm, r = _jf_rpm(t, c)
     lp, lm = np.log(rp / r), np.log(rm / r)  # log(1 + t/r), log(1 - t/r)
-    const = -(c - 1) * np.log(2) - special.betaln(a, b) - 0.5 * np.log(c)
-    logf = (a + 0.5) * lp + (b + 0.5) * lm + const
+    logf = _jf_logf(t, a, b)
     d_t = c / r**2 * ((a + 0.5) / rp - (b + 0.5) / rm)
     # r moves with c: d log(1 + t/r)/dc = -t / (2 r^2 (r + t)), d log(1 - t/r)/dc = t / (2 r^2 (r - t))
     common = -(a + 0.5) * t / (2 * r**2 * rp) + (b + 0.5) * t / (2 * r**2 * rm) - np.log(2) + special.digamma(c) - 0.5 / c
     return logf, d_t, lp + common - special.digamma(a), lm + common - special.digamma(b)
+
+
+def _jf_logconst(a, b):
+    """-(c - 1) log 2 - log B(a, b) - log(c)/2 (c = a + b), the log normalising constant of f, elementwise. With
+    Stirling's log B(a, b) = (a - 1/2) log a + (b - 1/2) log b - (c - 1/2) log c + log sqrt(2 pi) + mu(a) + mu(b) - mu(c),
+    the large terms cancel by hand: -(a - 1/2) log(2a/c) - (b - 1/2) log(2b/c) - log sqrt(2 pi) - mu(a) - mu(b) + mu(c),
+    with log(2a/c) = log1p((a - b)/c). Exactly the Gaussian constant at a = b -> inf; for a != b the two log terms
+    are O(c d^2), d = (a - b)/c, with absolute rounding ~ c |d| 1e-16."""
+    c = a + b
+    d = (a - b) / c
+    near = np.abs(d) < 0.5
+    la = np.where(near, np.log1p(d), np.log(np.where(near, 1.0, 2 * a / c)))
+    lb = np.where(near, np.log1p(-d), np.log(np.where(near, 1.0, 2 * b / c)))
+    return -(a - 0.5) * la - (b - 0.5) * lb - _LOG_SQRT_2PI - _stirling_rem(a) - _stirling_rem(b) + _stirling_rem(c)
+
+
+def _jf_logf(t, a, b):
+    """log f(t; a, b) only (no derivatives), elementwise; a, b broadcast against t (pass them per column to keep the
+    constant off the samples): with q = t / sqrt(c), c = a + b, w = sqrt(1 + q^2),
+    log(1 + t/r) + log(1 - t/r) = -2 log w and log(1 + t/r) - log(1 - t/r) = 2 asinh(q), so
+    log f = -(c + 1) log1p(q^2) / 2 + (a - b) asinh(q) + const, asinh|q| = log1p(|q| + q^2 / (1 + w)) (log1p, not log:
+    at large c, q is small and log w loses all precision)."""
+    c = a + b
+    q = t / np.sqrt(c)
+    q2 = q * q
+    w = np.sqrt(1 + q2)
+    return -0.5 * (c + 1) * np.log1p(q2) + (a - b) * np.copysign(np.log1p(np.abs(q) + q2 / (1 + w)), q) + _jf_logconst(a, b)
 
 
 def _jf_tails(t, a, b):
@@ -558,23 +688,33 @@ def _jf_from_score(z, a, b):
 
 
 def _jf_q(k, a, b):
-    """E q^k = G(a + k/2) G(b - k/2) / (G(a) G(b)) and its log-derivatives in a and b."""
-    v = np.exp(special.gammaln(a + k / 2) + special.gammaln(b - k / 2) - special.gammaln(a) - special.gammaln(b))
-    return v, special.digamma(a + k / 2) - special.digamma(a), special.digamma(b - k / 2) - special.digamma(b)
+    """E q^k = G(a + k/2) G(b - k/2) / (G(a) G(b)) and its log-derivatives in a and b, through the stable
+    differences: log E q^k = (k/2) log(a/b) + R(a, k/2) + R(b, -k/2)."""
+    h = k / 2
+    v = np.exp(h * np.log(a / b) + _lgamma_shift(a, h) + _lgamma_shift(b, -h))
+    return v, _digamma_shift(a, h) + h / a, _digamma_shift(b, -h) - h / b
 
 
+@np.errstate(divide="ignore", invalid="ignore")  # a or b <= 1: the documented nan, no warnings
 def jf_moments(a, b):
     """Mean m and sd s of the standard Jones-Faddy T (a, b > 1), and (dm/da, dm/db), (ds/da, ds/db):
-    m = sqrt(c) (E q - E q^-1) / 2, E T^2 = c (a / (b - 1) + b / (a - 1) - 2) / 4."""
+    m = sqrt(c) (E q - E q^-1) / 2, E T^2 = c (a / (b - 1) + b / (a - 1) - 2) / 4.
+    Written without cancellation at large a, b: E q = E q^-1 (a - 1/2) / (b - 1/2) (G(x + 1/2) = (x - 1/2) G(x - 1/2)),
+    so m = sqrt(c) E q^-1 (a - b) / (2 (b - 1/2)); a/(b-1) + b/(a-1) - 2 = ((a - b)^2 + c - 2) / ((a - 1)(b - 1)); and
+    s^2 = E T^2 - m^2 = c (c - 2 - (a - b)^2 expm1(L)) / (4 (a - 1)(b - 1)), where
+    exp(L) = (E q^-1)^2 (a - 1)(b - 1) / (b - 1/2)^2, L = 2 R(a, -1/2) + 2 R(b, 1/2) + log1p(-1/a) + log1p(-1/b)
+    - 2 log1p(-1/(2b)) = O(1/c) (R = _lgamma_shift). s and ds are nan where a <= 1 or b <= 1 (infinite variance)."""
+    a, b = np.asarray(a, float)[()], np.asarray(b, float)[()]  # numpy division: a or b == 1 gives inf/nan, not ZeroDivisionError
     c = a + b
     q1, q1a, q1b = _jf_q(1, a, b)
     qm, qma, qmb = _jf_q(-1, a, b)
-    m = 0.5 * np.sqrt(c) * (q1 - qm)
+    m = 0.5 * np.sqrt(c) * qm * (a - b) / (b - 0.5)
     dm = [m / (2 * c) + 0.5 * np.sqrt(c) * (q1 * q1a - qm * qma), m / (2 * c) + 0.5 * np.sqrt(c) * (q1 * q1b - qm * qmb)]
-    K = a / (b - 1) + b / (a - 1) - 2
-    M2 = c * K / 4
+    K = ((a - b) ** 2 + c - 2) / ((a - 1) * (b - 1))
     dM2 = [K / 4 + c / 4 * (1 / (b - 1) - b / (a - 1) ** 2), K / 4 + c / 4 * (1 / (a - 1) - a / (b - 1) ** 2)]
-    s = np.sqrt(M2 - m**2)
+    L = (2 * _lgamma_shift(a, -0.5) + 2 * _lgamma_shift(b, 0.5) + np.log1p(-1 / a) + np.log1p(-1 / b)
+         - 2 * np.log1p(-0.5 / b))
+    s = np.where((a > 1) & (b > 1), np.sqrt(c * (c - 2 - (a - b) ** 2 * np.expm1(L)) / (4 * (a - 1) * (b - 1))), np.nan)[()]
     return m, s, dm, [(dM2[j] - 2 * m * dm[j]) / (2 * s) for j in range(2)]
 
 

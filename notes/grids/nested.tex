@@ -1,0 +1,265 @@
+% Section file, input by lmp_sensitivity.tex (Section~\ref{sec:grids}).
+
+\subsection{Sensitivity intervals}
+\label{sec:grids-nested}
+
+On both grids, the nested simulation spreads the price statistics more than the linear interval $B$ does.
+For the mean price at bus 1486 in New York, the nested sd is $5.44 \pm 0.86$ \$/MWh and the linear $B$ is $2 \pm 0.56$ \$/MWh.
+For the mean price at bus 7293 in Texas, the nested sd is $387 \pm 44$ \$/MWh and the linear $B$ is $188 \pm 10$ \$/MWh.
+Within the linear interval, the bias group gives the largest $B$ on the mean prices of both grids, and the spread group gives the second largest.
+The nug group is small on the mean prices of both grids, but it is the largest group for $P(\lambda_{7293} > 234.97)$ in Texas.
+This subsection applies the same method to both grids and does not rank them.
+
+Two quantities are compared.
+The linear interval $B$ is the delta-method sd of a statistic under the parameter changes of Table~\ref{tab:grids-delta}, and the score-function formula of Section~\ref{sec:case118} computes it from the samples at $\theta_0$.
+The nested simulation draws 100 parameter vectors from the same changes, and it simulates 1000 error vectors and OPF solves for each draw.
+Both use the model of Section~\ref{sec:grids-base} in the skew-$t$ family of Section~\ref{sec:grids-families}.
+
+\subsubsection{Runs and statistics}
+
+Each grid has one run at the base parameters $\theta_0$.
+The run draws $n = 10^5$ error vectors and solves one OPF for each, and the linear intervals are computed from those samples with no further solves.
+The seeds are 20261900 for New York and 20261950 for Texas, both used with \texttt{np.random.default\_rng}.
+The trace in the score-function formula uses Hutchinson probes with seed 0.
+
+The statistics are the mean price $\E[\lambda]$ at each test bus, in \$/MWh, and the probability $P(\lambda > c)$ that the price exceeds a threshold $c$.
+The threshold $c$ is the 0.9 quantile of the sampled price at $\theta_0$, so the base probability is about 0.1.
+The thresholds are 32.49 and 31.50 \$/MWh at buses 1486 and 1493, and 234.97 and 38.29 \$/MWh at buses 7293 and 7049.
+A further statistic is $P(\mathrm{shed})$, the probability that any load is shed.
+
+The interval $B$ has the unit of its statistic, and its standard error is given beside it.
+The estimate $\hat B^2 = \hat g^\top \Sigma_\theta \hat g - \operatorname{tr}(\Sigma_\theta \hat V_{\hat g})$ subtracts the sampling noise of the estimated gradient $\hat g$ (Proposition~\ref{prop:band}), so it can be negative.
+In that case the tables give the upper bound $\sqrt{\max(\hat B^2 + 2\,\mathrm{se}, 0)}$, where $\mathrm{se}$ is the standard error of $\hat B^2$.
+
+Each score has mean zero under the model, so its mean over the samples checks the estimator.
+Table~\ref{tab:grids-scorecheck} gives the largest Student-$t$ statistic of that mean, over the statistics of each grid.
+A value above about 3 means the mean score differs from zero by more than sampling noise.
+That happens for the bias, spread and tail groups in New York, so the New York intervals for those three groups carry a further uncertainty beyond their standard errors.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r r r r r r}
+\toprule
+grid & bias & spread & tail & skew & rho & nug \\
+\midrule
+New York & 3.78 & 3.08 & 3.07 & 1.54 & 0.38 & 0.93 \\
+Texas & 1.27 & 1.84 & 1.93 & 1.52 & 0.58 & 0.65 \\
+\bottomrule
+\end{tabular}
+\caption{Largest Student-$t$ statistic of the mean score, by parameter group.}
+\label{tab:grids-scorecheck}
+\end{table}
+
+\subsubsection{Nested simulation}
+\label{sec:grids-nestedsim}
+
+The nested simulation changes all six groups of Table~\ref{tab:grids-delta} in each draw.
+The bias draws have covariance $\Delta_b^2 M$, where $M$ is the measured correlation matrix of the zone errors.
+The spread, tail and skew draws move the parameter of every zone by the $\Delta$ of the table, with the between-zone correlation $r$ of those changes.
+The shape parameters are clipped to their allowed range.
+The rho draw is a change $\mathrm{d}z$ of the mean Fisher $z$, normal with sd $\bar\Delta_z$, and it is mapped to the common shift $t$ of $\mathrm{logit}\,\beta_z$ on the draw's own model.
+The nug draw is uniform on $[0.01, 0.3]$ in New York and on $[0.01, 0.93]$ in Texas, the range over which the zone fit is equally good.
+Each draw rebuilds the bus sd, the bus correlation and the bias scale, and the network is unchanged.
+In New York, one of the 100 rho draws has a change $\mathrm{d}z$ beyond the bound of the mean Fisher $z$, and it is clipped to $\beta_z = 1$ or $0$.
+
+In New York, the draws of $\log s_z$ and $1/\nu_z$ in the same zone are correlated, as are those of $b_z$ and $1/\nu_z$.
+The correlations are $-0.458$ and $-0.203$, from the cross-tracking of the two quantities.
+Texas draws the groups independently.
+The $\theta$ draws use seeds $[20261900, 11, v]$, and the errors of draw $i$ use $[20261900, 12, v, i]$.
+Here $v$ is the index of the variant, and Texas uses 20261950 in place of 20261900.
+
+The nested sd of a statistic is the sd of the 100 draw means after the noise of the inner samples is removed.
+That is, it is $\sqrt{\max(\mathrm{Var}_d(\bar Q_d) - \overline{s^2_d}/R,\, 0)}$ with $R = 1000$, where $\bar Q_d$ is the mean of draw $d$ and $s^2_d$ its sample variance.
+The nested 5 to 95\% interval is the 5\% and 95\% quantiles of the 100 draw means, and it includes the inner noise.
+The linear $B$ in the comparison is the square root of the sum of the group $B^2$ plus, in New York, the cross terms of the correlated pairs.
+Its group values are those of Tables~\ref{tab:grids-ny} and~\ref{tab:grids-tx}, and the rho and nug groups enter without cross terms.
+The mean of the 100 draw means can differ from $Q_0$, because the nug draws are not centred on the base value $\mathrm{nug}_0$ (0.12 in New York, 0.50 in Texas).
+The linear $B$ has no such shift, because it measures only the spread of the statistic.
+
+\subsubsection{New York intervals}
+
+Bias gives the largest linear $B$ on every statistic of Table~\ref{tab:grids-ny}, and spread gives the second largest.
+A bias change of size $\Delta_b$ moves $\E[\lambda_{1486}]$ by $1.85 \pm 0.29$ \$/MWh, and the spread change moves it by $1.41 \pm 0.41$ \$/MWh.
+The base mean price at bus 1486 is $34.3 \pm 0.18$ \$/MWh, against a forecast price of 32.32 \$/MWh and a sample median of 32.30 \$/MWh.
+The nug group is small: its $B$ on $\E[\lambda_{1486}]$ is below 0.0513 \$/MWh.
+A group is resolved on a statistic when its $B$ exceeds twice its standard error.
+The tail group is not resolved on the mean prices, because only an upper bound of 1.59 \$/MWh is available, close to the bias $B$ of 1.85 \$/MWh at bus 1486.
+The skew group is resolved on the two exceedance probabilities but not on the mean prices.
+The shedding probability is $0.00073 \pm 8.5\mathrm{e}{-5}$, and its bias interval of $0.000733 \pm 0.00014$ is as large as the probability.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{l r r r r r r r}
+\toprule
+statistic & $Q_0 \pm$ se & $B$ bias & $B$ spread & $B$ tail & $B$ skew & $B$ rho & $B$ nug \\
+\midrule
+$\E[\lambda_{1486}]$ & $34.3 \pm 0.18$ & $1.85 \pm 0.29$ & $1.41 \pm 0.41$ & $<1.59$ & $0.349 \pm 0.78$ & $0.714 \pm 0.23$ & $<0.0513$ \\
+$\E[\lambda_{1493}]$ & $33.4 \pm 0.17$ & $1.73 \pm 0.27$ & $1.3 \pm 0.39$ & $<1.48$ & $0.318 \pm 0.74$ & $0.66 \pm 0.21$ & $<0.0472$ \\
+$P(\lambda_{1486} > 32.49)$ & $0.0998 \pm 0.00095$ & $0.0348 \pm 0.0013$ & $0.021 \pm 0.0029$ & $0.00157 \pm 0.003$ & $0.00614 \pm 0.0012$ & $0.00964 \pm 0.00095$ & $<0.00186$ \\
+$P(\lambda_{1493} > 31.50)$ & $0.0922 \pm 0.00091$ & $0.0501 \pm 0.00086$ & $0.0257 \pm 0.0021$ & $0.00314 \pm 0.0019$ & $0.00517 \pm 0.0013$ & $0.00508 \pm 0.0009$ & $<0.00187$ \\
+$P(\mathrm{shed})$ & $0.00073 \pm 8.5\mathrm{e}{-5}$ & $0.000733 \pm 0.00014$ & $0.000477 \pm 0.00027$ & $<0.000633$ & $<0.000493$ & $0.000267 \pm 0.00011$ & $0$ \\
+\bottomrule
+\end{tabular}}
+\caption{New York linear interval $B$ by group, $n = 10^5$ (\texttt{results/ny\_nested/nested\_all\_T\_corr3}). Values are in \$/MWh for means and unitless for probabilities, with $\pm$ one standard error; $<$ marks an upper bound.}
+\label{tab:grids-ny}
+\end{table}
+
+The nested simulation spreads the statistics more than the linear interval (Table~\ref{tab:grids-ny-nested}).
+For $\E[\lambda_{1486}]$ the nested 5 to 95\% interval is 32.3 to 49 \$/MWh, which is asymmetric about $Q_0 = 34.3$ \$/MWh.
+That asymmetry is what a nonlinear response gives, and the linear 5 to 95\% interval of 31 to 37.6 \$/MWh cannot show it.
+For the shedding probability the nested sd is $0.00214 \pm 0.00036$, against a linear $B$ of $0.000494 \pm 0.00051$.
+For the two exceedance probabilities the nested sd and the linear $B$ are closer.
+
+\begin{table}[htbp]
+\centering
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{l r r r r r}
+\toprule
+statistic & $Q_0 \pm$ se & nested sd & linear $B$ & nested 5 to 95\% & inner sd \\
+\midrule
+$\E[\lambda_{1486}]$ & $34.3 \pm 0.18$ & $5.44 \pm 0.86$ & $2 \pm 0.56$ & $32.3$ to $49$ & $2.45$ \\
+$\E[\lambda_{1493}]$ & $33.4 \pm 0.17$ & $5.05 \pm 0.8$ & $1.86 \pm 0.52$ & $31.5$ to $47$ & $2.28$ \\
+$P(\lambda_{1486} > 32.49)$ & $0.0998 \pm 0.00095$ & $0.0505 \pm 0.0066$ & $0.0413 \pm 0.0019$ & $0.0536$ to $0.193$ & $0.00991$ \\
+$P(\lambda_{1493} > 31.50)$ & $0.0922 \pm 0.00091$ & $0.0605 \pm 0.006$ & $0.0564 \pm 0.0013$ & $0.033$ to $0.202$ & $0.00941$ \\
+$P(\mathrm{shed})$ & $0.00073 \pm 8.5\mathrm{e}{-5}$ & $0.00214 \pm 0.00036$ & $0.000494 \pm 0.00051$ & $0$ to $0.00705$ & $0.00115$ \\
+\bottomrule
+\end{tabular}}
+\caption{New York, nested simulation with 100 draws of 1000 samples. Units are \$/MWh for means and unitless for probabilities, and the inner sd is the noise of one draw mean.}
+\label{tab:grids-ny-nested}
+\end{table}
+
+\subsubsection{Texas intervals}
+
+Bias gives the largest linear $B$ on the mean prices and on $P(\lambda_{7049} > 38.29)$ in Table~\ref{tab:grids-tx}, and spread gives the second largest.
+The nug group is the largest on $P(\lambda_{7293} > 234.97)$, with $B = 0.0535 \pm 0.0025$ against $0.0404 \pm 0.0027$ for bias.
+On $\E[\lambda_{7293}]$ the nug group is $17.3 \pm 7.3$ \$/MWh against $162 \pm 9.1$ \$/MWh for bias.
+The base mean price at bus 7293 is $307 \pm 2.9$ \$/MWh, against a forecast price of 183.55 \$/MWh and a sample median of 188.84 \$/MWh.
+The shedding probability is $0.0148 \pm 0.00038$, and its bias interval is $0.0212 \pm 0.0012$.
+The tail group is not resolved on the mean prices and on $P(\mathrm{shed})$.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{l r r r r r r r}
+\toprule
+statistic & $Q_0 \pm$ se & $B$ bias & $B$ spread & $B$ tail & $B$ skew & $B$ rho & $B$ nug \\
+\midrule
+$\E[\lambda_{7293}]$ & $307 \pm 2.9$ & $162 \pm 9.1$ & $86.5 \pm 13$ & $<16.4$ & $31.1 \pm 11$ & $18 \pm 2.2$ & $17.3 \pm 7.3$ \\
+$\E[\lambda_{7049}]$ & $84 \pm 1.3$ & $76.9 \pm 4.2$ & $40.3 \pm 5.8$ & $<6.97$ & $14 \pm 5$ & $9.64 \pm 1$ & $5.7 \pm 3$ \\
+$P(\lambda_{7293} > 234.97)$ & $0.0994 \pm 0.00095$ & $0.0404 \pm 0.0027$ & $0.0247 \pm 0.0043$ & $0.00456 \pm 0.0022$ & $0.0101 \pm 0.002$ & $0.00178 \pm 0.00063$ & $0.0535 \pm 0.0025$ \\
+$P(\lambda_{7049} > 38.29)$ & $0.0996 \pm 0.00095$ & $0.102 \pm 0.0026$ & $0.0383 \pm 0.0045$ & $0.00404 \pm 0.0029$ & $0.0132 \pm 0.003$ & $0.00719 \pm 0.00065$ & $0.0213 \pm 0.0022$ \\
+$P(\mathrm{shed})$ & $0.0148 \pm 0.00038$ & $0.0212 \pm 0.0012$ & $0.0117 \pm 0.0017$ & $<0.00233$ & $0.00469 \pm 0.0014$ & $0.00255 \pm 0.00029$ & $0.00168 \pm 0.00095$ \\
+\bottomrule
+\end{tabular}}
+\caption{Texas linear interval $B$ by group, $n = 10^5$ (\texttt{results/texas2k\_nested/nested\_all\_T2}). Values are in \$/MWh for means and unitless for probabilities, with $\pm$ one standard error; $<$ marks an upper bound.}
+\label{tab:grids-tx}
+\end{table}
+
+The nested sd is again larger than the linear $B$ on the mean prices and on the shedding probability (Table~\ref{tab:grids-tx-nested}).
+For $\E[\lambda_{7293}]$ the nested 5 to 95\% interval is 195 to $1.36\mathrm{e}{+3}$ \$/MWh around $Q_0 = 307$ \$/MWh, and the mean of the draw means lies 166 \$/MWh above $Q_0$.
+For $P(\lambda_{7293} > 234.97)$ the nested sd is $0.0871 \pm 0.0078$, against a linear $B$ of $0.0724 \pm 0.0028$.
+The nested sd of $P(\mathrm{shed})$ is $0.055 \pm 0.0067$, and its nested interval is 0 to 0.15.
+
+\begin{table}[htbp]
+\centering
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{l r r r r r}
+\toprule
+statistic & $Q_0 \pm$ se & nested sd & linear $B$ & nested 5 to 95\% & inner sd \\
+\midrule
+$\E[\lambda_{7293}]$ & $307 \pm 2.9$ & $387 \pm 44$ & $188 \pm 10$ & $195$ to $1.36\mathrm{e}{+3}$ & $43.3$ \\
+$\E[\lambda_{7049}]$ & $84 \pm 1.3$ & $207 \pm 27$ & $88.5 \pm 4.6$ & $33$ to $562$ & $21.4$ \\
+$P(\lambda_{7293} > 234.97)$ & $0.0994 \pm 0.00095$ & $0.0871 \pm 0.0078$ & $0.0724 \pm 0.0028$ & $0.019$ to $0.329$ & $0.00978$ \\
+$P(\lambda_{7049} > 38.29)$ & $0.0996 \pm 0.00095$ & $0.147 \pm 0.011$ & $0.112 \pm 0.0029$ & $0.0079$ to $0.464$ & $0.0104$ \\
+$P(\mathrm{shed})$ & $0.0148 \pm 0.00038$ & $0.055 \pm 0.0067$ & $0.0249 \pm 0.0013$ & $0$ to $0.15$ & $0.00582$ \\
+\bottomrule
+\end{tabular}}
+\caption{Texas, nested simulation with 100 draws of 1000 samples. Units are \$/MWh for means and unitless for probabilities, and the inner sd is the noise of one draw mean.}
+\label{tab:grids-tx-nested}
+\end{table}
+
+\subsubsection{Texas upper and lower prices}
+
+The upper and lower prices at bus 7293 differ in the samples with shedding or spill (Section~\ref{sec:grids-updn}).
+Table~\ref{tab:grids-tx-gap} gives their means and intervals.
+A bias change moves the charging price by $167 \pm 9.3$ \$/MWh and the discharging price by $105 \pm 5.8$ \$/MWh.
+The bias $B$ of the gap, $61.3 \pm 3.9$ \$/MWh, is larger than the mean gap of $42.7 \pm 1.3$ \$/MWh.
+The largest gap in one sample is 5072 \$/MWh.
+The 4452 dual-face LPs belong to the 1484 samples that shed, which is 0.0148 of all samples, and none failed.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r r r r}
+\toprule
+statistic (\$/MWh) & $Q_0 \pm$ se & $B$ bias & nested sd & linear $B$ \\
+\midrule
+$\E[\lambda^{\mathrm{up}}_{7293}]$ & $311 \pm 3$ & $167 \pm 9.3$ & $392 \pm 44$ & $193 \pm 10$ \\
+$\E[\lambda^{\mathrm{dn}}_{7293}]$ & $268 \pm 1.8$ & $105 \pm 5.8$ & $268 \pm 32$ & $123 \pm 6.4$ \\
+$\E[\lambda^{\mathrm{up}}_{7293} - \lambda^{\mathrm{dn}}_{7293}]$ & $42.7 \pm 1.3$ & $61.3 \pm 3.9$ & $126 \pm 13$ & $70.1 \pm 4.4$ \\
+\bottomrule
+\end{tabular}
+\caption{Texas upper and lower prices at bus 7293 and their gap.}
+\label{tab:grids-tx-gap}
+\end{table}
+
+\subsubsection{Tail mean price}
+\label{sec:grids-tailmean}
+
+The tail mean $T = c + \E[(\lambda - c)^+]/P(\lambda > c)$ is the mean price given that the price exceeds $c$.
+In a draw with $k > 0$ exceeders, $T - c$ is the mean of their $k$ excesses, so the draw's estimate of $T$ is unbiased given $k > 0$.
+Draws with $k = 0$ are dropped, and Table~\ref{tab:grids-tail} counts them.
+The nested sd of $T$ is $47.5 \pm 12$ \$/MWh at bus 1486 in New York and $1.75\mathrm{e}{+3} \pm 92$ \$/MWh at bus 7293 in Texas.
+The draw mean of $T$ lies above $T_0$ at all four buses.
+
+\begin{table}[htbp]
+\centering
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{l r r r r r r r}
+\toprule
+statistic & $T_0$ & nested sd & q05 & q95 & mean & inner sd & draws with $k=0$ \\
+\midrule
+$T(\lambda_{1486} > 32.49)$ & 53.3 & $47.5 \pm 12$ & 32.6 & 149 & 63 & 22.4 & 0 of 100 \\
+$T(\lambda_{1493} > 31.50)$ & 52.4 & $36.4 \pm 9$ & 31.6 & 127 & 58.6 & 20.4 & 0 of 100 \\
+$T(\lambda_{7293} > 234.97)$ & $1.36\mathrm{e}{+3}$ & $1.75\mathrm{e}{+3} \pm 92$ & 240 & $5.31\mathrm{e}{+3}$ & $2.23\mathrm{e}{+3}$ & 364 & 0 of 100 \\
+$T(\lambda_{7049} > 38.29)$ & 535 & $369 \pm 55$ & 41.3 & $1.44\mathrm{e}{+3}$ & 621 & 213 & 1 of 100 \\
+\bottomrule
+\end{tabular}}
+\caption{Nested tail mean in \$/MWh, with the 5\% and 95\% quantiles q05 and q95 of the draw values. One Texas draw has $k = 1$ at bus 7049.}
+\label{tab:grids-tail}
+\end{table}
+
+\todo{The tail mean at four buses per grid (two more per grid) and the crossover size $n^*$ for the grids wait on the shared-base \texttt{mix\_bus} runs queued for the evening of 12-07.
+The numbers above stay until those runs finish.}
+
+\subsubsection{Cost of the runs}
+
+Table~\ref{tab:grids-cost} gives the cost.
+Each $\theta_0$ run solves $10^5$ OPFs, at 2.21 ms on average in New York and 8.93 ms in Texas.
+The nested simulation solves another $10^5$ OPFs, and the nug estimate solves 10000 more.
+The Texas run adds 4452 dual-face LPs for the upper and lower prices, and the New York run adds 219 (Section~\ref{sec:grids-updn}).
+Eight workers share each run, so the times are summed over workers and are not wall-clock times.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r r r r r r}
+\toprule
+grid & ms per solve & solve (s) & dual-face LPs (s) & nug pairs (s) & nested (s) & failed \\
+\midrule
+New York & 2.21 & 221.4 & 5.0 & 7.7 & 77.4 & 0 \\
+Texas & 8.93 & 892.6 & 557.5 & 42.5 & 993.6 & 0 \\
+\bottomrule
+\end{tabular}
+\caption{Cost of the runs, from the timing lines of the two \texttt{summary.md} files.}
+\label{tab:grids-cost}
+\end{table}

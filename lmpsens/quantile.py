@@ -6,13 +6,16 @@ A method is built once per run (`quantile_method(name)`); `method.for_shapes(nu,
   table:  per-shape cubic spline in z on ZGRID from exact values (QuantileTable), rebuilt for each set of shapes
           (the experiments' default before 2026-11-16).
   grid:   one 3-D table over z x (1/nu_L, 1/nu_R), built once (JFGrid); exact outside its z and shape ranges
-          (default 1/nu_L, 1/nu_R in [0.03, 0.45], |z| <= 7.5). The experiments' default.
+          (default 1/nu_L, 1/nu_R in [0.002, 0.45], the whole clip box of the theta draws, and |z| <= 7.5; [0.03, 0.45]
+          before 2026-11-17, still available as 'grid-v1'). The experiments' default. Its evaluator also gives
+          T and the forward map z = Phi^-1(F(T)) at flat cells (GridShapes.T_at, Z_at; Z_at inverts the grid by one
+          bin lookup and two Newton steps), for importance weights whose shapes change every draw.
 """
 import numpy as np
 import scipy.interpolate
 import scipy.stats
 
-from lmpsens.distributions import _jf_ab, _jf_cdf_ab, _jf_from_score, _jf_logpdf, jf_moments
+from lmpsens.distributions import _jf_ab, _jf_cdf_ab, _jf_from_score, _jf_logpdf, _jf_normal_score, jf_moments
 
 ZGRID = np.linspace(-7.5, 7.5, 301)  # normal-score grid of the per-shape quantile and CDF-gradient tables
 
@@ -139,12 +142,19 @@ class JFGrid:
     a, b), so it is centred and scaled first; moment scaling has a pole at u = 1/2 (variance), quantile scaling does
     not. In the tails T ~ C exp(z^2 u / 2), so asinh(E) ~ log 2E is nearly linear in u; the change from Gaussian to
     power-law tail sits at u ~ 1/z^2, which the log(u + c) spacing resolves. standardise ('quantile', 'moment',
-    'none') and transform ('asinh', 'none') select the alternatives for comparison. Default range: u from 0.03 (below
-    the lightest NYISO zone fit, 0.044; lighter values are rare in the runs and computed exactly) to the 0.45 clip."""
+    'none') and transform ('asinh', 'none') select the alternatives for comparison.
+
+    Default range: u in [0.002, 0.45], the clip box of the theta draws (case118_nested.clip_shape), so every drawn
+    shape is on the grid. Where both u are small V changes on a scale proportional to u itself, so c is small (0.003;
+    with c = 0.01 and 60 nodes the error at u_L, u_R ~ 0.002, |z| = 7.5 was 1e-6). 73 nodes keep the q spacing
+    hq = 0.0626 of the earlier grid and a finer spacing in u everywhere on [0.03, 0.45]. Max error against exact over
+    the box and |z| <= 7.5: 1e-7 relative to max(st, |T - m|) for T, 1.3e-7 in z for Z_at (tests/test_quantile.py).
+    Build 1.6 s, table 17 MB (peak ~100 MB while building). The grid before 2026-11-17 was
+    JFGrid(lo=0.03, n_shape=40, c=0.01): u in [0.03, 0.45], shapes below 0.03 computed exactly."""
 
     name = "grid"
 
-    def __init__(self, lo=0.03, hi=0.45, n_shape=40, n_z=201, z_max=7.5, order=6, c=0.01,
+    def __init__(self, lo=0.002, hi=0.45, n_shape=73, n_z=201, z_max=7.5, order=6, c=0.003,
                  standardise="quantile", transform="asinh"):
         self.lo, self.hi, self.p, self.c = lo, hi, order, c
         self.standardise, self.transform = standardise, transform
@@ -236,10 +246,127 @@ class GridShapes(_Shapes):
             out[rest] = _jf_from_score(z[rest], np.broadcast_to(a, z.shape)[rest], np.broadcast_to(b, z.shape)[rest])
         return out
 
+    # ---- flat-cell evaluation: values at cells (value, column), sharing one collapse over all z nodes ----
+
+    def take(self, cols):
+        """Evaluator of the shapes at `cols` (indices into this one's shapes): slices, nothing recomputed."""
+        new = object.__new__(GridShapes)
+        cols = np.asarray(cols) if len(self.a) > 1 else np.zeros(len(cols), int)  # one shape: repeat it
+        new.grid, new._grad, new._VD = self.grid, None, None
+        new.a, new.b = self.a[cols], self.b[cols]
+        rows = self._rows(cols)
+        new.inside = rows >= 0
+        new.j = np.flatnonzero(new.inside)
+        keep = rows[new.j]
+        if len(keep):
+            new.loc, new.scale = self.loc[keep], self.scale[keep]
+            new.iL, new.wL, new.iR, new.wR = self.iL[keep], self.wL[keep], self.iR[keep], self.wR[keep]
+        return new
+
+    def _rows(self, col):
+        """(c,) row of each column index in the collapsed table, -1 for shapes outside the grid's range."""
+        row = np.full(len(self.a), -1)
+        row[self.j] = np.arange(len(self.j))
+        return row[col] if len(self.a) > 1 else np.full(np.shape(col), row[0])
+
+    def _full(self):
+        """(m, n_z, 2) V and dV/dz on every z node; collapsed on first use and kept (T_at and Z_at share it)."""
+        if getattr(self, "_VD", None) is None:
+            self._VD = self._collapse(0, len(self.grid.z))
+        return self._VD
+
+    def T_at(self, z, col):
+        """(c,) T = F^-1(Phi(z)) at cells with normal scores z (c,) and shape columns col (c,): grid (cubic Hermite in z
+        of V) for in-range shapes and |z| <= z_max, exact otherwise."""
+        gr = self.grid
+        out = np.empty(len(z))
+        ci = self._rows(col)
+        use = (ci >= 0) & (np.abs(z) <= gr.z_max)
+        if use.any():
+            VD, c_ = self._full(), ci[use]
+            cell = np.clip(((z[use] + gr.z_max) / gr.hz).astype(int), 0, len(gr.z) - 2)
+            t = (z[use] - gr.z[cell]) / gr.hz
+            t2, t3 = t * t, t * t * t
+            v = ((2 * t3 - 3 * t2 + 1) * VD[c_, cell, 0] + (t3 - 2 * t2 + t) * gr.hz * VD[c_, cell, 1]
+                 + (3 * t2 - 2 * t3) * VD[c_, cell + 1, 0] + (t3 - t2) * gr.hz * VD[c_, cell + 1, 1])
+            out[use] = self.loc[c_] + self.scale[c_] * (np.sinh(v) if gr.transform == "asinh" else v)
+        if (~use).any():
+            cc = col[~use] if len(self.a) > 1 else np.zeros(int((~use).sum()), int)  # one shape: col indexes cells
+            out[~use] = _jf_from_score(z[~use], self.a[cc], self.b[cc])
+        return out
+
+    def _inverse_index(self):
+        """Per in-range shape j, for Z_at: cubic coefficients of V on each z cell in the cell coordinate s in [0, 1]
+        (4, m (n_z - 1)), V = c0 + s (c1 + s (c2 + s c3)), and a bin index over v: n_bin = 8 n_z uniform bins on
+        [V_j0, V_j,last], start[j, i] = the last node in a bin below i (counting nodes per bin), so V[start] < v for
+        every v in bin i (floor is monotone) and a query reaches its cell in `steps` = (most nodes in one bin) upward
+        steps, usually 1, instead of a binary search. Built once per evaluator."""
+        if getattr(self, "_inv", None) is None:
+            VD, hz = self._full(), self.grid.hz
+            V, D = VD[:, :, 0], hz * VD[:, :, 1]
+            m, nz = V.shape
+            V0, V1, D0, D1 = V[:, :-1], V[:, 1:], D[:, :-1], D[:, 1:]
+            coef = np.stack([V0, D0, 3 * (V1 - V0) - 2 * D0 - D1, 2 * (V0 - V1) + D0 + D1]).reshape(4, -1)
+            nb = 8 * nz
+            lo, dv = V[:, 0], (V[:, -1] - V[:, 0]) / nb
+            bn = np.minimum(np.floor((V - lo[:, None]) / dv[:, None]).astype(int), nb)  # the last node: bin nb
+            cnt = np.bincount((np.arange(m)[:, None] * (nb + 1) + bn).ravel(), minlength=m * (nb + 1))
+            cnt = cnt.reshape(m, nb + 1)[:, :nb]
+            start = np.concatenate([np.zeros((m, 1), int), np.cumsum(cnt, 1)[:, :-1] - 1], 1)
+            self._inv = (coef, lo, dv, np.clip(start, 0, nz - 2).ravel(), V.ravel(), nb, nz, int(cnt.max()))
+        return self._inv
+
+    def Z_at(self, T, col, newton=2):
+        """(c,) normal scores z = Phi^-1(F(T)) at cells with values T (c,) and shape columns col (c,): the inverse of
+        T_at. Target v = asinh((T - T(0)) / (T(1) - T(-1))); its z cell from the bin index (_inverse_index) and one
+        or two vectorised steps; then Newton on the cell's cubic in s in [0, 1], started from linear interpolation (`newton`
+        steps; 2 reach rounding, 1e-13 in z). So T_at(Z_at(T)) = T to rounding, and the error against the exact map
+        is the grid's own. Shapes outside the grid's range and T beyond T(+-z_max) are computed exactly
+        (_jf_normal_score)."""
+        gr = self.grid
+        out = np.empty(len(T))
+        ci = self._rows(col)
+        ok = np.flatnonzero(ci >= 0)
+        hit = np.zeros(len(T), bool)
+        if len(ok):
+            coef, lo, dv, start, Vf, nb, nz, steps = self._inverse_index()
+            c_ = ci[ok]
+            e = (T[ok] - self.loc[c_]) / self.scale[c_]
+            v = np.copysign(np.log(np.abs(e) + np.sqrt(e * e + 1)), e) if gr.transform == "asinh" else e
+            b = np.floor((v - lo[c_]) / dv[c_])
+            inn = (b >= 0) & (b < nb)
+            c_, v = c_[inn], v[inn]
+            pos = start[c_ * nb + b[inn].astype(int)]
+            base = c_ * nz
+            for _ in range(steps):  # past the nodes of v's own bin that are <= v
+                pos = pos + ((pos < nz - 2) & (Vf[base + pos + 1] <= v))
+            fl = c_ * (nz - 1) + pos
+            a0, a1, a2, a3 = coef[0, fl], coef[1, fl], coef[2, fl], coef[3, fl]
+            s = np.clip((v - a0) / (a1 + a2 + a3), 0.0, 1.0)
+            for _ in range(newton):
+                h = a0 + s * (a1 + s * (a2 + s * a3))
+                dh = a1 + s * (2 * a2 + 3 * s * a3)
+                s = np.clip(s - (h - v) / dh, 0.0, 1.0)
+            idx = ok[inn]
+            out[idx] = gr.z[pos] + s * gr.hz
+            hit[idx] = True
+        if (~hit).any():
+            r = ~hit
+            cc = col[r] if len(self.a) > 1 else np.zeros(int(r.sum()), int)  # one shape: col indexes cells
+            out[r] = _jf_normal_score(T[r], self.a[cc], self.b[cc])
+        return out
+
 
 METHODS = {"direct": Direct, "table": Table, "grid": JFGrid}
+GRID_V1 = dict(lo=0.03, n_shape=40, c=0.01)  # JFGrid before 2026-11-17: 'grid-v1', to reproduce earlier runs
+NAMES = ("direct", "table", "grid", "grid-v1")
 
 
 def quantile_method(name, **kw):
-    """The quantile method `name` ('direct', 'table' or 'grid'); kw go to its constructor (JFGrid options)."""
+    """The quantile method `name` ('direct', 'table', 'grid', or 'grid-v1' = JFGrid(**GRID_V1), the grid before
+    2026-11-17); kw go to its constructor (JFGrid options)."""
+    if name == "grid-v1":
+        method = JFGrid(**{**GRID_V1, **kw})
+        method.name = "grid-v1"
+        return method
     return METHODS[name](**kw)

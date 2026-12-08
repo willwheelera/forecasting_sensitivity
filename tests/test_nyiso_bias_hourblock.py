@@ -1,13 +1,15 @@
-"""Block-level bias tracking (experiments/nyiso_bias_hourblock) against the exact Delta on synthetic data with a
+"""Block-level bias tracking (experiments/bias_hourblock) against the exact Delta on synthetic data with a
 known seasonal hour shape of the bias. Estimators that draw on the whole-day series use the cross noise
 autocovariance between that series and the block; the recovered Delta^2 must match the exact one on average."""
 
+import pytest
 import numpy as np
 import pandas as pd
 
-from experiments import nyiso_bias_hourblock as hb
+from experiments import bias_hourblock as hb
 
 
+@pytest.mark.slow
 def test_block_delta_matches_exact():
     rows = []
     for s in range(6):

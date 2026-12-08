@@ -69,13 +69,63 @@ def panel(ax, sub, stat, c, params, labelled=True, fontsize=7, notes=True):
         ax.tick_params(axis="y", labelleft=False)
     lo, hi = ax.get_xlim()
     span = hi - lo
-    ax.set_xlim(lo, hi + 0.3 * span)  # room for the notes
+    ax.set_xlim(lo, hi + (0.3 * span if notes else 0.05 * span))  # room for the notes
     return base
 
 
 def load(dim, rho):
     df = pd.read_parquet(OUT / "steps.parquet")
     return df[(df.dim == dim) & (df.rho == rho) & (df.bus == BUS) & (df.basis != "pct_load")]
+
+
+def steps_month_vs_season(formats):
+    """One panel per parameter: one-year step (+- 1 se) per calendar month and per season (at the centre month of its
+    three), with the pooled value at each level as a horizontal line."""
+    st = pd.read_parquet("results/nyiso_params/step_by_period.parquet")
+    st = st[st.kind == "step"]
+    pool = pd.read_parquet("results/nyiso_params/step_sizes.parquet")
+    pool = pool[(pool.block == "all") & (pool.unit == "pooled")]
+    centre = {"winter": 1, "spring": 4, "summer": 7, "autumn": 10}
+    panels = [("b", "bias, σ units"), ("log_s", "log spread"), ("rho", "correlation $\\rho$"), ("inv_nu_k", "tails $1/\\nu$")]
+    slide_fonts()
+    fig, axes = new_fig(1, 4, figsize=(5.6, 1.95))
+    for ax, (p, title) in zip(axes, panels):
+        for g, c, off, mk, lab in (("month", C1, -0.15, "o", "month"), ("season", C2, 0.15, "s", "season")):
+            q = st[(st.parameter == p) & (st.grouping == g)]
+            x = q.period.map(centre).to_numpy() if g == "season" else q.period.astype(int).to_numpy()
+            ax.errorbar(x + off, q.sigma, yerr=q.se, fmt=mk, color=c, ms=3, capsize=1.5, lw=1, label=lab, zorder=3)
+            ax.axhline(pool[(pool.parameter == p) & (pool.grouping == g)].sigma.iloc[0], color=c, lw=1, ls="--", zorder=1)
+        ax.set_xticks([1, 4, 7, 10, 12])
+        ax.set_xlabel("calendar month", fontsize=7, labelpad=1)
+        ax.set_xlim(0.2, 12.8)
+        ax.set_title(title, fontsize=9)
+        ax.tick_params(labelsize=7)
+    axes[0].set_ylabel("one-year step")
+    axes[1].legend(loc="upper left", fontsize=7, handlelength=0.8, borderaxespad=0.1)
+    fig.tight_layout(pad=0.3, w_pad=0.5)
+    for ext in formats:
+        fig.savefig(OUT / f"fig_steps_month_vs_season_slide.{ext}", dpi=200)
+
+
+def steps_by_zone(formats):
+    """One panel per parameter: one-year step (+- 1 se) per zone (zone pair for rho, sorted, unlabelled), dashed line
+    at the pooled value, homogeneity p in the title."""
+    d = pd.read_parquet("results/nyiso_params/step_by_period.parquet")
+    st, hom = d[d.kind == "step_zone"], d[d.kind == "homogeneity_zone"].set_index("parameter")
+    panels = [("b", "bias, σ units"), ("log_s", "log spread"), ("rho", "correlation $\\rho$"), ("inv_nu_k", "tails $1/\\nu$")]
+    slide_fonts()
+    fig, axes = new_fig(1, 4, figsize=(5.6, 1.95))
+    for ax, (p, title) in zip(axes, panels):
+        q, h = st[st.parameter == p], hom.loc[p]
+        plots.units_with_errorbars(ax, q.sigma, q.se, h.sigma_pooled, None if p == "rho" else q.unit, sort=p == "rho")
+        ax.set_title(f"{title}\n$p$ = {h.p:.2g}", fontsize=8)
+        ax.tick_params(labelsize=6 if p != "rho" else 7)
+        if p == "rho":
+            ax.set_xlabel("55 zone pairs", fontsize=7, labelpad=1)
+    axes[0].set_ylabel("one-year step")
+    fig.tight_layout(pad=0.3, w_pad=0.5)
+    for ext in formats:
+        fig.savefig(OUT / f"fig_steps_by_zone_slide.{ext}", dpi=200)
 
 
 def main(formats, dim, rho):
@@ -100,8 +150,8 @@ def main(formats, dim, rho):
     slide_fonts()
     fig, axes = new_fig(1, len(STATS_SLIDE), figsize=(5.6, 2.3), sharey=True)
     for i, (stat, c) in enumerate(STATS_SLIDE):
-        base = panel(axes[i], sub, stat, c, PARAMS_SLIDE, labelled=i == 0, fontsize=8, notes=stat == "P")
-        axes[i].set_title(stat_title(stat, c, base), fontsize=9)
+        base = panel(axes[i], sub, stat, c, PARAMS_SLIDE, labelled=i == 0, fontsize=8, notes=False)
+        axes[i].set_title(stat_title(stat, c, base).split("\n")[0], fontsize=9)  # base values go in the slide's table
         axes[i].set_xlabel(unit(stat), fontsize=9, labelpad=1)
         axes[i].tick_params(axis="x", labelsize=8)
     axes[0].legend(loc="lower right", fontsize=8, handlelength=0.8, borderaxespad=0.1)
@@ -122,6 +172,8 @@ def main(formats, dim, rho):
         name = stat if stat == "E" else f"{stat}{c:g}"
         for ext in formats:
             fig.savefig(OUT / f"fig1_steps_{name}_half_slide.{ext}", dpi=200)
+    steps_month_vs_season(formats)
+    steps_by_zone(formats)
     plt.show()
 
 

@@ -1,4 +1,4 @@
-"""Delta of experiments/nyiso_bias_tracking against the exact value on synthetic data with a known bias.
+"""Delta of experiments/bias_tracking against the exact value on synthetic data with a known bias.
 
 synthetic(): beta = mean + seasonal + slow AR(1) (time constant 120 days), x = beta + AR(2) noise, 4 correlated
 series. The recovered Delta^2 = MSE - noise + cov (no access to beta) must match the exact mean (beta_hat - beta)^2,
@@ -7,10 +7,12 @@ on average over realisations, for both targets; so must the between-series corre
 
 import numpy as np
 import pandas as pd
+import pytest
 
-from experiments import nyiso_bias_tracking as nb
+from experiments import bias_tracking as nb
 
 
+@pytest.mark.slow
 def test_recovered_delta_matches_exact():
     rows = []
     for k in range(6):
@@ -46,3 +48,16 @@ def test_kalman_weights_match_filter():
     direct = ra[0] @ sf[t - 2, 0]
     via_w = np.dot(w, d[t - 2::-1, 0][:2000])
     assert abs(direct - via_w) < 1e-6
+
+
+def test_size_kappa_fixed_model_recovers_d0(monkeypatch):
+    """The fixed-kappa size model exp(-d/d0) a_i a_j recovers d0 from noiseless data (kappa patched, not read)."""
+    monkeypatch.setattr(nb, "kappa_hourly", lambda: 600.0)
+    rng = np.random.default_rng(7)
+    d = rng.uniform(20, 500, 40)
+    li, lj = rng.uniform(300, 6000, 40), rng.uniform(300, 6000, 40)
+    y = np.exp(-d / 250.0) / np.sqrt((1 + 600 / li) * (1 + 600 / lj))
+    t = nb.wfit("size, kappa fixed", d, li, lj, y, np.ones(40))
+    c0, d0, kappa = nb.natural("size, kappa fixed", t)
+    assert (c0, kappa) == (1.0, 600.0)
+    assert abs(d0 - 250.0) < 1.0

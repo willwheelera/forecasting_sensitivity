@@ -3,6 +3,7 @@ numerical integration (2-D marginal = the 1-D SkewT closed form), and E_q[w] = 1
 
 import numpy as np
 import scipy.integrate
+import pytest
 
 from lmpsens.distributions import GaussianCopulaSkewT, SkewT
 from lmpsens.importance import copula_log_ratio, jf_parts, mixture_log_weight
@@ -57,6 +58,7 @@ def test_mixture_weight_matches_logpdf():
     assert (lw <= -np.log(1 - alpha) + 1e-12).all()
 
 
+@pytest.mark.slow
 def test_copula_density_integrates_to_skewt_marginal():
     """2-D copula density with correlation 0.6: integral over x2 equals the 1-D SkewT pdf of x1; total mass 1."""
     R = np.array([[1.0, 0.6], [0.6, 1.0]])
@@ -71,6 +73,7 @@ def test_copula_density_integrates_to_skewt_marginal():
     np.testing.assert_allclose(tot, 1.0, atol=1e-5)
 
 
+@pytest.mark.slow
 def test_weights_have_unit_mean_under_proposal():
     """E_q[w] = 1 (product and mixture proposals) and the IS estimate of P(x_0 > c) against the SkewT tail."""
     R = corr(4)
@@ -193,3 +196,32 @@ def test_set_mixture_weight_table_matches_exact():
     args = (E, zp, Rinv, comps, (nu_p, g_p), (nu_q, g_p), alpha, pi)
     lw0, lw1 = mixture_log_weight_sets(*args), mixture_log_weight_sets(*args, table=True)
     assert np.abs(lw1 - lw0).max() < 1e-6  # achieved ~1e-7 (Z_TOL times |z| ~ a few)
+
+
+def test_closed_form_log_density_matches_logpdf():
+    """_jf_logf (log f only, two logs) against _jf_logpdf's log f, tails and skewed shapes included."""
+    from lmpsens.distributions import _jf_ab, _jf_logf, _jf_logpdf
+    rng = np.random.default_rng(11)
+    uL, uR = rng.uniform(0.002, 0.45, 40), rng.uniform(0.002, 0.45, 40)
+    a, b, _, _ = _jf_ab(2 / (uL + uR), uR - uL)
+    t = np.vstack([rng.standard_normal((200, 40)) * 5, np.full((1, 40), 1e5), np.full((1, 40), -1e5),
+                   np.full((1, 40), 1e-12), np.zeros((1, 40))])
+    ref = _jf_logpdf(t, a, b)[0]
+    assert np.abs(_jf_logf(t, a, b) - ref).max() < 1e-10 * np.maximum(1, np.abs(ref)).max()
+
+
+def test_component_cells():
+    from lmpsens.importance import component_cells
+    comps = [np.array([4, 2]), np.array([7]), np.array([2, 9])]
+    comp = np.array([0, 1, 2, 3, 1])
+    U, H = component_cells(comp, comps)
+    np.testing.assert_array_equal(U, [2, 4, 7, 9])
+    np.testing.assert_array_equal(H, [[0, 0, 0, 0], [1, 1, 0, 0], [0, 0, 1, 0], [1, 0, 0, 1], [1, 1, 0, 0]])
+
+
+def test_log_weight_from_components_edges():
+    """No active component: log p/q = -log(1 - alpha); alpha = 1 with every component at -inf: +inf, not nan."""
+    from lmpsens.importance import _log_weight_from_components
+    assert np.allclose(_log_weight_from_components(np.empty((3, 0)), 0.3), -np.log(0.7))
+    out = _log_weight_from_components(np.full((2, 2), -np.inf), 1.0)
+    assert np.all(out == np.inf)

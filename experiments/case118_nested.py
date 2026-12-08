@@ -1,4 +1,4 @@
-"""Parameter uncertainty of 118-bus price statistics: delta-method band against nested sampling.
+"""Parameter uncertainty of 118-bus price statistics: delta-method interval against nested sampling.
 
 Case: PGLib IEEE 118-bus, linear costs, VOLL and spill 1000 $/MWh (lmpsens.matpower.pglib_case); forecast = case
 Pd; all k = 99 loaded buses uncertain. Price regions (LP bases) stored as in experiments/case118_sampling and looked
@@ -12,27 +12,35 @@ Base error model (Gaussian, from results/nyiso_distance and results/nyiso_errors
 
 Parameters theta (5049): b_i (mean = b_i sd_i), s_i (sd multiplier, base 1), rho_ij (i < j). Year-to-year
 uncertainty Sigma_theta: b and s equicorrelated across buses (Delta_b, r_b; Delta_s, r_s), rho_ij independent with
-sd Delta_rho a_i a_j. Delta from results/nyiso_params/step_sizes.parquet (month, all, pooled); r from
+sd Delta_rho a_i a_j. Delta from results/nyiso_params/step_sizes.parquet (season, all, pooled); r from
 departure_corr.parquet (kind 'zones').
 
 (a) Delta method: g_j = dQ/dtheta_j Delta_j by likelihood ratio (scores `scores`), B^2 = sum_groups
-    (1 - r) sum_j g_j^2 + r (sum_j g_j)^2, naive and with the noise of g subtracted (`band`).
+    (1 - r) sum_j g_j^2 + r (sum_j g_j)^2, naive and with the noise of g subtracted (`interval`).
 (b) Nested: theta_b ~ N(theta0, Sigma_theta) (rejected if s <= 0 or the correlation matrix is not positive definite),
     R samples each; sigma_I^2 = Var_b(Qbar_b) - E[s_b^2] / R.
 (t) Toy: f = 1{w.x > c}, closed-form Q(theta) and gradient, to check the noise correction and the nested estimator.
 
+Default parameter model (as the NY/Texas grid cases, experiments/grid_cases.py): tracking errors, not one-year changes.
+Bias Delta_b (hour's sd units) = row 'b, zones pooled' of results/nyiso_param_table/tracking.parquet, read at run time
+(apply_grid_model); spread Delta_s, r_s = single-hour block ewma 60 (nyiso_spread_tracking hour_pooled); rho Fisher z
+from rho_delta curve+ewma 90. Options: --bias-model equi (one-year bias change), --no-tracked-rest (one-year spread
+and rho), --day-spread (whole-day ewma 60 spread), --delta-b.
+
 --bias-model tracked: bias changes Cov(b) = Delta_t^2 C (C the base correlation matrix, so Cov(mu) = Delta_t^2 D C D),
-Delta_t = 0.164 (results/nyiso_bias_tracking/summary.md: curve+ewma 30, NYCA own Delta at constant scale); the bias
-band is then B^2 = g^T Cov g (`band_cov`). The spread band with Cov(s) = Delta_s^2 C is reported for comparison.
+Delta_t is --delta-b, else the tracking.parquet row above (apply_grid_model). reference_changes() alone defaults to
+delta_tracked() (nyiso_bias_tracking, curve+ewma 30, NYCA whole-day), which main() overrides; the bias
+interval is then B^2 = g^T Cov g (`band_cov`). The spread interval with Cov(s) = Delta_s^2 C is reported for comparison.
 Control variate (both models): nested sigma_I also from the regression of Qbar_b on the draw's total bias
 t_b = sum_i b_i sd_i (MW), whose variance is known exactly (`nested_cv`).
 
 Writes results/case118_nested/[<tag>/]: summary.md, base.parquet (per bus), draws.parquet (theta draws: b, s,
 summaries), nested.parquet (per theta draw and Q: Qbar, s2, R), nested_samples.parquet, delta_samples.parquet (per
-sample of the delta run: region, lmps), delta.parquet (per Q and group: B_naive, B, se), compare.parquet, toy.parquet.
+sample of the delta run: region, lmps), delta.parquet (per Q and group: B_naive, B, se), compare.parquet, toy.parquet,
+solve_log.parquet (per OPF solve: run, sample index).
 
 Run:  uv run python experiments/case118_nested.py [--B 100] [--R 1000] [--n 100000]
-      uv run python experiments/case118_nested.py --bias-model tracked --tag tracked --stats short
+      uv run python experiments/case118_nested.py --bias-model equi --no-tracked-rest --tag equi --stats short
 """
 
 import os
@@ -48,18 +56,18 @@ import numpy as np
 import pandas as pd
 import scipy.stats
 
-from experiments.case118_sampling import Cache, Regions, Walk
+from experiments.case118_sampling import Cache, Regions, Walk, solve_log
+from experiments.dataset import season_steps
 from lmpsens.distributions import SkewT, _jf_ab, _jf_cdf_ab, _jf_from_score, _jf_logpdf, jf_moments
 from lmpsens.matpower import PGLIB_TAG, pglib_case
-from lmpsens.quantile import ZGRID, QuantileTable, quantile_method  # noqa: F401 (re-exported)
+from lmpsens.quantile import NAMES as QUANTILE_NAMES, ZGRID, QuantileTable, quantile_method  # noqa: F401 (re-exported)
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "results" / "case118_nested"
-SEED = 20261140  # delta run SEED; toy SEED + 10..13; nested variant v: theta SEED + 100 + v, inner SEED + 200 + v;
-#                  control-variate bootstrap SEED + 300
+SEED = 20261140  # delta run SEED; toy SEED + 10..13, toy control-variate bootstrap SEED + 14; nested variant v:
+#                  theta SEED + 100 + v, inner SEED + 200 + v, control-variate bootstrap SEED + 300 + v
 BUSES = (49, 10)
 GROUPS = ("bias", "spread", "rho")
-DELTA_TRACKED, DELTA_TRACKED_SE = 0.164, 0.024  # nyiso_bias_tracking summary, constant-scale table, curve+ewma 30
 
 
 # ---- base model -----------------------------------------------------------------------------------------------
@@ -95,27 +103,186 @@ def base_model(inp):
     return dict(sd=sd, a=a, R=R, s0=s0, km=km)
 
 
-def reference_changes(bias_model="equi", delta_b=None, tracked_rest=False, rho_transfer="scaled"):
-    """Delta (one-year change sd, month cells, pooled over zones) for b, log s, rho and the between-zone
+def _need(f, script):
+    if not f.exists():
+        raise FileNotFoundError(f"{f} missing: run experiments/{script} first")
+    return pd.read_parquet(f)
+
+
+def _row(df, query, f):
+    r = df.query(query)
+    if r.empty:
+        raise ValueError(f"{f}: no row for {query}; rerun the script that writes it")
+    return r.iloc[0]
+
+
+def delta_tracked(name="nyiso"):
+    """(Delta_b, se) of the bias tracked by curve + 30-day EWMA, target i, region total at the month's sd (fixed scale),
+    from results/<name>_bias_tracking/delta.parquet (name: dataset, nyiso or ercot)."""
+    f = ROOT / "results" / f"{name}_bias_tracking" / "delta.parquet"
+    r = _row(_need(f, "bias_tracking.py"), "estimator == 'curve+ewma 30' and target == 'i' and series == 'total'", f)
+    return float(r.delta), float(r.se_delta)
+
+
+def hour_bias_tracking(name="nyiso"):
+    """(zones, total) single-hour bias tracking Delta of the recommended estimator (h) hour curve+kernel e30 b=1,
+    pooled over 24 h, in the hour's sd units: results/<name>_bias_hour/hour_delta.parquet (rms of delta2)."""
+    f = ROOT / "results" / f"{name}_bias_hour" / "hour_delta.parquet"
+    h = _need(f, "bias_hour.py")
+    e = h[h.estimator == "(h) hour curve+kernel e30 b=1"]
+    if e.empty:
+        raise ValueError(f"{f}: estimator '(h) hour curve+kernel e30 b=1' missing; rerun bias_hour.py")
+    return (float(np.sqrt(e[e.series != "total"].delta2.mean())), float(np.sqrt(e[e.series == "total"].delta2.mean())))
+
+
+def tracked_rest_rows(name="nyiso"):
+    """Rows (spread, rho) of results/<name>_spread_tracking delta.parquet (ewma 60, target i, zones pooled) and
+    rho_delta.parquet (curve+ewma 90, target i): the default tracked spread and correlation steps."""
+    p = ROOT / "results" / f"{name}_spread_tracking"
+    d = _row(_need(p / "delta.parquet", "spread_tracking.py"),
+             "estimator == 'ewma 60' and target == 'i' and series == 'zones'", p / "delta.parquet")
+    z = _row(_need(p / "rho_delta.parquet", "spread_tracking.py"),
+             "estimator == 'curve+ewma 90' and target == 'i'", p / "rho_delta.parquet")
+    return d, z
+
+
+def shape_tracking_row(grp, name="nyiso"):
+    """Row of results/<name>_shape_tracking/delta.parquet (noise 'local 61', target ii, zones pooled) for the tracker
+    named in the NYISO summary as best: curve+ewma 365 for 1/nu (grp 'tail'), ewma 365 for g (grp 'skew')."""
+    f = ROOT / "results" / f"{name}_shape_tracking" / "delta.parquet"
+    est, par = ("curve+ewma 365", "inv_nu") if grp == "tail" else ("ewma 365", "g")
+    q = f"param == '{par}' and noise_method == 'local 61' and estimator == '{est}' and target == 'ii' and series == 'zones'"
+    return est, _row(_need(f, "shape_tracking.py"), q, f)
+
+
+def departure_value(kind, parameter, parameter2=""):
+    """Estimate in results/nyiso_params/departure_corr.parquet for (kind, parameter, parameter2)."""
+    f = ROOT / "results" / "nyiso_params" / "departure_corr.parquet"
+    r = _row(_need(f, "params.py"), f"kind == '{kind}' and parameter == '{parameter}' and parameter2 == '{parameter2}'", f)
+    return float(r.estimate)
+
+
+def hour_spread_tracking(name="nyiso"):
+    """Row of results/<name>_spread_tracking/hour_pooled.parquet for single-hour log s tracked by block ewma 60
+    (zones Delta_s, rbar and their se), as quoted for the command-line spread override."""
+    f = ROOT / "results" / f"{name}_spread_tracking" / "hour_pooled.parquet"
+    return _row(_need(f, "spread_hour.py"), "resolution == 'hour' and estimator == 'block ewma 60'", f)
+
+
+def grid_reference_changes(name="nyiso"):
+    """rc of the parameter-error model shared by the NY/Texas grid cases and the plain case118_nested run: bias
+    Delta_b = 'b, zones pooled' of tracking.parquet with Cov(b) = Delta_b^2 C, spread = single-hour block ewma 60,
+    rho Fisher z curve+ewma 90 scaled by a_i a_j (apply_grid_model)."""
+    return apply_grid_model(reference_changes("tracked", None, True, "scaled", name, bias_from_grid=True), True, True, name)
+
+
+def sweep_reference_changes(name="nyiso"):
+    """rc of the all-bus parameter-error model of case118_span_sweep.py, case118_cost_compare.py and case118_is_prod.py:
+    grid_reference_changes() (bias 'b, zones pooled' with Cov(b) = Delta_b^2 C, single-hour block ewma 60 spread, rho
+    Fisher z scaled). name: dataset of the result folders (nyiso, ercot)."""
+    return grid_reference_changes(name)
+
+
+def sweep_model_text(rc):
+    """One-sentence model description generated from the values of rc (units: sd of the hour for b, log s unitless)."""
+    return (f"tracked bias Delta_b {rc['delta']['bias']:.3f} (zones pooled, single hour: Cov(b) = Delta_b^2 C), spread "
+            f"Delta_s {rc['delta']['spread']:.3f} (per zone) with between-zone r {rc['r']['spread']:.3f}, rho Fisher z {rc['delta']['rho']:.3f} scaled")
+
+
+def apply_shape_model(rc, delta_tail=None, r_tail=None, delta_skew=None, r_skew=None, name="nyiso"):
+    """In place on rc: Delta and between-bus correlation r of 1/nu (tail) and g (skew) from shape_tracking_row()
+    (zones pooled, target ii: curve+ewma 365 for 1/nu, ewma 365 for g); each keyword overrides one value (se -> nan).
+    Returns rc."""
+    for grp, d, r in (("tail", delta_tail, r_tail), ("skew", delta_skew, r_skew)):
+        row = shape_tracking_row(grp, name)[1]
+        rc["delta"][grp], rc["delta_se"][grp] = (float(row.delta), float(row.se_delta)) if d is None else (d, np.nan)
+        rc["r"][grp], rc["r_se"][grp] = (float(row.rbar), float(row.rbar_se)) if r is None else (r, np.nan)
+    return rc
+
+
+def family_reference_changes(family="gauss", name="nyiso"):
+    """grid_reference_changes() plus, for family 't' / 'skewt', apply_shape_model() (the defaults of the all-bus runs)."""
+    rc = grid_reference_changes(name)
+    return rc if family == "gauss" else apply_shape_model(rc, name=name)
+
+
+RC_SCALARS = ("bias_cov", "spread_param", "rho_model")
+
+
+def rc_record(rc, family):
+    """Tidy table (one row per group) of the parameter model of a run: group, delta, delta_se, r, r_se, and on every
+    row family, bias_cov, spread_param, rho_model. Written as rc.parquet to the run folder."""
+    rows = [dict(group=g, delta=float(rc["delta"][g]), delta_se=float(rc["delta_se"].get(g, np.nan)),
+                 r=float(rc["r"][g]), r_se=float(rc["r_se"].get(g, np.nan)), family=family,
+                 **{k: rc[k] for k in RC_SCALARS}) for g in rc["delta"]]
+    return pd.DataFrame(rows)
+
+
+def load_run_rc(folder, family="gauss", name="nyiso"):
+    """rc rebuilt from folder/rc.parquet (written by case118_nested.py). Raises if the file is missing or if delta, r, or
+    the model strings differ from family_reference_changes(family) (the current helper), so a consumer never mixes
+    draws of one parameter model with text or Vt of another. Rerun the nested run to refresh the record."""
+    f = Path(folder) / "rc.parquet"
+    if not f.exists():
+        raise FileNotFoundError(f"{f} missing: rerun experiments/case118_nested.py for this run")
+    df = pd.read_parquet(f).set_index("group")
+    rc = dict(delta=df.delta.to_dict(), delta_se=df.delta_se.to_dict(), r=df.r.to_dict(), r_se=df.r_se.to_dict(),
+              **{k: df[k].iloc[0] for k in RC_SCALARS})
+    ref = family_reference_changes(family, name)
+    bad = [f"{g}.{k}: record {rc[k][g]!r} vs current {ref[k][g]!r}" for k in ("delta", "r") for g in ref[k]
+           if g not in rc[k] or not np.isclose(rc[k][g], ref[k][g], rtol=1e-9, atol=0, equal_nan=True)]
+    bad += [f"{k}: record {rc[k]!r} vs current {ref[k]!r}" for k in RC_SCALARS if rc[k] != ref[k]]
+    if df.family.iloc[0] != family:
+        bad.append(f"family: record {df.family.iloc[0]!r} vs {family!r}")
+    if bad:
+        raise ValueError(f"{f} differs from the current parameter model (" + "; ".join(bad) + "): rerun case118_nested.py")
+    return rc
+
+
+def grid_tracking_rows(name="nyiso"):
+    """(bias, spread) rows of the parameter model shared with the NY/Texas grid cases (experiments/grid_cases.py):
+    bias = row 'b, zones pooled (hour's sd units)' of results/<name>_param_table/tracking.parquet (Delta_b = delta,
+    se), spread = single-hour block ewma 60 zones Delta_s and rbar (hour_spread_tracking())."""
+    f = ROOT / "results" / f"{name}_param_table" / "tracking.parquet"
+    t = _need(f, "param_table.py").set_index("parameter")
+    return t.loc["b, zones pooled (hour's sd units)"], hour_spread_tracking(name)
+
+
+def apply_grid_model(rc, bias=True, hour_spread=True, name="nyiso"):
+    """In place on rc: bias Delta_b (and se) from the tracking.parquet row when bias; spread Delta_s and r_s from the
+    single-hour block ewma 60 row when hour_spread. Returns rc."""
+    if not (bias or hour_spread):
+        return rc
+    tb, hp = grid_tracking_rows(name)
+    if bias:
+        rc["delta"]["bias"], rc["delta_se"]["bias"] = float(tb.delta), float(tb.se)
+        rc["bias_source"] = (f"{name}_param_table/tracking.parquet ('b, zones pooled'), {tb.source}, se {float(tb.se):.4f}")
+    if hour_spread:
+        rc["delta"]["spread"], rc["delta_se"]["spread"] = float(hp.zones), float(hp.zones_se)
+        rc["r"]["spread"], rc["r_se"]["spread"] = float(hp.rbar), float(hp.rbar_se)
+    return rc
+
+
+def reference_changes(bias_model="equi", delta_b=None, tracked_rest=False, rho_transfer="scaled", name="nyiso",
+                      bias_from_grid=False):
+    """Delta (one-year change sd, season cells, pooled over zones) for b, log s, rho and the between-zone
     correlation r of b and log s departures (same month-year, net of sampling noise), with se.
-    bias_model 'tracked': Delta_b (delta_b, default DELTA_TRACKED) with Cov(b) = Delta_b^2 C (r unused).
+    bias_model 'tracked': Delta_b (delta_b, default delta_tracked()) with Cov(b) = Delta_b^2 C (r unused).
     tracked_rest: spread and rho as a tracking operator's errors (results/nyiso_spread_tracking): spread = log s
     (s = exp), Delta_s and equicorrelation r_s from ewma 60, target i, zones pooled (delta.parquet); rho on Fisher z,
     Delta_z and between-pair correlation c from curve+ewma 90, target i (rho_delta.parquet), delta rho = (1 - rho^2)
-    delta z; rho_transfer 'same' (Delta_z per bus pair as per zone pair) or 'scaled' (times a_i a_j)."""
-    rc = _reference_changes()
+    delta z; rho_transfer 'same' (Delta_z per bus pair as per zone pair) or 'scaled' (times a_i a_j).
+    bias_from_grid: leave Delta_b nan (apply_grid_model sets it), without reading nyiso_bias_tracking.
+    name: dataset of the result folders (nyiso, ercot)."""
+    rc = _reference_changes(name)
     rc["bias_cov"], rc["spread_param"], rc["rho_model"] = "equi", "s", "indep"
     if bias_model == "tracked":
-        rc["delta"]["bias"] = DELTA_TRACKED if delta_b is None else delta_b
-        rc["delta_se"]["bias"] = DELTA_TRACKED_SE if delta_b is None else np.nan
+        dt, dt_se = (np.nan, np.nan) if bias_from_grid and delta_b is None else delta_tracked(name) if delta_b is None else (delta_b, np.nan)
+        rc["delta"]["bias"], rc["delta_se"]["bias"] = dt, dt_se
         rc["r"]["bias"], rc["r_se"]["bias"] = np.nan, np.nan
         rc["bias_cov"] = "C"
     if tracked_rest:
-        p = ROOT / "results" / "nyiso_spread_tracking"
-        d = pd.read_parquet(p / "delta.parquet")
-        d = d[(d.estimator == "ewma 60") & (d.target == "i") & (d.series == "zones")].iloc[0]
-        z = pd.read_parquet(p / "rho_delta.parquet")
-        z = z[(z.estimator == "curve+ewma 90") & (z.target == "i")].iloc[0]
+        d, z = tracked_rest_rows(name)
         rc["delta"]["spread"], rc["delta_se"]["spread"] = float(d.delta), float(d.se_delta)
         rc["r"]["spread"], rc["r_se"]["spread"] = float(d.rbar), float(d.rbar_se)
         rc["delta"]["rho"], rc["delta_se"]["rho"] = float(z.delta_z), float(z.se_z)
@@ -123,6 +290,16 @@ def reference_changes(bias_model="equi", delta_b=None, tracked_rest=False, rho_t
         rc["delta_rho_corr_units"] = float(z.delta_rho)
         rc["spread_param"], rc["rho_model"] = "log", f"fisher_{rho_transfer}"
     return rc
+
+
+def _separability_text():
+    """Sentence fragment stating, from step_sizes.parquet, which season steps are separable from sampling noise
+    (sigma, se) and which only have an upper bound."""
+    st = season_steps(ROOT / "results" / "nyiso_params" / "step_sizes.parquet")
+    parts = [f"{n}: " + (f"separable (sigma {st.sigma[p]:.3f}, se {st.se[p]:.3f})" if bool(st.separable[p])
+                         else f"not separable (sigma {st.sigma[p]:.3f}, se {st.se[p]:.3f}, upper bound {st.upper[p]:.3f})")
+             for n, p in (("b", "b"), ("log s", "log_s"), ("rho", "rho"), ("1/nu (inv_nu_k)", "inv_nu_k"))]
+    return "Separability of the season steps from sampling noise: " + "; ".join(parts)
 
 
 def rho_delta_vector(m, rc, model=None):
@@ -146,10 +323,9 @@ def total_bias_var(m, rc):
     return d**2 * ((1 - r) * (sd**2).sum() + r * sd.sum() ** 2)
 
 
-def _reference_changes():
-    p = ROOT / "results" / "nyiso_params"
-    st = pd.read_parquet(p / "step_sizes.parquet")
-    st = st[(st.grouping == "month") & (st.block == "all") & (st.unit == "pooled")].set_index("parameter")
+def _reference_changes(name="nyiso"):
+    p = ROOT / "results" / f"{name}_params"
+    st = season_steps(p / "step_sizes.parquet")
     dc = pd.read_parquet(p / "departure_corr.parquet")
     dc = dc[dc.kind == "zones"].set_index("parameter")
     return dict(delta={"bias": st.sigma["b"], "spread": st.sigma["log_s"], "rho": st.sigma["rho"]},
@@ -180,88 +356,162 @@ def scores(group, x, mu, sd, Sinv, s=None):
     return (y[:, i] * y[:, j] - Sinv[i, j]) * (ss[i] * ss[j])
 
 
-def band(group_scores, n, fc, dvec, r, batch=4000):
-    """Delta-method band for one parameter group, LR derivatives on n samples.
+def band(group_scores, n, fc, dvec, r, batch=4000, return_infl=False, blk=None, rb=None, n_probe=32, seed=0,
+         exact_max=300, blocks=None, moments=None, return_cov=False):
+    """Delta-method interval for one parameter group (or several pooled), LR derivatives on n samples.
     group_scores(lo, hi) -> (hi - lo, P) scores; fc (n, Q) centred statistics (times n/(n-1)); dvec (P,) reference
     changes; r the correlation of the changes within the group (covariance dvec_j dvec_l ((1 - r) delta_jl + r)).
-    u_nj = dvec_j S_nj fc_n, g_j = mean_n u_nj, se_j^2 = var_n(u_nj) / n, G = sum_j g_j, se_G^2 = var_n(sum_j u_nj) / n.
-    B_naive^2 = (1 - r) sum g_j^2 + r G^2;  B^2 = (1 - r) sum (g_j^2 - se_j^2) + r (G^2 - se_G^2)  (E[g_hat^2] = g^2 + se^2).
-    se(B^2) from the influence 2 fc_n [(1 - r) sum_j dvec_j S_nj g_j + r G sum_j dvec_j S_nj] (second pass), plus
-    2 (1 - r)^2 sum se_j^4 + 2 r^2 se_G^4 for the noise-squared terms.
-    Returns dict of (Q,) arrays B, B_naive, B2, B2_naive, se_B, noise (subtracted part), G, se_G, and g (P, Q), se_g."""
+    Pooling: blk (P,) ints label the group of each parameter and rb (B,) the r of each group (independent across
+    groups); or blocks = [(idx, r, M)] with idx the parameter indices of each block and M None (equicorrelated r) or a
+    full covariance (P_b, P_b) of the changes (then dvec_idx should be 1). Default: one group with r.
+    u_nj = dvec_j S_nj fc_n, g = mean_n u_n, V = cov_n(u) / n (covariance of g_hat), C the block covariance of the changes.
+    B_naive^2 = g^T C g;  B^2 = g^T C g - tr(C V)  (E[g_hat^T C g_hat] = g^T C g + tr(C V)); tr(C V) is exact
+    ((mean f^2 s^T C s - g^T C g) / n, s = dvec S).
+    se(B^2)^2 = var_infl + chi2 with chi2 = 2 tr((C V)^2) (chi-square part of the noise, keeps all off-diagonals of V) and
+    var_infl = 4 g^T C V C g (delta method), estimated by var_n(influence)/n minus 4 tr((C V)^2) = 2 chi2 (the plug-in
+    at g_hat is biased up by that; floor 0). tr((C V)^2) is exact for P <= exact_max (P x P moment matrices), else
+    Hutchinson with n_probe seeded Rademacher probes z, zT C V C V z = (V C z).(C V z) (rng seed `seed`); chi2_se is the
+    probe standard error (0 if exact). V is the sample covariance, so tr((C V)^2) is biased up by about rank/n relative
+    (P^2 / n for a full-rank V); negligible for P = 99, n >= 1e5.
+    moments (Q, P, P) = sum_n S_n S_n^T f_n^2 of the unscaled scores (see `score_moments`) skips that accumulation
+    (it does not depend on dvec or r, so callers can compute it once and slice it per group).
+    Returns dict of (Q,) arrays B, B_naive, B2, B2_naive, se_B2, se_B, var_infl, chi2, chi2_se, noise, G (sum of g), se_G
+    (nan with a full-covariance block) and g (P, Q), se_g, plus infl (n, Q), the influence of B^2, if return_infl, and
+    with return_cov the unscaled gradients grad (P, Q) = g / dvec (d Q / d theta_j) and Sigma (P, P) = dvec C dvec, the
+    covariance of the parameter changes, so B2_naive = grad^T Sigma grad."""
     Q = fc.shape[1]
-    sf, s2f2, rs = None, None, np.empty(n)
+    sf = s2f2 = qf2 = None
+    rs = np.empty(n)
+    exact = None
     for lo in range(0, n, batch):
         hi = min(lo + batch, n)
         S = group_scores(lo, hi) * dvec
+        if exact is None:
+            P = S.shape[1]
+            if blocks is None:
+                blk = np.zeros(P, int) if blk is None else np.asarray(blk)
+                rb = np.atleast_1d(np.asarray(r, float)) if rb is None else np.asarray(rb, float)
+                blocks = [(np.flatnonzero(blk == b_), rb[b_], None) for b_ in range(len(rb))]
+            exact = P <= exact_max
+            if exact:
+                C = np.zeros((P, P))
+                for idx, r_, M in blocks:
+                    C[np.ix_(idx, idx)] = M if M is not None else (1 - r_) * np.eye(len(idx)) + r_
+                UU = np.zeros((Q, P, P)) if moments is None else moments * np.outer(dvec, dvec)
+            else:
+                Z1 = np.random.default_rng(seed).choice([-1.0, 1.0], size=(P, n_probe))
+                Z = np.concatenate([Z1, _apply_C(Z1, blocks)], 1)
+                A = np.zeros((Q, P, 2 * n_probe))
         f_ = fc[lo:hi]
         sf = S.T @ f_ if sf is None else sf + S.T @ f_
         s2f2 = (S**2).T @ f_**2 if s2f2 is None else s2f2 + (S**2).T @ f_**2
+        qn = (S.T * _apply_C(S.T, blocks)).sum(0)  # s^T C s per sample
+        qf2 = (f_**2).T @ qn if qf2 is None else qf2 + (f_**2).T @ qn
         rs[lo:hi] = S.sum(1)
+        if exact and moments is None:
+            UU += np.stack([(S * f_[:, q:q + 1] ** 2).T @ S for q in range(Q)])
+        elif not exact:
+            SZ = S @ Z
+            for q in range(Q):
+                A[q] += S.T @ (f_[:, q:q + 1] ** 2 * SZ)
     g = sf / n
-    se2 = np.maximum(s2f2 / n - g**2, 0.0) / n
+    se2 = np.maximum(s2f2 / n - g**2, 0.0) / n  # (P, Q)
     G = g.sum(0)
     se_G2 = (rs[:, None] * fc).var(0) / n
-    B2n = (1 - r) * (g**2).sum(0) + r * G**2
-    noise = (1 - r) * se2.sum(0) + r * se_G2
-    B2 = B2n - noise
+    Cg = _apply_C(g, blocks)
+    B2n = (g * Cg).sum(0)
+    noise = (qf2 / n - B2n) / n
+    chi2, chi2_se = np.empty(Q), np.zeros(Q)
+    if exact:
+        for q in range(Q):
+            MV = C @ ((UU[q] / n - np.outer(g[:, q], g[:, q])) / n)
+            chi2[q] = 2 * np.trace(MV @ MV)
+    else:
+        m = n_probe
+        for q in range(Q):
+            VZ = (A[q] / n - np.outer(g[:, q], g[:, q] @ Z)) / n  # V [z, C z]
+            per = 2 * (VZ[:, m:] * _apply_C(VZ[:, :m], blocks)).sum(0)
+            chi2[q], chi2_se[q] = per.mean(), per.std(ddof=1) / np.sqrt(m)
+    chi2 = np.maximum(chi2, 0.0)
     infl = np.empty((n, Q))
     for lo in range(0, n, batch):
         hi = min(lo + batch, n)
-        S = group_scores(lo, hi) * dvec
-        infl[lo:hi] = 2 * fc[lo:hi] * ((1 - r) * (S @ g) + r * G * rs[lo:hi, None])
-    # delta method plus the chi-square part of the noise, var(g_hat^2) ~ 4 g^2 se^2 + 2 se^4, which the influence
-    # misses when g is near 0
-    se_B2 = np.sqrt(infl.var(0, ddof=1) / n + 2 * (1 - r) ** 2 * (se2**2).sum(0) + 2 * r**2 * se_G2**2)
+        infl[lo:hi] = 2 * fc[lo:hi] * (group_scores(lo, hi) * dvec @ Cg)
+    B2 = B2n - noise
+    var_infl = np.maximum(infl.var(0, ddof=1) / n - 2 * chi2, 0.0)
+    se_B2 = np.sqrt(var_infl + chi2)
     B = np.sqrt(np.maximum(B2, 0.0))
     with np.errstate(divide="ignore", invalid="ignore"):
         se_B = np.where(B > 0, se_B2 / (2 * B), np.nan)
-    return dict(B=B, B_naive=np.sqrt(B2n), B2=B2, B2_naive=B2n, se_B2=se_B2, se_B=se_B, noise=noise, G=G,
-                se_G=np.sqrt(se_G2), g=g, se_g=np.sqrt(se2))
+    full = any(M is not None for _, _, M in blocks)
+    return dict(B=B, B_naive=np.sqrt(np.maximum(B2n, 0.0)), B2=B2, B2_naive=B2n, se_B2=se_B2, se_B=se_B,
+                var_infl=var_infl, chi2=chi2, chi2_se=chi2_se, noise=noise,
+                G=np.full(Q, np.nan) if full else G, se_G=np.full(Q, np.nan) if full else np.sqrt(se_G2), g=g,
+                se_g=np.sqrt(se2), **({"infl": infl} if return_infl else {}),
+                **({"grad": g / dvec[:, None], "Sigma": _apply_C(np.eye(len(dvec)), blocks) * np.outer(dvec, dvec)}
+                   if return_cov else {}))
 
 
-def band_cov(group_scores, n, fc, M, batch=4000):
-    """Delta-method band for one group with a full covariance M (P, P) of the parameter changes (P small).
-    u_n = S_n fc_n (P,) per statistic, g = mean u, V = cov(u) / n (covariance of g_hat).
-    B_naive^2 = g^T M g;  B^2 = g^T M g - tr(M V)  (E[g_hat^T M g_hat] = g^T M g + tr(M V)).
-    se(B^2)^2 = 4 (h^T E[u u^T] h - (g^T h)^2) / n + 2 tr((M V)^2), h = M g (delta method plus the noise-squared
-    term). Returns the same keys as `band` (G, se_G nan)."""
-    Q = fc.shape[1]
-    sf, UU = None, None
+def score_moments(group_scores, n, fc, batch=4000):
+    """(Q, P, P) = sum_n S_n S_n^T fc_nq^2 for scores S (n, P) (unscaled), the exact-chi2 input of `interval`."""
+    UU = None
     for lo in range(0, n, batch):
         hi = min(lo + batch, n)
         S, f_ = group_scores(lo, hi), fc[lo:hi]
-        uu = np.stack([(S * f_[:, q:q + 1] ** 2).T @ S for q in range(Q)])
-        sf = S.T @ f_ if sf is None else sf + S.T @ f_
-        UU = uu if UU is None else UU + uu
-    g, EU = sf / n, UU / n
-    out = {k_: np.empty(Q) for k_ in ("B2_naive", "noise", "se_B2")}
-    for q in range(Q):
-        gq = g[:, q]
-        V = (EU[q] - np.outer(gq, gq)) / n
-        h = M @ gq
-        MV = M @ V
-        out["B2_naive"][q], out["noise"][q] = gq @ h, np.trace(MV)
-        out["se_B2"][q] = np.sqrt(max(4 * (h @ EU[q] @ h - (gq @ h) ** 2), 0.0) / n + 2 * np.trace(MV @ MV))
-    B2 = out["B2_naive"] - out["noise"]
-    B = np.sqrt(np.maximum(B2, 0.0))
-    with np.errstate(divide="ignore", invalid="ignore"):
-        se_B = np.where(B > 0, out["se_B2"] / (2 * B), np.nan)
-    return dict(B=B, B_naive=np.sqrt(out["B2_naive"]), B2=B2, B2_naive=out["B2_naive"], se_B2=out["se_B2"], se_B=se_B,
-                noise=out["noise"], G=np.full(Q, np.nan), se_G=np.full(Q, np.nan), g=g,
-                se_g=np.sqrt(np.maximum(np.diagonal(EU, axis1=1, axis2=2).T - g**2, 0) / n))
+        U = np.stack([(S * f_[:, q:q + 1] ** 2).T @ S for q in range(fc.shape[1])])
+        UU = U if UU is None else UU + U
+    return UU
 
 
-def group_band(g, xs, n, fc, m, rc, Sinv, dvecs, batch=4000, scorer=None):
-    """Band of group g on samples xs (n, k) at theta0: `band_cov` with Cov = Delta_b^2 C for a tracked bias, else
-    `band` (equicorrelated or independent changes). scorer(group, lo, hi) overrides the Gaussian scores."""
+def _apply_C(x, blocks):
+    """C x for x (P,) or (P, m); C block diagonal over blocks [(idx, r, M)]: M if given else (1 - r) I + r 11^T."""
+    x = np.asarray(x, float)
+    out = np.empty_like(x)
+    for idx, r, M in blocks:
+        xb = x[idx]
+        out[idx] = M @ xb if M is not None else (1 - r) * xb + r * xb.sum(0)
+    return out
+
+
+def band_cov(group_scores, n, fc, M, batch=4000, return_infl=False, **kw):
+    """`interval` for one group with a full covariance M (P, P) of the parameter changes (same debiased se; G, se_G nan)."""
+    P = group_scores(0, 1).shape[1]
+    return band(group_scores, n, fc, np.ones(P), None, batch, return_infl, blocks=[(np.arange(P), 0.0, M)], **kw)
+
+
+def group_band(g, xs, n, fc, m, rc, Sinv, dvecs, batch=4000, scorer=None, return_infl=False):
+    """Interval of group g on samples xs (n, k) at theta0: `interval` with Cov = Delta_b^2 C for a tracked bias, else
+    equicorrelated or independent changes. scorer(group, lo, hi) overrides the Gaussian scores."""
     def sc(lo, hi):
         if scorer is not None:
             return scorer(g, lo, hi)
         return scores(g, xs[lo:hi], 0.0, m["sd"], Sinv)
     if g == "bias" and rc["bias_cov"] == "C":
-        return band_cov(sc, n, fc, rc["delta"]["bias"] ** 2 * m["R"], batch)
-    return band(sc, n, fc, dvecs[g], rc["r"][g], batch)
+        return band_cov(sc, n, fc, rc["delta"]["bias"] ** 2 * m["R"], batch, return_infl)
+    return band(sc, n, fc, dvecs[g], rc["r"][g], batch, return_infl)
+
+
+def all_band(xs, n, fc, m, rc, Sinv, dvecs, batch=4000, scorer=None, return_infl=False, groups=None, **kw):
+    """Interval of all `groups` (default GROUPS) pooled in one `interval` call with block-diagonal covariance of the changes (a
+    tracked bias is a full-covariance block): B^2 and noise are the sums of the groups', and se_B2 keeps the
+    cross-group influence covariance and the cross-group chi-square terms."""
+    groups = GROUPS if groups is None else groups
+
+    def sc(lo, hi):
+        return np.concatenate([scorer(g, lo, hi) if scorer is not None else scores(g, xs[lo:hi], 0.0, m["sd"], Sinv)
+                               for g in groups], 1)
+    sizes = [len(dvecs[g]) for g in groups]
+    ends = np.cumsum(sizes)
+    blocks, dvec = [], []
+    for g, e, sz in zip(groups, ends, sizes):
+        idx = np.arange(e - sz, e)
+        if g == "bias" and rc["bias_cov"] == "C":
+            blocks.append((idx, 0.0, rc["delta"]["bias"] ** 2 * m["R"]))
+            dvec.append(np.ones(sz))
+        else:
+            blocks.append((idx, rc["r"][g], None))
+            dvec.append(dvecs[g])
+    return band(sc, n, fc, np.concatenate(dvec), None, batch, return_infl, blocks=blocks, **kw)
 
 
 # ---- parameter draws --------------------------------------------------------------------------------------------
@@ -413,7 +663,7 @@ def price_threshold(levels_p, target=0.04):
 def all_bus_stats(lmp0, reg0, bus_ids, fixed):
     """Statistics for every bus whose price moves at theta0 (sd > 1e-6 $/MWh): E[lambda_i], and P(lambda_i > c_i) with
     c_i from `price_threshold` (or `fixed` {bus: c}); P rows deduplicated by event: the set of visited regions with
-    lambda_i > c_i, taken up to complement (P(lambda > c) and P(lambda < c) share one band). Returns STATS, events
+    lambda_i > c_i, taken up to complement (P(lambda > c) and P(lambda < c) share one interval). Returns STATS, events
     DataFrame (q, rep bus, c, buses, n_buses, P0)."""
     regs, first, inv = np.unique(reg0, return_index=True, return_inverse=True)
     w = np.bincount(inv) / len(reg0)
@@ -467,7 +717,7 @@ def statistics(lmp_b):
 
 def run_toy(m, rc, n, n_draw, Bn, Rn, out_rows):
     """Toy check without OPF: f = 1{x_49 > 1.75 sd_49} (marginal: zero gradient in rho and in other buses' b, s) and
-    f = 1{sum x > 1.75 sd_total}. Delta band (exact gradient / LR naive / LR corrected) and sigma_I (closed form over
+    f = 1{sum x > 1.75 sd_total}. Delta interval (exact gradient / LR naive / LR corrected) and sigma_I (closed form over
     n_draw theta draws / nested B x R)."""
     sd, R0 = m["sd"], m["R"]
     k = len(sd)
@@ -485,6 +735,7 @@ def run_toy(m, rc, n, n_draw, Bn, Rn, out_rows):
     res = {}
     for g in GROUPS:
         res[g] = group_band(g, x, n, fc, m, rc, Sinv, dvecs)
+    pool = all_band(x, n, fc, m, rc, Sinv, dvecs)
     # closed-form sigma_I over theta draws
     draws, rej = draw_theta(np.random.default_rng(SEED + 11), m, rc, GROUPS, n_draw)
     Qd = np.array([[toy_exact(w, c, sd, R, b, s)[0] for _, w, c in toys] for b, s, R, *_ in draws])
@@ -501,7 +752,7 @@ def run_toy(m, rc, n, n_draw, Bn, Rn, out_rows):
         fb = np.column_stack([(xb @ w > c).astype(float) for _, w, c in toys])
         Qbar[bi], s2[bi] = fb.mean(0), fb.var(0, ddof=1)
     nv, nse, nsig, nsig_se = nested_variance(Qbar, s2, Rn)
-    cv = nested_cv(Qbar, s2, Rn, tb, total_bias_var(m, rc), np.random.default_rng(SEED + 300))
+    cv = nested_cv(Qbar, s2, Rn, tb, total_bias_var(m, rc), np.random.default_rng(SEED + 14))
     for qi, (name, w, c) in enumerate(toys):
         P0, grad = toy_exact(w, c, sd, R0)
         Bx = exact_band(grad, dvecs, rc["r"])
@@ -513,12 +764,10 @@ def run_toy(m, rc, n, n_draw, Bn, Rn, out_rows):
                                  B_naive=r_["B_naive"][qi], B=r_["B"][qi], se_B2=r_["se_B2"][qi],
                                  B2=r_["B2"][qi], noise=r_["noise"][qi]))
         Bx2 = sum(Bx[g] ** 2 for g in GROUPS)
-        B2 = sum(res[g]["B2"][qi] for g in GROUPS)
-        B2n = sum(res[g]["B2_naive"][qi] for g in GROUPS)
-        se2 = np.sqrt(sum(res[g]["se_B2"][qi] ** 2 for g in GROUPS))
+        B2, B2n, se2 = pool["B2"][qi], pool["B2_naive"][qi], pool["se_B2"][qi]
         out_rows.append(dict(stat=name, group="all", Q_exact=P0, Q_lr=f[:, qi].mean(), B_exact=np.sqrt(Bx2),
                              B_naive=np.sqrt(B2n), B=np.sqrt(max(B2, 0)), se_B2=se2, B2=B2,
-                             noise=sum(res[g]["noise"][qi] for g in GROUPS),
+                             noise=pool["noise"][qi],
                              sigI_closed=np.sqrt(v[qi]), sigI_closed_se=se_v[qi] / (2 * np.sqrt(v[qi])),
                              EQ_closed=Qd[:, qi].mean(), sigI_nested=nsig[qi], sigI_nested_se=nsig_se[qi],
                              sigI2_nested=nv[qi], sigI2_nested_se=nse[qi], sigI_cv=cv[2][qi],
@@ -651,15 +900,16 @@ def clip_shape(inv_nu, g, lo=0.002, hi=0.45):
     return u2, g2, (u2 != inv_nu) | (g2 != g)
 
 
-# Quantile method for T_i(z) (lmpsens.quantile: 'direct', 'table' or 'grid'), chosen once per run with --quantile;
-# every per-shape evaluator in this module and its importers comes from shape_table. Default 'grid' (since 2026-11-16;
-# 'table' before, which reproduces earlier runs), built on first use so importing this module stays cheap.
+# Quantile method for T_i(z) (lmpsens.quantile: 'direct', 'table', 'grid' or 'grid-v1'), chosen once per run with
+# --quantile; every per-shape evaluator in this module and its importers comes from shape_table. Default 'grid' (since
+# 2026-11-16; 'table' before, which reproduces earlier runs; the grid's shape range grew to the whole clip box on
+# 2026-11-17, and 'grid-v1' is the grid of 2026-11-16), built on first use so importing this module stays cheap.
 QUANTILE_DEFAULT = "grid"
 QUANTILE = None
 
 
 def set_quantile(name, **kw):
-    """Select the quantile method used by shape_table (built once here; the grid takes ~1 s)."""
+    """Select the quantile method used by shape_table (built once here; the grid takes ~1.6 s)."""
     global QUANTILE
     QUANTILE = quantile_method(name, **kw)
 
@@ -736,7 +986,7 @@ def toy_exact_marginal(c, sd_j, b=0.0, s=1.0, nu=8.0, g=0.0):
 def run_toy_copula(m, rc, x49, scorer, Sinv, dvecs, n_draw, Bn, Rn, out_rows, batch=4000):
     """Toy check for the copula families on the delta run's samples: f = 1{x_49 > 1.75 sd_49}. Its marginal is a 1-D
     skew-t, so Q(theta) and its gradient are closed forms (`toy_exact_marginal`); the gradient in every rho_ij and in
-    the other buses' parameters is 0. LR band per group against the exact Delta |grad| (only bus 49 enters), and
+    the other buses' parameters is 0. LR interval per group against the exact Delta |grad| (only bus 49 enters), and
     sigma_I: closed form over n_draw theta draws (seed SEED + 11) and nested B x R (seeds SEED + 12 / 13)."""
     j, sdj = m["j49"], m["sd"][m["j49"]]
     nu0, g0 = float(m["nu"][j]), float(m["g"][j])
@@ -745,6 +995,7 @@ def run_toy_copula(m, rc, x49, scorer, Sinv, dvecs, n_draw, Bn, Rn, out_rows, ba
     f = (x49 > c).astype(float)[:, None]
     fc = (f - f.mean(0)) * n / (n - 1)
     res = {g: group_band(g, None, n, fc, m, rc, Sinv, dvecs, batch, scorer) for g in GROUPS}
+    pool = all_band(None, n, fc, m, rc, Sinv, dvecs, batch, scorer)
     P0, grad = toy_exact_marginal(c, sdj, 0.0, 1.0, nu0, g0)
     gi = {"bias": 0, "spread": 1, "tail": 2, "skew": 3}
     Bx = {g: (rc["delta"][g] * abs(grad[gi[g]]) if g in gi else 0.0) for g in GROUPS}
@@ -763,7 +1014,7 @@ def run_toy_copula(m, rc, x49, scorer, Sinv, dvecs, n_draw, Bn, Rn, out_rows, ba
         Qbar[bi], s2[bi] = fb.mean(), fb.var(ddof=1)
     tb = np.array([(b * m["sd"]).sum() for b, *_ in dr])
     nv, nse, nsig, nsig_se = nested_variance(Qbar, s2, Rn)
-    cv = nested_cv(Qbar, s2, Rn, tb, total_bias_var(m, rc), np.random.default_rng(SEED + 300))
+    cv = nested_cv(Qbar, s2, Rn, tb, total_bias_var(m, rc), np.random.default_rng(SEED + 14))
     name = f"1{{x49 > 1.75 sd49}} ({m['family']})"
     for g in GROUPS:
         r_ = res[g]
@@ -771,10 +1022,8 @@ def run_toy_copula(m, rc, x49, scorer, Sinv, dvecs, n_draw, Bn, Rn, out_rows, ba
                              B=r_["B"][0], se_B2=r_["se_B2"][0], B2=r_["B2"][0], noise=r_["noise"][0]))
     out_rows.append(dict(stat=name, group="all", Q_exact=P0, Q_lr=f.mean(),
                          B_exact=np.sqrt(sum(Bx[g] ** 2 for g in GROUPS)),
-                         B_naive=np.sqrt(sum(res[g]["B2_naive"][0] for g in GROUPS)),
-                         B=np.sqrt(max(sum(res[g]["B2"][0] for g in GROUPS), 0)),
-                         se_B2=np.sqrt(sum(res[g]["se_B2"][0] ** 2 for g in GROUPS)),
-                         B2=sum(res[g]["B2"][0] for g in GROUPS), noise=sum(res[g]["noise"][0] for g in GROUPS),
+                         B_naive=pool["B_naive"][0], B=pool["B"][0], se_B2=pool["se_B2"][0], B2=pool["B2"][0],
+                         noise=pool["noise"][0],
                          sigI_closed=np.sqrt(v), sigI_closed_se=se_v / (2 * np.sqrt(v)), EQ_closed=Qd.mean(),
                          sigI_nested=nsig[0], sigI_nested_se=nsig_se[0], sigI2_nested=nv[0], sigI2_nested_se=nse[0],
                          sigI_cv=cv[2][0], sigI_cv_se=cv[3][0], corr_t=cv[5][0]))
@@ -917,35 +1166,82 @@ def main():
     ap.add_argument("--R", type=int, default=1000, help="samples per theta draw (nested)")
     ap.add_argument("--n", type=int, default=None, help="samples of the delta run (default B R)")
     ap.add_argument("--variants", default="all,bias,spread,rho", help="nested runs: groups perturbed")
+    ap.add_argument("--nested-variants", default="", help="ny, texas2k: nested (theta draw) runs, comma list of "
+                    "bias, spread, tail, skew, all (B draws x R samples each; default none: delta interval only)")
     ap.add_argument("--toy-draws", type=int, default=4000)
     ap.add_argument("--batch", type=int, default=4000)
-    ap.add_argument("--bias-model", choices=("equi", "tracked"), default="equi")
+    ap.add_argument("--bias-model", choices=("equi", "tracked"), default="tracked",
+                    help="tracked (default, as the NY/Texas grid cases): Cov(b) = Delta_b^2 C; equi: one-year change")
     ap.add_argument("--tag", default="", help="write to results/case118_nested/<tag>/")
     ap.add_argument("--stats", choices=("full", "short"), default="full")
-    ap.add_argument("--delta-b", type=float, default=None, help="tracked bias Delta_b, whole-day sd units")
-    ap.add_argument("--tracked-rest", action="store_true", help="spread and rho from nyiso_spread_tracking")
+    ap.add_argument("--delta-b", type=float, default=None,
+                    help="tracked bias Delta_b, units of the hour's sd (default: 'b, zones pooled' of nyiso_param_table/tracking.parquet)")
+    ap.add_argument("--tracked-rest", action=argparse.BooleanOptionalAction, default=True,
+                    help="spread and rho as tracking errors (default; --no-tracked-rest: one-year changes)")
+    ap.add_argument("--day-spread", action="store_true",
+                    help="with tracked-rest: spread from the whole-day ewma 60 row (delta.parquet), not the single-hour row of the grid cases")
     ap.add_argument("--rho-transfer", choices=("same", "scaled"), default="scaled",
                     help="Delta_z on bus pairs: same as zone pairs, or times a_i a_j (main run)")
     ap.add_argument("--check-draws", type=int, default=2000, help="theta draws for the total-load log-sd check")
     ap.add_argument("--seed", type=int, default=None, help="base seed (default 20261140); all seeds derive from it")
     ap.add_argument("--lookup", choices=("walk", "cache"), default="walk",
                     help="region look-up: walk from the forecast (default) or stored regions tested by count")
+    ap.add_argument("--workers", type=int, default=1, help="ny, texas2k: processes for the OPF solves")
+    ap.add_argument("--block", type=int, default=None, help="ny, texas2k: samples drawn, solved and reduced at a time (default grid_cases.BLOCK)")
+    ap.add_argument("--tail-mean", action="store_true",
+                    help="ny, texas2k: also save T = E[lambda | lambda > c] rows (and the inner cov of excess and P) in nested.parquet")
+    ap.add_argument("--nug-pairs", type=int, default=None,
+                    help="ny, texas2k: paired samples (common random numbers) for the nug slope at nug0 -/+ h, 2 solves each "
+                         "(default n // 20; 0: the score estimate only)")
+    ap.add_argument("--save-nested-samples", action="store_true",
+                    help="ny, texas2k: also write nested_samples.parquet (variant, draw, sample, lmp0, lmp1 float64 $/MWh at the test buses, lmp_up, lmp_dn at "
+                         "bus 0, shed_mw), one row per nested sample; no change to the draws or nested.parquet")
+    ap.add_argument("--save-inner", action="store_true",
+                    help="ny, texas2k: write inner.parquet (variant, draw, sample, lmp, shed_mw, logw = log p_theta/q) of the first bus; theta0 samples are draw -1, logw 0")
+    ap.add_argument("--inner-is", action="store_true",
+                    help="ny, texas2k nested: importance-sampled inner draws, q_b = alpha p_thetab + (1 - alpha) g_shed (shed proposal at theta0)")
+    ap.add_argument("--nu-q", type=float, default=4.0, help="--inner-is: proposal tail index at S (as case118_is_prod --nu-q)")
+    ap.add_argument("--is-target", choices=("shed", "tail", "mix", "mix_bus"), default=None,
+                    help="--inner-is: proposal g: 'shed' (shed_proposal at theta0) or 'tail' (multivariate t, --nu-q d.o.f., fitted to the theta0 errors with "
+                         "lambda > c at any test bus; needs --tail-mean, no extra solves). Default tail with --tail-mean, else shed")
+    ap.add_argument("--price-buses", default=None, help="ny, texas2k nested: comma list of test (price) buses, e.g. 7293,7049,7337,6320 (default grid_cases.CASES[case]['buses'])")
+    ap.add_argument("--mix-sc", type=float, default=None, help="--is-target mix_bus: component scale in sd of y (default grid_cases.MIXB_SC = 1)")
+    ap.add_argument("--mix-scan-iters", type=int, default=None, help="--is-target mix_bus: bisection steps per scan direction (default grid_cases.MIXB_ITERS = 4)")
+    ap.add_argument("--is-bus-frac", default=None, help="--is-target mix_bus: comma fractions of the component budget per test bus, e.g. 0.7,0.3 (default equal: "
+                                                        "n_j = R - round(alpha R) each, n0 = round(alpha R) shared)")
+    ap.add_argument("--tail-clusters", type=int, default=0, help="--is-target tail: K > 1 gives a mixture of K tilts, one per k-means cluster of the whitened theta0 exceeders (seeded by --seed)")
+    ap.add_argument("--is-alpha", type=float, default=0.5, help="--inner-is: weight alpha of p_thetab in q_b (w <= 1 / alpha)")
     ap.add_argument("--call-size", type=int, default=10_000,
                     help="nested: samples of consecutive theta draws gathered into one look-up call (at least this many)")
     ap.add_argument("--family", choices=("gauss", "t", "skewt"), default="gauss",
                     help="marginals: Gaussian, or Student-t / Jones-Faddy skew-t joined by a Gaussian copula")
-    ap.add_argument("--delta-tail", type=float, default=None, help="Delta of 1/nu (default: skew_steps placeholder)")
-    ap.add_argument("--delta-skew", type=float, default=None, help="Delta of g (default: skew_steps placeholder)")
-    ap.add_argument("--r-tail", type=float, default=0.3, help="between-bus correlation of 1/nu changes")
-    ap.add_argument("--r-skew", type=float, default=0.3, help="between-bus correlation of g changes")
+    ap.add_argument("--delta-tail", type=float, default=None, help="Delta of 1/nu (default: shape_tracking_row('tail'))")
+    ap.add_argument("--delta-skew", type=float, default=None, help="Delta of g (default: shape_tracking_row('skew'))")
+    ap.add_argument("--r-tail", type=float, default=None, help="between-bus correlation of 1/nu changes (default: tracked rbar)")
+    ap.add_argument("--r-skew", type=float, default=None, help="between-bus correlation of g changes (default: tracked rbar)")
     ap.add_argument("--delta-s", type=float, default=None, help="spread Delta (log s), overrides the tracked value")
     ap.add_argument("--r-s", type=float, default=None, help="between-bus correlation of spread changes (override)")
     ap.add_argument("--buses", default=None, help="'bus:c,...': E[lambda_bus] and P(lambda_bus > c), $/MWh; or 'all'")
     ap.add_argument("--thresholds", default="", help="with --buses all: 'bus:c,...' fixed thresholds ($/MWh), or "
                     "an earlier run's thresholds.parquet")
-    ap.add_argument("--quantile", choices=("direct", "table", "grid"), default=QUANTILE_DEFAULT,
+    ap.add_argument("--quantile", choices=QUANTILE_NAMES, default=QUANTILE_DEFAULT,
                     help="copula families: method for T_i(z) = F_i^-1(Phi(z)) (lmpsens.quantile)")
+    ap.add_argument("--case", choices=("case118", "ny", "texas2k"), default="case118",
+                    help="network, dataset fits and bus correlation (ny, texas2k: experiments/grid_cases)")
+    ap.add_argument("--corr-pairs", default=None, help="ny, texas2k nested: comma list of 'log_s:inv_nu', 'bias:inv_nu': draws the same-zone errors "
+                    "jointly with the measured cross-tracking r (default: per case, CASES['corr_pairs']: ny both pairs, texas2k none; 'none' = independent groups)")
+    ap.add_argument("--solver", choices=("monitored", "direct"), default="monitored",
+                    help="ny, texas2k: OPF for the samples, lmpsens.monitored.MonitoredOPF (constraint generation) "
+                    "or one direct Network.solve each")
     args = ap.parse_args()
+    if not args.tracked_rest and (args.day_spread or args.delta_s is not None or args.r_s is not None):
+        ap.error("--day-spread, --delta-s and --r-s need tracked-rest (they override the tracked spread)")
+    if args.case == "case118" and args.workers > 1:
+        ap.error("--workers > 1 is only used for ny and texas2k; case118 runs serially")
+    if args.case != "case118":
+        from experiments import grid_cases
+        set_quantile(args.quantile)
+        return grid_cases.nested_main(args)
     global OUT, QNAMES, SEED, GROUPS, BUS_Q, BUSES, STATS, EVENTS
     t0 = time.perf_counter()
     set_quantile(args.quantile)
@@ -972,12 +1268,14 @@ def main():
 
     inp = nyiso_inputs()
     m = base_model(inp)
-    rc = reference_changes(args.bias_model, args.delta_b, args.tracked_rest, args.rho_transfer)
+    grid_b = args.bias_model == "tracked" and args.delta_b is None
+    rc = reference_changes(args.bias_model, args.delta_b, args.tracked_rest, args.rho_transfer, bias_from_grid=grid_b)
     rc_alt = None
     if args.tracked_rest:
         rc_alt = reference_changes(args.bias_model, args.delta_b, True,
-                                   "same" if args.rho_transfer == "scaled" else "scaled")
+                                   "same" if args.rho_transfer == "scaled" else "scaled", bias_from_grid=grid_b)
     for rc_ in [rc] + ([rc_alt] if rc_alt is not None else []):
+        apply_grid_model(rc_, grid_b, args.tracked_rest and not args.day_spread)
         if args.delta_s is not None:
             rc_["delta"]["spread"], rc_["delta_se"]["spread"] = args.delta_s, np.nan
         if args.r_s is not None:
@@ -994,16 +1292,13 @@ def main():
     shape_info = None
     if args.family != "gauss":
         fits, nu_med, g_med = shape_from_fits()
-        steps = shape_steps()
         m["nu"] = np.full(k, nu_med)
         m["g"] = np.full(k, g_med if args.family == "skewt" else 0.0)
         GROUPS = ("bias", "spread", "rho", "tail") + (("skew",) if args.family == "skewt" else ())
         for rc_ in [rc] + ([rc_alt] if rc_alt is not None else []):
-            for grp, val, rr in (("tail", args.delta_tail, args.r_tail), ("skew", args.delta_skew, args.r_skew)):
-                rc_["delta"][grp] = steps[grp][0] if val is None else val
-                rc_["delta_se"][grp], rc_["r"][grp], rc_["r_se"][grp] = np.nan, rr, np.nan
-        shape_info = dict(fits=fits, nu=nu_med, g=float(m["g"][0]), steps=steps,
-                          given={"tail": args.delta_tail, "skew": args.delta_skew})
+            apply_shape_model(rc_, args.delta_tail, args.r_tail, args.delta_skew, args.r_skew)
+        shape_info = dict(fits=fits, nu=nu_med, g=float(m["g"][0]),
+                          override={"tail": (args.delta_tail, args.r_tail), "skew": (args.delta_skew, args.r_skew)})
     dvecs = delta_vectors(m, rc)
     logsd = implied_logsd(m, rc, rc_alt, args.check_draws) if (args.tracked_rest and args.family == "gauss") else None
 
@@ -1038,6 +1333,7 @@ def main():
     reg0, lmp0 = np.concatenate(regs), np.vstack(lmps)
     T["lookup"], T["call_size"] = args.lookup, args.call_size
     T["delta_solves"], T["delta_t_solve"], T["delta_t_lookup"] = len(cache.t_solve), float(np.sum(cache.t_solve)), cache.t_lookup
+    solve_logs = [solve_log(cache, "delta")]
     if all_buses:
         fixed = ({} if args.thresholds.endswith(".parquet") else
                  {int(b_): float(c_) for b_, c_ in (s_.split(":") for s_ in args.thresholds.split(",") if s_)})
@@ -1061,8 +1357,9 @@ def main():
     if rc_alt is not None:  # rho under the other bus-pair transfer of Delta_z
         bands_extra["rho_alt"] = band(lambda lo, hi: scorer("rho", lo, hi), n, fc,
                                       rho_delta_vector(m, rc_alt), rc_alt["r"]["rho"], args.batch)
+    pool = all_band(x, n, fc, m, rc, Sinv, dvecs, args.batch, scorer)
     T["delta_band"] = time.perf_counter() - t0
-    print(f"delta run: {n} samples, {T['delta_solves']} solves, band {T['delta_band']:.1f} s", flush=True)
+    print(f"delta run: {n} samples, {T['delta_solves']} solves, interval {T['delta_band']:.1f} s", flush=True)
     drows = []
     for qi, q in enumerate(QNAMES):
         for g in GROUPS:
@@ -1070,16 +1367,14 @@ def main():
             drows.append(dict(q=q, group=g, r=rc["r"][g], B_naive=b_["B_naive"][qi], B=b_["B"][qi], B2=b_["B2"][qi],
                               se_B2=b_["se_B2"][qi], se_B=b_["se_B"][qi], noise=b_["noise"][qi], G=b_["G"][qi],
                               se_G=b_["se_G"][qi], Q0=Q0[qi], sigma_Q=sigma_Q[qi]))
-        B2 = sum(bands[g]["B2"][qi] for g in GROUPS)
-        B2n = sum(bands[g]["B2_naive"][qi] for g in GROUPS)
-        se2 = np.sqrt(sum(bands[g]["se_B2"][qi] ** 2 for g in GROUPS))
+        B2, B2n, se2 = pool["B2"][qi], pool["B2_naive"][qi], pool["se_B2"][qi]
         Bc = np.sqrt(max(B2, 0))
         for g, b_ in bands_extra.items():
             drows.append(dict(q=q, group=g, r=np.nan, B_naive=b_["B_naive"][qi], B=b_["B"][qi], B2=b_["B2"][qi],
                               se_B2=b_["se_B2"][qi], se_B=b_["se_B"][qi], noise=b_["noise"][qi], G=np.nan,
                               se_G=np.nan, Q0=Q0[qi], sigma_Q=sigma_Q[qi]))
         drows.append(dict(q=q, group="all", r=np.nan, B_naive=np.sqrt(B2n), B=Bc, B2=B2, se_B2=se2,
-                          se_B=se2 / (2 * Bc) if Bc > 0 else np.nan, noise=sum(bands[g]["noise"][qi] for g in GROUPS),
+                          se_B=se2 / (2 * Bc) if Bc > 0 else np.nan, noise=pool["noise"][qi],
                           G=np.nan, se_G=np.nan, Q0=Q0[qi], sigma_Q=sigma_Q[qi]))
     delta = pd.DataFrame(drows)
     pd.DataFrame({"sample": np.arange(n), "region": reg0, **({f"lmp_{b}": lmp0[:, j] for j, b in enumerate(BUSES)}
@@ -1131,7 +1426,14 @@ def main():
                                       g_mean=float(np.mean(g_d)) if g_d is not None else np.nan,
                                       **{f"b_{int(inp['bus_ids'][i])}": b[i] for i in range(k)},
                                       **{f"s_{int(inp['bus_ids'][i])}": s[i] for i in range(k)}))
+            done = pending[-1][0] + 1
             pending.clear()
+            # rows so far (the first rows of nested.parquet), via a rename so a kill mid-write leaves the last version
+            pd.DataFrame(nest_rows).to_parquet(OUT / "nested_partial.tmp", index=False)
+            (OUT / "nested_partial.tmp").replace(OUT / "nested_partial.parquet")
+            el = time.perf_counter() - t0
+            print(f"nested {var}: draws {done}/{Bn}, {len(cache.t_solve)} solves, {el:.0f} s, ETA {el * (Bn - done) / done:.0f} s",
+                  flush=True)
 
         for bi, (b, s, R, nu_d, g_d) in enumerate(draws):
             ts = time.perf_counter()
@@ -1145,6 +1447,7 @@ def main():
             pending.append((bi, (b, s, R, nu_d, g_d), xb))
             if len(pending) * Rn >= args.call_size or bi == len(draws) - 1:
                 flush()
+        solve_logs.append(solve_log(cache, f"nested {var}"))
         nest_info[var] = dict(rejected=rej, clipped=dinfo.get("clipped", 0), solves=len(cache.t_solve), t_solve=float(np.sum(cache.t_solve)),
                               t_lookup=cache.t_lookup, t_sample=t_samp, t_draw=t_draw,
                               t_total=time.perf_counter() - t0, seed_theta=SEED + 100 + v_i, seed_x=SEED + 200 + v_i,
@@ -1153,9 +1456,12 @@ def main():
               f"{nest_info[var]['t_total']:.1f} s", flush=True)
     nested = pd.DataFrame(nest_rows)
     nested.to_parquet(OUT / "nested.parquet", index=False)
+    (OUT / "nested_partial.parquet").unlink(missing_ok=True)
     pd.concat(samp_rows, ignore_index=True).to_parquet(OUT / "nested_samples.parquet", index=False)
     pd.DataFrame(draw_rows).to_parquet(OUT / "draws.parquet", index=False)
+    pd.concat(solve_logs, ignore_index=True).to_parquet(OUT / "solve_log.parquet", index=False)
     delta.to_parquet(OUT / "delta.parquet", index=False)
+    rc_record(rc, args.family).to_parquet(OUT / "rc.parquet", index=False)
     toy.to_parquet(OUT / "toy.parquet", index=False)
     base = pd.DataFrame({"bus": inp["bus_ids"], "load_mw": inp["pd"], "sd_mw": sd, "sd_pct": 100 * sd / inp["pd"], "a": a})
     base.to_parquet(OUT / "base.parquet", index=False)
@@ -1245,15 +1551,17 @@ def write_summary(inp, m, rc, n, Bn, Rn, variants, cmp, delta, toy, toy_info, ne
     C0 = np.outer(sd, sd) * R0
     pct = 100 * sd / L
     ratio = inp["zone_sd_frac"] / np.sqrt(1 + inp["kappa"] / inp["zone_load"])
+    ref = _reference_changes()
+    td, tz = tracked_rest_rows() if rc["rho_model"] != "indep" else (None, None)
     dv = delta_vectors(m, rc)
     Lines = [
-        "# Delta-method band against nested sampling, PGLib IEEE 118-bus, Gaussian errors\n",
+        "# Delta-method interval against nested sampling, PGLib IEEE 118-bus, Gaussian errors\n",
         f"Case: PGLib-OPF {PGLIB_TAG} pglib_opf_case118_ieee.m, linear costs, VOLL and spill 1000 $/MWh, forecast = case Pd "
         f"({L.sum():.0f} MW), all {k} loaded buses uncertain. Price regions (LP bases) cached as in case118_sampling; one OPF "
         "solve per cache miss. Prices in $/MWh, loads and errors in MW. Statistics Q: " + ", ".join(QNAMES) + ". "
-        f"Bias model: {'tracked (Cov(b) = Δ_b² C)' if rc['bias_cov'] == 'C' else 'equicorrelated one-year change'}. "
+        f"Bias model: {'tracked (Cov(b) = Δ_b² C), Δ_b = ' + format(rc['delta']['bias'], '.4f') + ' (' + rc.get('bias_source', 'given') + ')' if rc['bias_cov'] == 'C' else 'equicorrelated one-year change'}. "
         "Seeds (np.random.default_rng): delta run "
-        f"{SEED}; toy {SEED + 10} (samples), {SEED + 11} (closed-form θ draws), {SEED + 12} / {SEED + 13} (toy nested θ / x); "
+        f"{SEED}; toy {SEED + 10} (samples), {SEED + 11} (closed-form θ draws), {SEED + 12} / {SEED + 13} (toy nested θ / x), {SEED + 14} (toy control-variate bootstrap); "
         f"nested θ draws and inner samples per variant in the timing table; control-variate bootstrap {SEED + 300}+v "
         "(v = variant index, 2000 replicates). "
         f"Budgets: delta run n = {n:,} samples at θ0; nested B = {Bn} θ draws × R = {Rn:,} samples per variant.\n",
@@ -1269,54 +1577,67 @@ def write_summary(inp, m, rc, n, Bn, Rn, variants, cmp, delta, toy, toy_info, ne
     tot = np.sqrt(C0.sum())
     Vt = total_bias_var(m, rc)
     if rc["bias_cov"] == "C":
-        # --delta-b given (se unknown): the value comes from the command line, not the default NYCA whole-day Δ
-        src_b = ("set by --delta-b (single-hour tracking, results/nyiso_bias_tracking/hour_summary.md: zones 0.234, "
-                 "NYCA 0.210 in whole-record sd)" if np.isnan(rc["delta_se"]["bias"]) else
-                 "operator tracking the bias (curve + 30-day EWMA), NYCA own Δ at constant scale "
-                 "(results/nyiso_bias_tracking/summary.md)")
+        hb = hour_bias_tracking()
+        if "bias_source" in rc:
+            src_b = ("single-hour tracking error of the bias, zones pooled, in the hour's sd (NY/Texas grid-case value): "
+                     + rc["bias_source"])
+        elif np.isnan(rc["delta_se"]["bias"]):
+            src_b = (f"set by --delta-b (for reference, single-hour tracking, results/nyiso_bias_hour/hour_delta.parquet, (h) hour "
+                     f"curve+kernel e30 b=1 pooled over 24 h: zones {hb[0]:.3f}, NYCA {hb[1]:.3f} in the hour's sd)")
+        else:
+            src_b = ("operator tracking the bias (curve + 30-day EWMA), NYCA own Δ at constant scale "
+                     "(results/nyiso_bias_tracking/summary.md)")
         bias_row = (f"| bias b_i (μ_i = b_i sd_i, sd units) | {k} | {rc['delta']['bias']:.3f} ± {rc['delta_se']['bias']:.3f} | "
                     f"Cov(b) = Δ_b² C (base error correlation) | {src_b} | bias errors correlate like the hourly "
                     "errors (same source, per-pair ratio about 1.0–1.1) | Cov Δ² D C D |")
     else:
         bias_row = (f"| bias b_i (μ_i = b_i sd_i, sd units) | {k} | {rc['delta']['bias']:.3f} ± {rc['delta_se']['bias']:.3f} | "
-                    f"{rc['r']['bias']:.3f} ± {rc['r_se']['bias']:.3f} | one-year change sd of b, month cells, pooled over "
-                    "zones | between-zone corr of month-year departures of b | Δ 0.34, r 0.15 |")
+                    f"{rc['r']['bias']:.3f} ± {rc['r_se']['bias']:.3f} | one-year change sd of b, season cells, pooled over "
+                    "zones | between-zone corr of month-year departures of b | "
+                    f"Δ {ref['delta']['bias']:.2f}, r {ref['r']['bias']:.2f} |")
     old_rows = [
             f"| spread s_i (multiplier on sd_i, base 1) | {k} | {rc['delta']['spread']:.3f} ± {rc['delta_se']['spread']:.3f} | "
-            f"{rc['r']['spread']:.3f} ± {rc['r_se']['spread']:.3f} | one-year change sd of log s, same | same, log s | Δ 0.15, r 0.34 |",
+            f"{rc['r']['spread']:.3f} ± {rc['r_se']['spread']:.3f} | one-year change sd of log s, same | same, log s | "
+            f"Δ {ref['delta']['spread']:.2f}, r {ref['r']['spread']:.2f} |",
             f"| correlation ρ_ij (i < j) | {len(iu[0])} | {rc['delta']['rho']:.3f} ± {rc['delta_se']['rho']:.3f} × a_i a_j "
             f"({dv['rho'].min():.4f} to {dv['rho'].max():.4f}) | 0 (independent pairs) | one-year change sd of zone-pair ρ | "
-            "assumed | Δ 0.11 a_i a_j, independent |",
-            "\nΔ sources: results/nyiso_params/step_sizes.parquet (grouping month, block all, unit pooled); r: "
-            "departure_corr.parquet (kind zones). case118_sensitivity.py takes the same values rounded (0.34, 0.15, 0.11) from "
-            "notes/slides.tex. Mismatches and assumptions:\n",
+            f"assumed | Δ {ref['delta']['rho']:.2f} a_i a_j, independent |",
+            "\nΔ sources: results/nyiso_params/step_sizes.parquet (grouping season, block all, unit pooled); r: "
+            "departure_corr.parquet (kind zones). case118_sensitivity.py reads the same season rows through season_steps(). "
+            + _separability_text() + "; this script does not use the 1/ν step (tail and skew steps: nyiso_shape_tracking). Mismatches and assumptions:\n",
             f"- Δ_s: the source is the change in log s ({rc['delta']['spread']:.3f}); used as the sd of the multiplier s, equal to "
-            "first order at s = 1. The prompt's 0.15 is the rounded value.",
+            "first order at s = 1.",
+            f"- Δ_ρ: the season value is {rc['delta']['rho']:.2f} (correlation units, one-year change, pooled).",
             "- r for bias and spread: the source is the between-zone correlation of month-year *departures* from the seasonal "
-            "curve, not of one-year *changes*, which nyiso_params does not give (as case118_sensitivity already notes).",
+            "curve, not of one-year *changes*, which params.py does not give (as case118_sensitivity already notes).",
             "- Δ_ρ: measured on NYISO zone pairs, whose own a_i a_j is 0.66 to 0.92; scaling it by the bus a_i a_j "
             f"({(a[iu[0]] * a[iu[1]]).min():.4f} to {(a[iu[0]] * a[iu[1]]).max():.3f}) assumes the change attenuates like the "
             "correlation itself (assumption, not measured).",
-            "- ρ pair changes independent: an assumption. nyiso_params reports a mean between-pair correlation of annual-mean "
-            "ρ departures of 0.60 (departure_corr.parquet, annual_units, rho), so NYISO ρ changes are far from independent "
-            "between pairs; with r_ρ = 0.6 the ρ group would add 0.6 (Σ g_j)² instead of ~0.",
+            "- ρ pair changes independent: an assumption. params.py reports "
+            f"{departure_value('annual_units', 'rho'):.2f} for the annual-mean ρ departures (departure_corr.parquet, annual_units, rho), so NYISO ρ changes are far from independent "
+            "between pairs; with r_ρ = that value the ρ group would add r_ρ (Σ g_j)² instead of ~0.",
     ]
     if rc["rho_model"] != "indep":
         same_alt = rc_alt is not None and rc_alt["rho_model"] == "fisher_same"
+        hp = hour_spread_tracking() if rc.get("spread_override") else None
         tracked_rows = [
             f"| spread log s_i | {k} | {rc['delta']['spread']:.3f} ± {rc['delta_se']['spread']:.3f} | "
             f"{rc['r']['spread']:.3f} ± {rc['r_se']['spread']:.3f} (equicorrelated) | "
-            + ("command line: single-hour tracking error of log s (results/nyiso_spread_tracking/hour_summary.md, hour "
-               "targets pooled over 24 h, block ewma 60: zones 0.140 ± 0.021, rbar 0.301 ± 0.105; log s unitless) | "
-               "same | Δ_s 0.14, r 0.30 |" if rc.get("spread_override") else
-               "tracking error of log s, ewma 60, target (i), zones pooled (results/nyiso_spread_tracking "
-               "delta.parquet) | pooled rbar, same; pair correlations show no distance or size dependence | "
-               "Δ_s 0.11, r 0.30 |"),
+            + (f"command line: single-hour tracking error of log s (results/nyiso_spread_tracking/hour_pooled.parquet, hour "
+               f"targets pooled over 24 h, block ewma 60: zones {hp.zones:.3f} ± {hp.zones_se:.3f}, rbar {hp.rbar:.3f} ± "
+               f"{hp.rbar_se:.3f}; log s unitless) | "
+               "same | " if rc.get("spread_override") else
+               ("single-hour tracking error of log s, block ewma 60, zones pooled (results/nyiso_spread_tracking hour_pooled.parquet; "
+                "grid-case value)" if rc["delta"]["spread"] != float(td.delta) else
+                "tracking error of log s, ewma 60, target (i), zones pooled (results/nyiso_spread_tracking delta.parquet)")
+               + " | pooled rbar, same; pair correlations show no distance or size dependence | ")
+            + f"whole-day ewma 60 row: Δ_s {td.delta:.2f}, r {td.rbar:.2f} |",
             f"| correlation, Fisher z_ij (i < j) | {len(iu[0])} | Δ_z = {rc['delta']['rho']:.3f} ± {rc['delta_se']['rho']:.3f}"
             f" ({rc['rho_model'].split('_')[1]}: δρ sd {dv['rho'].min():.4f} to {dv['rho'].max():.4f}) | "
             f"{rc['r']['rho']:.3f} ± {rc['r_se']['rho']:.3f} between pairs (shared factor) | tracking error of zone-pair "
             "Fisher z, curve+ewma 90, target (i) (rho_delta.parquet; "
-            f"{rc['delta_rho_corr_units']:.3f} in correlation units) | rbar, same | Δ_z 0.118, c 0.33 |",
+            f"{rc['delta_rho_corr_units']:.3f} in correlation units) | rbar, same | "
+            f"Δ_z {tz.delta_z:.3f}, c {tz.rbar:.2f} |",
             "\nAssumptions and mismatches:\n",
             "- Spread is log s_i (draws s = exp(δ)); at θ0 its score equals that of the multiplier s.",
             "- ρ: δz_ij = Δ_z,ij (sqrt(1 − c) e_ij + sqrt(c) f), f shared by all pairs; draws ρ = tanh(atanh ρ0 + δz), "
@@ -1340,11 +1661,12 @@ def write_summary(inp, m, rc, n, Bn, Rn, variants, cmp, delta, toy, toy_info, ne
         f"**Total-load sd {tot:.1f} MW** ({100 * tot / L.sum():.2f}% of {L.sum():.0f} MW; {np.sqrt((sd**2).sum()):.1f} MW "
         "if the buses were independent).\n",
         "## 2. Parameters θ and Σ_θ\n",
-        "| group | parameters | Δ (used) | change correlation r | source of Δ | source of r | prompt |",
+        "| group | parameters | Δ (used) | change correlation r | source of Δ | source of r | reference value |",
         "|---|---|---|---|---|---|---|",
         bias_row,
         *(old_rows if rc["rho_model"] == "indep" else tracked_rows),
-        "- Groups independent of each other (the NYISO b – log s correlation −0.46 is ignored).",
+        f"- Groups independent of each other (the NYISO b – log s correlation {departure_value('params_annual', 'b', 'log_s'):.2f} "
+        "(departure_corr.parquet, params_annual) is ignored).",
         "- θ draws are Gaussian, rejected and redrawn if any s_i ≤ 0 or the correlation matrix is not positive definite.",
         f"\nTotal bias t = Σ_i b_i sd_i (MW): exact sd {np.sqrt(Vt):.2f} MW; over the total-load error sd {tot:.2f} MW that is "
         f"{np.sqrt(Vt) / tot:.4f}" + (f" (= Δ_b = {rc['delta']['bias']:.3f}, as it must be when Cov(b) = Δ_b² C)."
@@ -1373,14 +1695,11 @@ def write_summary(inp, m, rc, n, Bn, Rn, variants, cmp, delta, toy, toy_info, ne
         for grp, lab in (("tail", "tail weight 1/ν_i"), ("skew", "skew g_i")):
             if grp not in GROUPS:
                 continue
-            val, kind = shape_info["steps"][grp]
-            src = (("command line: results/nyiso_shape_tracking/summary.md, best tracker ewma 365, target (ii), "
-                    + ("zones 0.0464 ± 0.0086 (0.0451 without MHKVL), rbar 0.24 ± 0.18" if grp == "tail" else
-                       "zones 0.0289 ± 0.0043, rbar 0.48 ± 0.17"))
-                   if shape_info["given"][grp] is not None else
-                   f"**placeholder**: skew_steps.parquet (year, pooled) one-year change, {kind} ({val:.4f})")
-            rlab = "" if shape_info["given"][grp] is not None else " (placeholder)"
-            Lines.append(f"| {lab} | {k} | {rc['delta'][grp]:.4f} | {rc['r'][grp]:.2f}{rlab} | {src} |")
+            est_, sr = shape_tracking_row(grp)
+            ov = any(v is not None for v in shape_info["override"][grp])
+            src = (f"results/nyiso_shape_tracking/delta.parquet, {est_}, target (ii), zones {sr.delta:.4f} ± "
+                   f"{sr.se_delta:.4f}, rbar {sr.rbar:.2f} ± {sr.rbar_se:.2f}" + ("; **overridden on the command line**" if ov else ""))
+            Lines.append(f"| {lab} | {k} | {rc['delta'][grp]:.4f} | {rc['r'][grp]:.2f} | {src} |")
         Lines += ["\nDraws: 1/ν_i and g_i Gaussian around the base, then clipped so 1/ν_L, 1/ν_R ∈ [0.002, 0.45] "
                   "(clipped bus-values counted in the timing table). Scores at θ0 in closed form "
                   "(`copula_score_parts`, checked against GaussianCopulaSkewT.scores and central differences in "
@@ -1392,8 +1711,8 @@ def write_summary(inp, m, rc, n, Bn, Rn, variants, cmp, delta, toy, toy_info, ne
         Lines += ["## 2b. Implied uncertainty of the total-load log sd\n",
                   "δ log sd_T from the spread and ρ changes, linearised (exact under Σ_θ) and from θ draws "
                   "(sd of log sd_T(θ) − log sd_T(θ0), no positive-definiteness rejection; fraction PD shown). No spread–ρ "
-                  "cross term. NYCA reference: own Δ_s 0.123 ± 0.033; its linearised parts spread 0.080, ρ 0.051, cross "
-                  "0.050 (results/nyiso_spread_tracking).\n",
+                  "cross term. NYCA reference: own Δ_s and its linearised parts (spread, ρ, cross) are in "
+                  "results/nyiso_spread_tracking/summary.md.\n",
                   "| ρ transfer | part | linearised | from draws | share of Δ² (linearised) | fraction PD |",
                   "|---|---|---|---|---|---|"]
         for tr_, d_ in logsd.groupby("transfer", sort=False):
@@ -1442,7 +1761,7 @@ def write_summary(inp, m, rc, n, Bn, Rn, variants, cmp, delta, toy, toy_info, ne
                   "subtracts the expected noise tr(Cov_θ V_ĝ) ((1 − r) Σ se_j² + r se(Σĝ)²) per group. "
                   "σ_I = sqrt(Var_b(Q̄_b) − E[s²_b]/R); σ_I CV: Q̄_b regressed on the draw's total bias t_b (MW), "
                   "σ_I² = s²_resid + (β̂² − se_β²) Var(t) − E[s²_b]/R with the exact Var(t), se by bootstrap over draws. "
-                  f"Nested: {Bn} × {Rn:,} = {Bn * Rn:,} samples, {ia.get('solves', '-')} OPF solves. n* = (σ_Q / band)². "
+                  f"Nested: {Bn} × {Rn:,} = {Bn * Rn:,} samples, {ia.get('solves', '-')} OPF solves. n* = (σ_Q / interval)². "
                   "± = se. z = (B² − σ_I²) / se.\n",
                   "| Q | Q(θ0) | σ_Q | B naive | B corrected | σ_I nested | σ_I nested CV | z / z CV | n* corrected | "
                   "n* nested | n* nested CV |",
@@ -1474,7 +1793,7 @@ def write_summary(inp, m, rc, n, Bn, Rn, variants, cmp, delta, toy, toy_info, ne
             Lines.append(f"| {q} | spread, Cov(s) = Δ_s² C (comparison) | {fmt(d_.B_naive)} | {fmt(d_.B, d_.se_B)} | "
                          f"{share:.2f} | - | - | - |")
         db = rc["delta"]["bias"]
-        Lines += [f"\nBias B is linear in Δ_b; B corrected (± se) rescaled from Δ_b = {db:.3f}, and spread B as a share of bias B:\n",
+        Lines += [f"\nBias B is linear in Δ_b; B corrected (± se) rescaled from Δ_b = {db:.3f} (covariance kept: {'Cov(b) = Δ_b² C' if rc['bias_cov'] == 'C' else 'equicorrelated r_b'}, only the scale Δ_b changes), and spread B as a share of bias B:\n",
                   "| Q | " + " | ".join(f"bias B at Δ_b = {x_:.3f}" for x_ in (0.146, db, 0.20)) +
                   " | spread / bias (equi) | spread / bias (C) |", "|---|---|---|---|---|---|"]
         for q in QNAMES:
@@ -1482,7 +1801,7 @@ def write_summary(inp, m, rc, n, Bn, Rn, variants, cmp, delta, toy, toy_info, ne
             Lines.append(f"| {q} | " + " | ".join(fmt(d_.B["bias"] * x_ / db, d_.se_B["bias"] * x_ / db)
                                                    for x_ in (0.146, db, 0.20)) +
                          f" | {d_.B['spread'] / d_.B['bias']:.2f} | {d_.B['spread_C'] / d_.B['bias']:.2f} |")
-        Lines += ["\n**Mean shift** E_θ[Q] (mean of Q̄_b) − Q(θ0) (second-order effect of θ, invisible to the linear band), "
+        Lines += ["\n**Mean shift** E_θ[Q] (mean of Q̄_b) − Q(θ0) (second-order effect of θ, invisible to the linear interval), "
                   "and the within-draw noise E[s²_b]/R that the nested estimator subtracts from Var_b(Q̄_b):\n",
                   "| Q | variant | E_θ[Q] − Q(θ0) | Var_b(Q̄_b) | E[s²]/R |", "|---|---|---|---|---|"]
         for _, r_ in cmp.iterrows():
@@ -1527,7 +1846,7 @@ def write_summary(inp, m, rc, n, Bn, Rn, variants, cmp, delta, toy, toy_info, ne
                              f"{fmt(r_.local_added)} |")
     Lines += ["\n## 5. Timing (serial, one thread)\n",
               f"Toy (no OPF): {T['toy']:.1f} s. Delta run: {T['delta_solves']} OPF solves ({T['delta_t_solve']:.1f} s), "
-              f"region look-up {T['delta_t_lookup']:.1f} s, sampling {T['delta_sample']:.1f} s, scores and bands "
+              f"region look-up {T['delta_t_lookup']:.1f} s, sampling {T['delta_sample']:.1f} s, scores and intervals "
               f"(5049 parameters) {T['delta_band']:.1f} s."
               + (f" Quantile method '{QUANTILE.name}' (build {T['quantile_build']:.1f} s)." if m.get("family", "gauss") != "gauss"
                  else "") + "\n",
@@ -1548,7 +1867,11 @@ def write_summary(inp, m, rc, n, Bn, Rn, variants, cmp, delta, toy, toy_info, ne
               "G (Σ ĝ_j), se_G, Q0, sigma_Q. `draws.parquet`: variant, draw, b_mean, s_mean, drho_rms, min_eig, total_sd, "
               "total_bias (MW), b_<bus>, s_<bus> (ρ draws regenerate from the seed). `nested.parquet`: variant, draw, q, Qbar, "
               "s2, R. `nested_samples.parquet`: variant, draw, sample, region, lmp_49, lmp_10. `compare.parquet`: per variant "
-              "and Q, the delta and nested numbers above. `toy.parquet`: the toy tables.\n"]
+              "and Q, the delta and nested numbers above. `toy.parquet`: the toy tables. `solve_log.parquet`: one row "
+              "per OPF solve of the region look-up: run ('delta' or 'nested <variant>'), solve (order within the run), "
+              "sample (run-level index of the sample being looked up, draw R + position for nested runs; -1 = the walk's "
+              "forecast solve), t_solve (s). Within a look-up call solves follow the walk's order, not the "
+              "sample order, so for cumulative solves against samples count the solves with sample <= i.\n"]
     (OUT / "summary.md").write_text("\n".join(Lines) + "\n")
     print("\n".join(Lines))
 

@@ -2,6 +2,7 @@
 name: figures
 description: Designs and redraws the plots in figures/ from results/ data, checks the PNG, and reports briefly. Use for figure redesigns and follow-up tweaks to the same figures.
 model: sonnet
+tools: Read, Edit, Write, Grep, Glob, Bash
 autoCompactWindow: 120000
 ---
 
@@ -14,3 +15,5 @@ You make and revise figures for this project. Follow CLAUDE.md: palette, one y-a
 - Don't edit `notes/lmp_sensitivity.tex` unless the brief says to; return caption text instead.
 
 Report in under 150 words: what changed and in which files, any numbers the caption needs (taken from summary.md), and the PNG path.
+
+For slides (`notes/slides.tex`) and slide figures, also read `notes/slides_guide.md` and follow it.
