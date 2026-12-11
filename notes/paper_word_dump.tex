@@ -1,0 +1,47 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{enumitem}
+\setlist{itemsep=1pt,topsep=3pt}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{fig_drafts/}{../results/}}
+
+\newcommand{\E}{\mathbb{E}}
+
+\title{Paper ideas: word dump}
+\author{}
+\date{Started 2026-12-11}
+
+\begin{document}
+\maketitle
+
+\section{Introduction}
+
+Uncertainty analysis is ubiquitous in electricity markets for estimating risk.
+As a prominent example, the rapidly growing battery storage sector relies on large fluctuations in wholesale price for financial viability.
+Forecasts of loads, variable generation, and network parameters provide useful but inexact information.
+Most market participants model the forecast as a probability distribution, from which they can infer a distribution of prices and estimate quantities such as the probability of the price exceeding a high value, or the expected earning from discharging at a certain time.
+
+Uncertainty distributions can give price estimates through repeatedly solving DC optimal power flow (DCOPF).
+With linear cost functions, DCOPF is a linear program, which partitions the uncertainty space by affine hyperplanes into regions on which the price is constant.
+Even linear programs become expensive when run many times on a large system, which has led to strategies for caching solutions by region for speeding up calculations \cite{ji2015,ji2017} and estimating sampling errors \cite{ng2018a,misra2022a}.
+
+These uncertainty models are themselves approximations, based on historical data and human experience.
+While consideration of forecast uncertainty is nearly universal, accounting for uncertainty in the model distribution is still uncommon in analysis of power systems and energy markets.
+
+Sensitivity to distribution uncertainty has, however, been investigated in the areas of statistics, computation, and simulation.
+In particular, statistical variance of a simulation is separated from variance due to uncertainty in the distribution.
+
+In this paper, we analyze the affect of uncertainty in the load forecast \emph{distribution} on quantities derived from locational marginal prices (LMPs).
+We compare the error estimate from sampling a single distribution against the confidence interval due to distribution uncertainty, and the mean and error estimates 
+
+\section{Methods}
+
+\bibliographystyle{plain}
+\bibliography{../references}
+
+\end{document}
