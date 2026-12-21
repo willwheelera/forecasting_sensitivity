@@ -2,9 +2,9 @@
 import numpy as np
 import scipy.stats
 
-from experiments import grid_cases as gc
 from lmpsens import outer_is as oi
 from tests.test_grid_cases import nested_toy
+from lmpsens import zone_theta as zth
 
 
 def toy_model():
@@ -20,18 +20,18 @@ GROUPS = ("bias", "spread", "tail", "skew")
 def test_default_zone_theta_unchanged():
     """Sums of the default (rng) path, recorded before the latent argument was added: the rng stream is untouched."""
     m, rc = toy_model()
-    th = gc.zone_theta(np.random.default_rng(5), m, rc, GROUPS, 7)
+    th = zth.zone_theta(np.random.default_rng(5), m, rc, GROUPS, 7)
     assert np.isclose(th["b_zone"].sum(), -1.6959441023351773, rtol=0, atol=1e-13)
 
 
 def test_latent_reproduces_default():
     """The latent rows that the rng would have drawn (same stream order) give the same theta."""
     m, rc = toy_model()
-    D = gc.latent_dim(m, GROUPS)
+    D = zth.latent_dim(m, GROUPS)
     assert D == 12
-    th0 = gc.zone_theta(np.random.default_rng(5), m, rc, GROUPS, 7)
+    th0 = zth.zone_theta(np.random.default_rng(5), m, rc, GROUPS, 7)
     z = np.random.default_rng(5).standard_normal((7, D))  # per draw the stream is Z normals per group in order
-    th1 = gc.zone_theta(np.random.default_rng(99), m, rc, GROUPS, 7, latent=z)
+    th1 = zth.zone_theta(np.random.default_rng(99), m, rc, GROUPS, 7, latent=z)
     for k in ("b_zone", "log_s", "inv_nu", "g"):
         np.testing.assert_array_equal(th0[k], th1[k])
 

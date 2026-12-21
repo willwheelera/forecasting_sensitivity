@@ -24,8 +24,11 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from experiments import case118_nested as cn
 from experiments import grid_cases as gc
+from experiments import nested as nest
+from lmpsens import estimators as lest
+from lmpsens import opfpool as opool
+from lmpsens import zone_theta as zth
 
 ROOT = Path(__file__).resolve().parents[1]
 ALL_GROUPS = ("bias", "spread", "tail", "skew", "rho", "nug")  # figures/grids.py LINEAR_GROUPS
@@ -70,12 +73,12 @@ def ratio_band(call, lmp, c):
     return out
 
 
-def regen_scores(m, dirs, n, seed, block=gc.BLOCK):
+def regen_scores(m, dirs, n, seed, block=opool.BLOCK):
     """dict group -> (n, P) scores at theta0, regenerated in nested_main's draw order (rng seed, blocks of `block`)."""
     rng, S = np.random.default_rng(seed), []
     for lo in range(0, n, block):
-        _, parts = gc.sample(rng, m, min(block, n - lo))
-        S.append(gc.group_scores(m, parts, dirs))
+        _, parts = zth.sample(rng, m, min(block, n - lo))
+        S.append(nest.group_scores(m, parts, dirs))
     return {g: np.concatenate([b[g] for b in S]) for g in S[0]}
 
 
@@ -99,7 +102,7 @@ def all_call(S, rc, n, batch, groups=ALL_GROUPS):
         i += p
     dvec = np.concatenate(dvec)
     Sa = np.concatenate([S[g] for g in groups], 1)
-    return lambda fc, **kw: {"all": cn.band(lambda lo, hi: Sa[lo:hi], n, fc, dvec, None, batch, blocks=blocks, **kw)}
+    return lambda fc, **kw: {"all": lest.band(lambda lo, hi: Sa[lo:hi], n, fc, dvec, None, batch, blocks=blocks, **kw)}
 
 
 COLS = ("T", "se_T", "P", "excess", "B", "se_B", "B2", "se_B2", "B_upper", "resolved", "B_naive", "noise",
@@ -122,7 +125,7 @@ def main(args):
     c_thr = np.quantile(lmp_all, 0.9, axis=0)  # threshold from the full run, also for a small --n run
     lmp = lmp_all[:n]
     cnet, _, zone_all = gc.load_network(case)
-    m, rc, ks, dirs = gc.band_setup(case, args.family, cnet, zone_all)
+    m, rc, ks, dirs = nest.band_setup(case, args.family, cnet, zone_all)
     seed = gc.CASES[case]["seed"] if args.seed is None else args.seed
     S = regen_scores(m, dirs, n, seed, args.block)
     t_sample = time.perf_counter() - t0
@@ -130,14 +133,14 @@ def main(args):
     dev = np.nan  # check the regenerated scores: B of E[lambda] per group against the run's delta.parquet
     if n == len(smp):
         fm = (lmp - lmp.mean(0)) * n / (n - 1)
-        chk = gc.bands(S, m, rc, fm, args.batch)
+        chk = nest.bands(S, m, rc, fm, args.batch)
         d = pd.read_parquet(src / "delta.parquet")
         dev = max(abs(chk[g]["B"][j] - B0) / max(abs(B0), 1e-12) for g in chk for j, b in enumerate(buses)
                   for B0 in [d[(d.q == f"E[λ{b}]") & (d.group == g)].B.iloc[0]])
         assert dev < 1e-6, f"regenerated scores do not reproduce {src}/delta.parquet (max rel dev {dev:.2e})"
 
     t1 = time.perf_counter()
-    res = ratio_band(lambda fc, **kw: gc.bands(S, m, rc, fc, args.batch, **kw), lmp, c_thr)
+    res = ratio_band(lambda fc, **kw: nest.bands(S, m, rc, fc, args.batch, **kw), lmp, c_thr)
     res.update(ratio_band(all_call(S, rc, n, args.batch), lmp, c_thr))
     t_band = time.perf_counter() - t1
     meta = dict(n=n, n_run=len(smp), tag=args.tag, family=args.family, block=args.block, seed=seed, repro_dev=dev,
@@ -199,7 +202,7 @@ if __name__ == "__main__":
     ap.add_argument("--case", choices=("ny", "texas2k"), default="ny")
     ap.add_argument("--tag", default="nested_all_T2", help="results/<case>_nested/<tag> (figures/grids.py METHOD_CASES)")
     ap.add_argument("--family", default="skewt")
-    ap.add_argument("--block", type=int, default=gc.BLOCK, help="must match the run's --block (draw order)")
+    ap.add_argument("--block", type=int, default=opool.BLOCK, help="must match the run's --block (draw order)")
     ap.add_argument("--batch", type=int, default=4000)
     ap.add_argument("--n", type=int, default=0, help="first n samples only (small run; n a multiple of --block)")
     ap.add_argument("--seed", type=int, default=None, help="score seed (default CASES[case]['seed'], the run's)")

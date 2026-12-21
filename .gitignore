@@ -52,3 +52,10 @@ results/**/*.done
 /data_se.csv
 /model_samples.npy
 /variants.csv
+# PDFs are build outputs (notes, figures); never tracked
+*.pdf
+notes/fig_drafts/*.png
+results/**/*.pkl
+results/stray_root_files_2026-12/
+results/slurm/
+results/**/ratio_done

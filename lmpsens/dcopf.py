@@ -31,6 +31,47 @@ class OPFResult:
     shed: np.ndarray  # MW of unserved load, per bus
     cost: float
     spill: np.ndarray = None  # MW of relief load (over-generation), per bus
+    reserve_price: float = None  # $/MW-h, dual of the reserve requirement row (scarcity only)
+    reserve: float = None  # MW of reserve cleared, sum of r_g (scarcity only)
+    reserve_short: float = None  # MW of the requirement met by the shortage curve, sum of d_k (scarcity only)
+    line_slack: np.ndarray = None  # MW of limit violated, per line (0 where unlimited), line-penalty only
+
+
+@dataclass(frozen=True)
+class Scarcity:
+    """Optional ISO-style scarcity pricing of Network (both parts optional; the default Scarcity() changes nothing).
+
+    line_penalty: stepped penalty curve ((width MW, price $/MWh), ...), one curve for all limited lines. Line l may carry
+        |f_l| <= limit_l + sum_k s_lk with 0 <= s_lk <= width_k at price_k per MW (the last width may be inf), so its
+        congestion shadow price never exceeds the top price.
+    reserve_req, reserve_curve: system-wide reserve requirement R MW and stepped shortage curve ((width MW, price
+        $/MWh), ...): reserve r_g >= 0 with g + r_g <= pmax_g, sum_g r_g + sum_k d_k >= R, 0 <= d_k <= width_k at price_k.
+        Every generator counts (no commitment), so the spare capacity of the whole fleet is what meets R. The energy LMP
+        includes the reserve price through the capacity coupling. Shedding stays at VOLL. Needs sum of widths >= R."""
+
+    line_penalty: tuple = None
+    reserve_req: float = 0.0
+    reserve_curve: tuple = None
+
+    @property
+    def has_line(self):
+        return bool(self.line_penalty)
+
+    @property
+    def has_reserve(self):
+        return bool(self.reserve_curve) and self.reserve_req > 0
+
+
+def capped_lmp(lmp, voll):
+    """min(lmp, voll) $/MWh, any shape; the price used for every statistic.
+
+    With shedding at VOLL the LMP is not unique where a bus sheds: the optimal duals form a face [lambda_dn, lambda_up]
+    and the solver returns some vertex. At a bus i with shed_i > 0 the shed variable's reduced-cost condition makes
+    every optimal dual satisfy lambda_i = VOLL + e_i with e_i >= 0 (the multiplier of shed_i <= load_i, positive only
+    when the bus is fully shed, where e_i can be > 0). So lambda_dn >= VOLL there and the capped price is unique and
+    equals min(lambda_dn, VOLL) = VOLL. Where shed_i = 0 (e.g. a bus with no sheddable load behind congestion) the cap is
+    a price ceiling by definition; the argument above does not apply there."""
+    return np.minimum(lmp, voll)
 
 
 class Network:
@@ -44,7 +85,11 @@ class Network:
     """
 
     def __init__(self, n_bus, lines, reactance, flow_limit, gen_bus, gen_cost,
-                 gen_pmax, voll=1000.0, spill_cost=None, ref_bus=0, gen_pmin=None):
+                 gen_pmax, voll=1000.0, spill_cost=None, ref_bus=0, gen_pmin=None, scarcity=None):
+        self._kw = dict(n_bus=n_bus, lines=lines, reactance=reactance, flow_limit=flow_limit, gen_bus=gen_bus,
+                        gen_cost=gen_cost, gen_pmax=gen_pmax, voll=voll, spill_cost=spill_cost, ref_bus=ref_bus,
+                        gen_pmin=gen_pmin)
+        self.scarcity = scarcity if scarcity is not None and (scarcity.has_line or scarcity.has_reserve) else None
         self.n_bus = n_bus
         self.lines = list(lines)
         self.reactance = np.asarray(reactance, dtype=float)
@@ -54,6 +99,12 @@ class Network:
         self.gen_pmax = np.asarray(gen_pmax, dtype=float)
         self.gen_pmin = np.zeros(len(self.gen_pmax)) if gen_pmin is None else np.asarray(gen_pmin, dtype=float)
         self.voll = voll
+        if self.scarcity is not None and self.scarcity.has_reserve:
+            top = max(p_ for _, p_ in self.scarcity.reserve_curve)
+            cap = voll - float(np.max(gen_cost)) - 1.0
+            if top > cap:  # a shortage step at VOLL would make shedding load cheaper than holding the reserve
+                raise ValueError(f"reserve shortage price {top:g} must be <= VOLL - max marginal cost - 1 = {cap:g} $/MWh, "
+                                 "or the LP sheds load to hold reserve")
         self.spill_cost = voll if spill_cost is None else spill_cost
         self.ref_bus = ref_bus
 
@@ -84,10 +135,50 @@ class Network:
         lb[G + 2 * N + ref_bus] = ub[G + 2 * N + ref_bus] = 0.0
         lb[G + 3 * N:] = -self.flow_limit  # +-inf for unlimited lines
         ub[G + 3 * N:] = self.flow_limit
-        self._model = gp.Model(env=_gurobi_env())
-        self._x = self._model.addMVar(G + 3 * N + L, lb=lb, ub=ub)
-        self._model.setObjective(self._c @ self._x, GRB.MINIMIZE)
-        self._rows = self._model.addMConstr(A_eq, self._x, "=", np.zeros(N + L))
+        sc = self.scarcity
+        self._cap = self._req = self._r = self._d = self._s = None
+        nx0 = G + 3 * N + L
+        if sc is not None:
+            lim = np.flatnonzero(np.isfinite(self.flow_limit))
+            c_ex, lb_ex, ub_ex = [], [], []  # extra columns after [g, shed, spill, theta, f]
+            nlim, K1 = len(lim), (len(sc.line_penalty) if sc.has_line else 0)
+            if sc.has_line:
+                lb[nx0 - L + lim] = -np.inf  # limited lines: the limit moves into the rows below, plus slack
+                ub[nx0 - L + lim] = np.inf
+                w, pr = np.array(sc.line_penalty, dtype=float).T
+                c_ex.append(np.tile(pr, nlim)), lb_ex.append(np.zeros(nlim * K1)), ub_ex.append(np.tile(w, nlim))
+            if sc.has_reserve:
+                ub[:G] = np.inf  # generator capacity moves into the rows g + r <= pmax
+                w, pr = np.array(sc.reserve_curve, dtype=float).T
+                assert w.sum() >= sc.reserve_req, "shortage curve widths must sum to at least the requirement"
+                c_ex.append(np.zeros(G)), lb_ex.append(np.zeros(G)), ub_ex.append(np.full(G, np.inf))
+                c_ex.append(pr), lb_ex.append(np.zeros(len(pr))), ub_ex.append(w)
+            n_ex = sum(len(v) for v in c_ex)
+            self._model = gp.Model(env=_gurobi_env())
+            self._x = self._model.addMVar(nx0 + n_ex, lb=np.concatenate([lb, *lb_ex]), ub=np.concatenate([ub, *ub_ex]))
+            self._c = np.concatenate([self._c, *c_ex])
+            self._model.setObjective(self._c @ self._x, GRB.MINIMIZE)
+            self._rows = self._model.addMConstr(scipy.sparse.hstack([A_eq, scipy.sparse.csr_matrix((N + L, n_ex))]).tocsr(),
+                                                self._x, "=", np.zeros(N + L))
+            o = nx0
+            if sc.has_line:
+                fcol = scipy.sparse.csr_matrix((np.ones(nlim), (np.arange(nlim), nx0 - L + lim)), shape=(nlim, nx0))
+                slk = scipy.sparse.kron(scipy.sparse.identity(nlim), np.ones((1, K1)))  # (nlim, nlim K1): sum over segments
+                pad = scipy.sparse.csr_matrix((nlim, n_ex - nlim * K1))
+                A_lim = scipy.sparse.vstack([scipy.sparse.hstack([fcol, -slk, pad]), scipy.sparse.hstack([-fcol, -slk, pad])])
+                self._lim_rows = self._model.addMConstr(A_lim.tocsr(), self._x, "<", np.r_[self.flow_limit[lim], self.flow_limit[lim]])
+                self._s, o = self._x[o:o + nlim * K1], o + nlim * K1
+                self._lim = lim
+            if sc.has_reserve:
+                self._r, o = self._x[o:o + G], o + G
+                self._d = self._x[o:]
+                self._cap = self._model.addConstr(self._x[:G] + self._r <= self.gen_pmax)
+                self._req = self._model.addConstr(self._r.sum() + self._d.sum() >= sc.reserve_req)
+        else:
+            self._model = gp.Model(env=_gurobi_env())
+            self._x = self._model.addMVar(nx0, lb=lb, ub=ub)
+            self._model.setObjective(self._c @ self._x, GRB.MINIMIZE)
+            self._rows = self._model.addMConstr(A_eq, self._x, "=", np.zeros(N + L))
 
     def solve(self, load, pmax=None, shed_cap=None) -> OPFResult:
         """Dispatch for nodal net load `load` (MW); `pmax` overrides generator limits; `shed_cap` (N,) MW overrides
@@ -96,21 +187,37 @@ class Network:
         pmax = self.gen_pmax if pmax is None else np.asarray(pmax, dtype=float)
         G, N, _, _, L = self._sizes
 
-        self._x[:G].UB = pmax
+        if self._cap is None:
+            self._x[:G].UB = pmax
+        else:
+            self._cap.RHS = pmax
         self._x[G:G + N].UB = np.maximum(load, 0.0) if shed_cap is None else shed_cap  # shed
         self._rows[:N].RHS = load
         self._model.optimize()
         if self._model.Status != GRB.OPTIMAL:
             raise RuntimeError(f"DC-OPF failed: Gurobi status {self._model.Status}")
         x = self._x.X
+        extra = {}
+        if self.scarcity is not None:
+            if self._s is not None:
+                slack = np.zeros(L)
+                slack[self._lim] = self._s.X.reshape(len(self._lim), -1).sum(1)
+                extra["line_slack"] = slack
+            if self._req is not None:
+                extra.update(reserve_price=float(self._req.Pi), reserve=float(self._r.X.sum()), reserve_short=float(self._d.X.sum()))
         return OPFResult(
             lmp=self._rows[:N].Pi.copy(),
             gen=x[:G],
-            flow=x[G + 3 * N:],
+            flow=x[G + 3 * N:G + 3 * N + L],
             shed=x[G:G + N],
             cost=self._model.ObjVal,
             spill=x[G + N:G + 2 * N],
+            **extra,
         )
+
+    def with_scarcity(self, scarcity) -> "Network":
+        """A new Network of the same system with `scarcity` (a Scarcity, or None for none)."""
+        return Network(**self._kw, scarcity=scarcity)
 
     def region(self, load, pmax=None) -> "PriceRegion":
         """Solve at `load` and return the price region of the optimal basis, {l : G l <= h}.
@@ -122,6 +229,7 @@ class Network:
         max(load, 0), which is linear in load only while the load keeps its sign, so the region
         also ends where a bus load changes sign.
         """
+        assert self.scarcity is None, "region needs the plain model (no scarcity)"
         load = np.asarray(load, dtype=float)
         res = self.solve(load, pmax)
         G, N, _, _, L = self._sizes
@@ -196,6 +304,7 @@ class DualFace:
     """
 
     def __init__(self, net):
+        assert net.scarcity is None, "DualFace needs the plain model (no scarcity)"
         net._model.update()
         G, N, _, _, L = net._sizes
         A = net._model.getA().tocsc()  # (N + L, nx)

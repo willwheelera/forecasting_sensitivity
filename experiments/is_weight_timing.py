@@ -42,6 +42,7 @@ from experiments.case118_is_prod import ALLBUS, family_model
 from lmpsens.distributions import _jf_ab, _jf_from_score, jf_moments
 from lmpsens.importance import component_cells, mixture_log_weight_latent, mixture_log_weight_sets, score_table
 from lmpsens.quantile import quantile_method
+from lmpsens import copula as cop
 
 OUT = Path(__file__).resolve().parents[1] / "results" / "is_weight_timing"
 SEED = 20261700  # inner samples: theta0 family f SEED + f, nested SEED + 10 + f (f = 0 t, 1 skewt); theta draws as
@@ -62,7 +63,7 @@ def plain_draw(rng, n, th, sd, method):
     seconds."""
     b, s, R, nu, g = th
     t0 = time.perf_counter()
-    cn.copula_sample(rng.standard_normal((n, len(sd))), b, s, sd, R, method.for_shapes(nu, g))
+    cop.copula_sample(rng.standard_normal((n, len(sd))), b, s, sd, R, method.for_shapes(nu, g))
     return time.perf_counter() - t0
 
 
@@ -75,7 +76,7 @@ def stages(rng, n, th, comps, pi, path):
     comp = rng.choice(len(comps) + 1, n, p=np.r_[1 - alpha, alpha * pi])
     z = rng.standard_normal((n, k)) @ np.linalg.cholesky(R).T
     out["rng + Cholesky"], t = time.perf_counter() - t, time.perf_counter()
-    tab = cn.shape_table(nu, g)
+    tab = cop.shape_table(nu, g)
     a, bb, _, _ = _jf_ab(nu, g)
     m, st, _, _ = jf_moments(a, bb)
     E = (tab.T(z) - m) / st
@@ -93,7 +94,7 @@ def stages(rng, n, th, comps, pi, path):
             i = np.flatnonzero(comp == mi + 1)
             if len(i):
                 zc = z[np.ix_(i, cols)]
-                Tq = cn.shape_table(nu_q[cols], g_q[cols]).T(zc) if path == "table" else _jf_from_score(zc, aq[cols], bq[cols])
+                Tq = cop.shape_table(nu_q[cols], g_q[cols]).T(zc) if path == "table" else _jf_from_score(zc, aq[cols], bq[cols])
                 E[np.ix_(i, cols)] = (Tq - mq[cols]) / sq[cols]
     out["heavier cells"], t = time.perf_counter() - t, time.perf_counter()
     Rinv = np.linalg.inv(R)
@@ -114,7 +115,7 @@ def main():
     ap.add_argument("--reps", type=int, default=3)
     args = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
-    cn.set_quantile("grid")
+    cop.set_quantile("grid")
     old = quantile_method("grid-v1")
     case, table, _, _ = cn.setup()
     rows, info = [], {}
@@ -134,7 +135,7 @@ def main():
         pi0 = pi_of(th0)
         draws, _ = cn.draw_theta(np.random.default_rng(ALLBUS[fam][1] + 100), m, rc, groups, args.B, {})
         pis = [pi_of(th) for th in draws]
-        info[fam] = dict(out_of_grid=np.mean([(~cn.shape_table(th[3], th[4]).inside).sum() for th in draws]),
+        info[fam] = dict(out_of_grid=np.mean([(~cop.shape_table(th[3], th[4]).inside).sum() for th in draws]),
                          out_of_old=np.mean([(~old.for_shapes(th[3], th[4]).inside).sum() for th in draws]),
                          seed_theta=ALLBUS[fam][1] + 100)
         for rep in range(args.reps):
@@ -147,7 +148,7 @@ def main():
                 for st_, sec in stages(np.random.default_rng(SEED + fi), args.n0, th0, comps, pi0, path).items():
                     rows.append(dict(case="theta0", family=fam, path=path, stage=st_, rep=rep, samples=args.n0,
                                      seconds=sec))
-            for pl, meth in (("plain", cn.QUANTILE), ("plain grid-v1", old)):
+            for pl, meth in (("plain", cop.QUANTILE), ("plain grid-v1", old)):
                 rows.append(dict(case="theta0", family=fam, path=pl, stage="draws + weights", rep=rep,
                                  samples=args.n0,
                                  seconds=plain_draw(np.random.default_rng(SEED + fi), args.n0, th0, sd, meth)))
@@ -162,7 +163,7 @@ def main():
                         acc[st_] = acc.get(st_, 0.0) + sec
                 rows += [dict(case="nested", family=fam, path=path, stage=st_, rep=rep, samples=args.B * args.R,
                               seconds=sec) for st_, sec in acc.items()]
-            for pl, meth in (("plain", cn.QUANTILE), ("plain grid-v1", old)):
+            for pl, meth in (("plain", cop.QUANTILE), ("plain grid-v1", old)):
                 rng = np.random.default_rng(SEED + 10 + fi)
                 rows.append(dict(case="nested", family=fam, path=pl, stage="draws + weights", rep=rep,
                                  samples=args.B * args.R,
@@ -196,8 +197,8 @@ def write_summary(df, args, info, sinfo, comps):
          "closed-form log f (**the production path of every run, θ0, known, settings study and nested, since "
          "2026-11-17**); **plain** = plain grid draw at the same shapes (no weights; reference); **plain v1** = the "
          "same with 'grid-v1', the grid before 2026-11-17 (1/ν_L,R in [0.03, 0.45], lighter shapes drawn exactly). "
-         f"Target cells in every IS path use the current grid ('{cn.QUANTILE.name}', 1/ν_L,R in "
-         f"[{cn.QUANTILE.lo:g}, {cn.QUANTILE.hi:g}], {cn.QUANTILE.n} shape nodes, c = {cn.QUANTILE.c:g}).\n",
+         f"Target cells in every IS path use the current grid ('{cop.QUANTILE.name}', 1/ν_L,R in "
+         f"[{cop.QUANTILE.lo:g}, {cop.QUANTILE.hi:g}], {cop.QUANTILE.n} shape nodes, c = {cop.QUANTILE.c:g}).\n",
          "## Draws + weights per sample (µs)\n",
          "| case | family | samples | exact | table | grid (production) | plain draw | plain draw, v1 | exact / grid | "
          "grid − plain |",

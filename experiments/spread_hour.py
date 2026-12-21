@@ -29,7 +29,8 @@ off-diagonal / mean diagonal Delta^2 over zones, after averaging over targets. B
 (period.TEST_YEARS; the same draws for every target); one extra row leaves the COVID season-year (period.COVID_YEAR) out.
 
 Writes results/<DATASET>_spread_tracking/: hour_delta.parquet (resolution, estimator, target, series: delta2, delta,
-se, delta_no2020), hour_pooled.parquet, hour_synthetic.parquet, hour_noise.parquet, hour_summary.md.
+se, delta_no2020), hour_pooled.parquet, hour_synthetic.parquet, hour_noise.parquet, hour_year.parquet (per test season-year mean squared tracking
+error per resolution, estimator, target, series, with the noise variance), hour_summary.md.
 
 Run:  uv run python experiments/spread_hour.py [--boot 1000] [--syn 10]
 """
@@ -45,7 +46,7 @@ import scipy.special
 
 from experiments import bias_hour as nh
 from experiments import bias_hourblock as hb
-from experiments.tracking_common import fmt, make_report
+from experiments.tracking_common import fmt, make_report, year_delta2, year_gamma, year_rows
 from experiments import bias_tracking as nbt
 from experiments import spread_tracking as nst
 from experiments.dataset import NAME, PARAMS_DIR, TOTAL, ZONES, load_errors
@@ -176,8 +177,9 @@ def estimator_sets(days, Y_day, y_b, V_b, y_h, V_h, test_years=nbt.TEST_YEARS):
     return out
 
 
-def res_delta(days, sets, sel, truth=None, test_years=nbt.TEST_YEARS):
-    """Delta^2 (R, S, S) per (estimator, target) for one resolution; exact too if truth (n_targets, T, S) given."""
+def res_delta(days, sets, sel, truth=None, test_years=nbt.TEST_YEARS, yearly=None):
+    """Delta^2 (R, S, S) per (estimator, target) for one resolution; exact too if truth (n_targets, T, S) given.
+    yearly: list that receives (estimator, target, CP, NP, noise (S,)) of the point estimate (tracking_common.year_rows)."""
     Yn = len(test_years)
     fold = fold_index(days, test_years)
     d2, ex = {}, ({} if truth is not None else None)
@@ -202,9 +204,13 @@ def res_delta(days, sets, sel, truth=None, test_years=nbt.TEST_YEARS):
             gam = {sn: nbt.noise_acov(np.einsum("ry,yzwh->rzwh", sc, Gs), np.einsum("ry,yzwh->rzwh", sc, Cs))[2]
                    for sn, (Gs, Cs) in G.items()}
             noise = gam["own"][:, :, :, 0]
+            if yearly is not None and c == 0:
+                gy = {sn: year_gamma(Gs_) for sn, Gs_ in G.items()}
             for nm, (CP, NP, Wt, sn) in sums.items():
                 off = 0 if sn == "own" else S
                 acc[nm].append(nbt.delta2(sc, CP, NP, Wt, (noise, gam[sn][:, off:off + S, :S, :nbt.KW + 1]))[0])
+                if yearly is not None and c == 0:
+                    yearly.append((nm, k, CP, NP, np.diagonal(noise[0]), year_delta2(gy[sn], 0 if sn == "own" else S, CP, NP, Wt)))
         for nm in acc:
             d2[(nm, k)] = np.concatenate(acc[nm])
     return d2, ex
@@ -276,8 +282,12 @@ def main():
     sets = estimator_sets(days, Y_day, y_b, V_b, y_h, V_h)
     sel = make_sel(args.boot, np.random.default_rng(SEED))
     res = {}
+    yearly = {}
     for r_, n in (("block", NB), ("hour", H)):
-        res[r_] = (res_delta(days, sets[r_], sel)[0], n)
+        yearly[r_] = []
+        res[r_] = (res_delta(days, sets[r_], sel, yearly=yearly[r_])[0], n)
+    pd.concat([year_rows(CP, NP, nz, names, nbt.TEST_YEARS, dy, resolution=r_, estimator=nm, target=k)
+               for r_, v in yearly.items() for nm, k, CP, NP, nz, dy in v]).to_parquet(OUT / "hour_year.parquet")
 
     rows, prow = [], []
     for r_, (d2, n) in res.items():

@@ -52,12 +52,12 @@ import numpy as np
 import pandas as pd
 import scipy.stats
 
-from experiments import case118_nested as cn
 from experiments.case118_sampling import NU, SD_FRAC, Cache, Regions
 from experiments.dataset import season_steps
 from lmpsens.distributions import GaussianCopulaT, MvGaussian, _t_dnu_logpdf
 from lmpsens.estimators import score_function
 from lmpsens.matpower import PGLIB_TAG, pglib_case
+from lmpsens import estimators as lest
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "results" / "case118_sensitivity"
@@ -109,7 +109,7 @@ def band(S, fc, delta, r, batch=100_000, blk=None, rb=None, moments=None):
     `case118_nested.band` so both scripts report the same se. S (n, P) scores, fc (n, Q) centred statistics (times
     n/(n-1)), delta the reference change(s) (scalar or (P,)), r the correlation of the changes within the group.
     P <= 300 here, so the chi-square term is exact. Returns the dict of `case118_nested.band` with infl (n, Q)."""
-    return cn.band(lambda lo, hi: S[lo:hi], len(S), fc, np.broadcast_to(np.asarray(delta, float), (S.shape[1],)), r,
+    return lest.band(lambda lo, hi: S[lo:hi], len(S), fc, np.broadcast_to(np.asarray(delta, float), (S.shape[1],)), r,
                    batch=batch, return_infl=True, blk=blk, rb=rb, moments=moments)
 
 
@@ -347,7 +347,7 @@ def main():
         sigma = f.std(0, ddof=1)
         r["sigma"] = sigma
         groups = GROUPS if name == "tcopula" else GROUPS[:3]
-        UU = cn.score_moments(lambda lo, hi: S[lo:hi], n, fc, 100_000)  # once per model; sliced per group
+        UU = lest.score_moments(lambda lo, hi: S[lo:hi], n, fc, 100_000)  # once per model; sliced per group
         for corr_name, rr in corr_cases.items():
             for gname in groups:
                 rg = rr.get(gname, 0.0)

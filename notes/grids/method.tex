@@ -1,0 +1,503 @@
+% Section file, input by lmp_sensitivity.tex (Section~\ref{sec:grids}).
+% Facts come from the code and from results/{ny,texas2k}_nested/strata_A_ml*/summary.md, not from the earlier versions of these notes.
+
+\subsection{Method}
+\label{sec:grids-method}
+\label{sec:grids-setup}
+
+The \emph{model} is the joint distribution of the load errors at the buses of one grid, with parameter vector $\theta$ (Section~\ref{sec:grids-m-model}).
+$\theta_0$ is the parameter vector fitted to the historical errors.
+A price statistic is the expectation of a function of the capped price at one bus, over errors drawn from the model.
+The nested simulation estimates how each price statistic varies when $\theta$ varies over its range.
+The two grids are fitted and simulated separately.
+All errors are in MW, all prices in \$/MWh, and every error is the raw ISO error (actual $-$ ISO day-ahead forecast) unless it is marked as the error of the tracked forecast.
+
+\subsubsection{Data}
+\label{sec:grids-m-data}
+
+Table~\ref{tab:grids-m-data} lists the sources.
+Both datasets hold the hourly load forecast posted the morning before the operating day and the actual load.
+The error is $e = \text{actual} - \text{forecast}$ in MW at hour-beginning local time, per zone.
+Days with a daylight-saving change are dropped.
+Hours enter a fit only if the zone has a value at every hour of the block.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{p{2.3cm} p{5.6cm} p{5.6cm}}
+\toprule
+ & NYISO & ERCOT \\
+\midrule
+forecast & day-ahead load forecast issued about 07:30 on day $d-1$, lead 16.5 to 40.5 h & posting at about 07:30 on day $d-1$ of the archive NP3-565-CD, model flagged ``inuse'' \\
+actual & hourly integrated zone load & native load files \\
+zones & 11 zones and the NYISO total & 8 weather zones and the ERCOT total \\
+period & 2005-03-01 to 2026-02-28, season-years start in March & 2017-09-01 to 2026-08-31, season-years start in September \\
+cleaning & days with fewer than 20 hours dropped (43 zone days) & hours set missing if the value is missing, is $\le 0$ or is below 20\% of the zone-month median; 2021-02-09 to 2021-02-26 (Winter Storm Uri) excluded \\
+code & \texttt{data\_prep/nyiso\_download\_errors.py} & \texttt{data\_prep/ercot\_errors.py}, \texttt{ercot\_to\_parquet.py} \\
+\bottomrule
+\end{tabular}
+\caption{Data sources.}
+\label{tab:grids-m-data}
+\end{table}
+
+The error of a zone in a 4-hour block is standardised by the mean and sd (divisor $n$) of its own cell.
+A cell is one zone, one season-year and one 4-hour block (\texttt{experiments/families.standardised}).
+The zone sd of a cell is the sd (MW) of the zone's raw ISO error in the cell, and the zone sd fraction is the zone sd divided by the zone's mean load.
+The bias $b$ of a cell is its mean error divided by the zone sd, so it is in zone-sd units.
+The fits and ranges below use the summer (June to August) cell of hours 16 to 19.
+
+\subsubsection{Grids and OPF}
+\label{sec:grids-m-grids}
+
+Table~\ref{tab:grids-m-cases} describes the two network cases.
+The OPF is the DC-OPF of \texttt{lmpsens.dcopf.Network} (one Gurobi LP per sample, with only loads and bounds updated between solves).
+Its variables are generation, load shed (at most the load, priced at VOLL) and spill (cost 30 \$/MWh).
+The price is the dual of the bus balance, so a shed bus sets the price at VOLL.
+For speed, the runs use \texttt{lmpsens.monitored.MonitoredOPF}, the PTDF form with constraint generation over monitored lines.
+A solution is accepted when no unmonitored line carries more than its limit plus $10^{-6}$ MW, and otherwise the violating lines are added and the LP is solved again.
+A sample with more than 50 violating lines is solved on the full network.
+Every statistic uses the capped price $\min(\lambda, \mathrm{VOLL})$ (\texttt{dcopf.capped\_lmp}).
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{p{3.2cm} p{5.3cm} p{5.3cm}}
+\toprule
+ & New York & Texas \\
+\midrule
+case & UW PERFORM NY 2019 on-peak case & Texas2k Series25 summer-peak case at \texttt{mp.texas2k\_operating\_point()} \\
+buses, loaded buses & 1576, 1446 & 2751, 1165 \\
+zones & 11 & 8 (the area column of the case, 1 to 8) \\
+zone of a bus & sheet ``BUS SUB'' of \texttt{NYISO\_MOD2MAP.xlsx} (\texttt{data\_prep/ny\_zones.py}, file \texttt{bus\_zones.csv}) & area column of the case (\texttt{data\_prep/texas2k\_zones.py}); coordinates from \texttt{texas2k\_bus\_coords.py} \\
+generators & 411 of 649 units on; linear cost $c_1$ from 0 to 207 \$/MWh & merit-order commitment on net load plus a 4705 MW buffer; piecewise-linear cost with 4 segments; gas cost scaled so the median gas average cost at $P_{\max}$ is 26.5 \$/MWh \\
+renewables & in the case & wind capacity factor 0.272, solar 0.445 (ERCOT July to August, hour ending 17 to 20) \\
+load & case loads & 85.8 GW \\
+VOLL & 2000 \$/MWh & 5000 \$/MWh \\
+\bottomrule
+\end{tabular}
+\caption{The two network cases.}
+\label{tab:grids-m-cases}
+\end{table}
+
+The load of bus $i$ in the case is $D_i$ MW and the load of zone $z$ is $D_z = \sum_{i \in z} D_i$.
+The error at bus $i$ scales with $D_i$, so only buses with load carry error.
+
+\subsubsection{Error model}
+\label{sec:grids-m-model}
+\label{sec:grids-base}
+\label{sec:grids-families}
+
+The model is a Gaussian copula over the loaded buses of a grid, with a Jones--Faddy skew-$t$ marginal per zone.
+The marginal has tail exponents $\nu_L$ and $\nu_R$ with $1/\nu_{L,R} = 1/\nu \mp g/2$, and \texttt{copula.clip\_shape} keeps $1/\nu_L$ and $1/\nu_R$ in $[0.002, 0.45]$.
+At $g = 0$ it is the Student-$t$ with $\nu$ degrees of freedom.
+Table~\ref{tab:grids-m-params} defines the parameters.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l l l}
+\toprule
+symbol & name & unit \\
+\midrule
+$b_z$ & bias: mean error over the zone sd & zone-sd units \\
+$s_z$ & spread: bus sd as a fraction of bus load, $\mathrm{sd}_i = s_z D_i$ & fraction (parameter $\log s_z$) \\
+$1/\nu_z$ & tail: inverse degrees of freedom & none \\
+$g_z$ & skew: $1/\nu_R - 1/\nu_L$ & none \\
+$\rho$ & cross-zone correlation, a common shift $t$ of $\mathrm{logit}\,\beta_z$ & none \\
+$\mathrm{nug}$ & fraction of each bus's latent variance that is independent of other buses & none \\
+\bottomrule
+\end{tabular}
+\caption{Parameters of the model. The groups $b$, $s$, $1/\nu$ and $g$ are per zone.}
+\label{tab:grids-m-params}
+\end{table}
+
+\subsubsection{Zone fit}
+\texttt{experiments/zone\_fits.py} fits the marginal of each zone by maximum likelihood to the standardised raw ISO errors of the summer hours 16 to 19, all season-years pooled.
+It writes \texttt{results/tailfront\_fits/zone\_fits.parquet} and is run once per dataset.
+The free parameters are the location $\mu_z$, $\log \sigma_z$, $\log(\nu_z - 2)$ and $g_z$, where $\mu_z$ and $\sigma_z$ are the mean and sd of the standardised error under the fitted marginal.
+Nelder--Mead minimises the negative mean log-likelihood from the starts $(0, 0, \log 6, 0)$ and $(0, 0, \log 3, 0)$, with step tolerance $10^{-5}$, function tolerance $10^{-9}$ and at most 600 iterations.
+Each start is restarted once at its optimum, the better of the two is kept, and the objective is set to $10^{10}$ where $\nu_L \le 2$ or $\nu_R \le 2$.
+The fit has no randomness.
+$\mu_z$ and $\sigma_z$ stay near 0 and 1 because the errors are standardised per cell, and $\sigma_z$ reaches 1.216 in the Texas zone COAST.
+The bias $b_z$ is the pooled cell mean over the zone sd.
+The spread $s_z$ is solved by \texttt{experiments/buscorr.py} so that the simulated zone error has the observed zone sd fraction.
+
+\subsubsection{Error sample}
+The bus correlation $C_{ij}$ is defined in the next subsection.
+Draw $w \sim N(0, I)$ over the buses and set $z = M w$ with $M M^\top = R$, where $R_{ii} = 1$ and $R_{ij} = (1 - \mathrm{nug})\, C_{ij}$ for $i \ne j$.
+The sd of bus $i$ is $\mathrm{sd}_i = s_z D_i$, with $D_i$ its load share of the zone.
+The bus bias is $b_i = c_z b_z$ with $c_z = \mathrm{sd}_z / \sum_{i \in z} \mathrm{sd}_i$, so the mean error of the zone is $b_z$ zone sds.
+The error at bus $i$ in zone $z$ is
+\[
+e_i = \mathrm{sd}_i \Bigl( b_i + \mu_z + \sigma_z\, \frac{T_z(\Phi(z_i)) - m_z}{\mathrm{st}_z} \Bigr),
+\]
+with $\Phi$ the standard normal cdf, $T_z$ the skew-$t$ quantile function with $(\nu_z, g_z)$, and $m_z$ and $\mathrm{st}_z$ its mean and sd.
+Each sample is the error vector of one hour.
+
+\subsubsection{Bus correlation}
+$C_{ij} = k(d_{ij} / \ell)$ for buses in one zone, with $d_{ij}$ the chordal distance in km between the bus coordinates and $k$ the kernel of Table~\ref{tab:grids-m-corr}.
+For buses in different zones $A$ and $B$ it is multiplied by $\sqrt{\beta_A \beta_B}$, with a share $\beta_z \in [0, 1]$ per zone.
+At $\beta_z = 1$ the zone correlates with other zones as with itself, and at $\beta_z = 0$ it is uncorrelated with them.
+\texttt{experiments/buscorr.py --target summer1619} fits $\ell$ and $\beta_z$ at fixed nug by weighted least squares to the observed zone correlations (mean over season-years of the within-cell correlation, summer hours 16 to 19).
+Nug is unidentified, so it is a choice.
+The equal-fit range of nug is the set of nug values for which the fit, with $\ell$, $\beta_z$ and $s_z$ refitted, has $\Delta\chi^2 \le 1$ after scaling by $\chi^2/\mathrm{dof}$.
+Table~\ref{tab:grids-m-corr} gives the range and the chosen value.
+The chosen value is the \texttt{nug0} of \texttt{nug\_range.parquet}, which is the free fit 0.119 rounded to 0.12 for New York.
+For Texas the fit is flat in nug ($\chi^2$ 101.8 at 0 and 102.1 at 0.5), and the value 0.50 is a choice.
+The outputs are in \texttt{results/<case>\_buscorr\_frac\_s1619/} (\texttt{adopted.parquet}, \texttt{nug\_range.parquet}).
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l l r r r l}
+\toprule
+grid & kernel $k$ & $\ell$ (km) & nug & nug range & $\beta_z$ \\
+\midrule
+New York & exponential & 244.4 & 0.12 & $[0.01, 0.3]$ & 0.193 to 0.944 \\
+Texas & Mat\'ern 5/2 & 201.1 & 0.50 & $[0.01, 0.93]$ & 0.000 to 1.000 \\
+\bottomrule
+\end{tabular}
+\caption{Bus correlation at $\theta_0$ (variants \texttt{exp\_sharez\_nug} and \texttt{matern52\_sharez\_nug}).}
+\label{tab:grids-m-corr}
+\end{table}
+
+\subsubsection{Bias tracking}
+\label{sec:grids-m-tracking}
+
+Bias tracking estimates the bias of day $t$ from the errors up to day $t-2$ and measures how far the estimate is from the truth.
+\texttt{experiments/bias\_tracking.py} does this on daily series for each dataset, with outputs in \texttt{results/\{nyiso,ercot\}\_bias\_tracking}.
+It needs \texttt{results/<DATASET>\_distance} from \texttt{experiments/distance.py}.
+
+The daily series $y_t$ is the mean over day $t$ of the raw ISO error, divided by the sd of the hourly raw errors in that calendar month (rms over years).
+So $y_t$ is in zone-sd units of the raw ISO error, the units of $b$.
+The estimate $\hat a_t$ (\texttt{curve+ewma 14}) is the sum of two parts.
+The first is a seasonal curve: a regression of $y$ on a constant and $\cos(2\pi h \tau)$, $\sin(2\pi h \tau)$ for $h = 1, 2$, with $\tau = (\text{day of year} - 0.5)/365.25$, fitted on the days of the training years.
+The second is an exponentially weighted moving average, with half-life 14 days, of the departures $y - \text{curve}$ over days up to $t-2$.
+The tracked forecast is the ISO forecast plus $\hat a_t$ times the month sd, so its error is the raw ISO error minus that amount.
+
+The target is the daily bias $a_t = y_t - \varepsilon_t$, where $y_t$ is the daily mean error and $\varepsilon_t$ is the noise of that mean.
+$\Delta'$ is the rms error of $\hat a_t$ about $a_t$, in zone-sd units of the raw ISO error:
+\[
+\Delta'^2 = E(\hat a_t - a_t)^2 = \mathrm{MSE} - \mathrm{Var}(\varepsilon) + 2\,\mathrm{Cov}(\hat a_t, \varepsilon_t).
+\]
+MSE is the mean of $(\hat a_t - y_t)^2$ over the test zone-days.
+$\mathrm{Var}(\varepsilon)$ is the variance of the noise of $y_t$, and $\mathrm{Cov}(\hat a_t, \varepsilon_t)$ is taken over the same days.
+The covariance term is needed because $\varepsilon_t$ is autocorrelated across days.
+
+Each test year $Y$ uses only quantities fitted on the years before $Y$ (rolling origin).
+Test years are 2008 to 2025 for New York and 2020 to 2025 for Texas.
+The se is a bootstrap over test years (seed 20261201).
+
+Tracking is compared with a static model by the log score.
+The score is the mean log predictive density per zone-hour of the tracked-forecast error model, minus that of a static Student-$t$ with mean 0 and per-zone sd equal to the rms of the raw ISO error over all earlier season-years.
+It is computed on the test season-years 2010 to 2025 for New York (16) and 2022 to 2025 for Texas (4), paired by year, with the se over years.
+The tracked model scores higher by $+0.42 \pm 0.02$ per zone-hour in 16 of 16 years for New York and $+0.30 \pm 0.02$ in 4 of 4 for Texas (\texttt{results/\{nyiso,ercot\}\_forecast\_skill}).
+
+\subsubsection{Parameter ranges}
+\label{sec:grids-m-ranges}
+
+The ranges say how far $\theta$ may differ from $\theta_0$.
+Two laws are implemented and selected with \texttt{--theta-law yearly|tracker} (\texttt{lmpsens/zone\_theta.py}, functions \texttt{tracker\_law} and \texttt{apply\_law}).
+The tracker law is the reference for the paper.
+
+\subsubsection{Yearly law}
+The draw is $\theta = \theta_0 + \Delta F \xi$ for each parameter group.
+$\xi$ is a vector of independent standard normals, $\Delta$ is the diagonal matrix of the year-to-year change of the group (Table~\ref{tab:grids-delta}), and $F$ is a factor of the correlation of the group's changes across zones.
+For $\log s$, $1/\nu$ and $g$, $F F^\top = (1-r) I + r\, \mathbf{1}\mathbf{1}^\top$ with $r$ the between-zone correlation of the group's yearly change (Table~\ref{tab:grids-delta}).
+For the bias, $\Delta_b$ is the yearly bias range (row $b$ of Table~\ref{tab:grids-delta}, 0.2988 in New York and 0.4885 in Texas, in zone-sd units of the raw ISO error), and $\Delta^2 F F^\top$ is $\Delta_b^2 C$, with $C$ the observed zone correlation of the raw ISO errors (\texttt{results/<case>\_buscorr\_frac/pairs.parquet}).
+Within a zone, the draws of $\log s$ and of $b$ are correlated with the draw of $1/\nu$ through \texttt{--corr-pairs log\_s:inv\_nu,bias:inv\_nu} (the default for both grids), with the correlations of Table~\ref{tab:grids-delta}.
+The correlation $\rho$ moves by one common logit shift $t$ of the zone shares $\beta_z$.
+$t$ is set so that the change of the mean Fisher-$z$ of the zone pairs has sd $\Delta_{\bar z} = \Delta_\rho \sqrt{r + (1 - r)/P}$, with $r$ the correlation in the $\rho$ row of Table~\ref{tab:grids-delta} and $P$ the number of zone pairs (55 for New York, 28 for Texas).
+The nug draw is uniform on its equal-fit range, with $\Delta = (\text{hi} - \text{lo})/\sqrt{12}$.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l l r r r r}
+\toprule
+group & unit of $\Delta$ & $\Delta$ NY & $\Delta$ TX & $r$ NY & $r$ TX \\
+\midrule
+bias $b$ (scalar, pooled) & zone sd & 0.2988 & 0.4885 & -- & -- \\
+spread $\log s$ & log fraction & 0.1793 & 0.2039 & 0.0738 & 0.1685 \\
+correlation $\rho$ & Fisher $z$ per pair & 0.1126 & 0.1237 & 0.2912 & 0.01474 \\
+tail $1/\nu$ & none & 0.06011 & 0.06965 & 0.2908 & $-0.1049$ \\
+skew $g$ & none & 0.02391 & 0.04164 & 0.3517 & 0.1280 \\
+nug, range & none & \multicolumn{2}{c}{$[0.01, 0.3]$ and $[0.01, 0.93]$} & -- & -- \\
+nug, $\Delta$ & none & 0.08372 & 0.2656 & -- & -- \\
+corr.\ within a zone, $\log s$ with $1/\nu$ & none & -- & -- & $-0.458$ & $-0.376$ \\
+corr.\ within a zone, $b$ with $1/\nu$ & none & -- & -- & $-0.203$ & 0.101 \\
+\bottomrule
+\end{tabular}
+\caption{Yearly change $\Delta$ of each parameter group and the correlations $r$ of the changes, from \texttt{results/<iso>\_param\_table/uncertainty.parquet} and \texttt{tracking.parquet}.}
+\label{tab:grids-delta}
+\end{table}
+
+\subsubsection{Tracker law}
+The bias is centred at $\theta_{0,b}$ with a per-zone range $\Delta'_z$ (Table~\ref{tab:grids-m-tracker}), in zone-sd units of the raw ISO error.
+$\Delta'_z$ is the error of the \texttt{curve+ewma 14} tracker for the bias of the day (Section~\ref{sec:grids-m-tracking}), from \texttt{results/\{nyiso,ercot\}\_bias\_tracking/delta.parquet}.
+The centre stays at $\theta_{0,b}$ because the mean tracker prediction over the summer 16 to 19 rows matches the cell bias within 0.13 zone sd in every zone.
+The bias of the draw is $b_z = \theta_{0,b} + (\Delta'_z / \Delta_b)(b_z^{\text{yearly}} - \theta_{0,b})$, so the correlation structure of the yearly law is kept.
+The tracker law thus rescales the yearly bias direction by $\Delta'_z/\Delta_b$ in each zone.
+The spread, tail and skew are recentred.
+Each of $\log s$, $1/\nu$ and $g$ moves by (fit to the errors of the tracked forecast $-$ fit to the raw ISO errors), a shift measured in multiples of its yearly $\Delta$ (Table~\ref{tab:grids-delta}, so dimensionless), stored in \texttt{results/tracker\_range/\{ny,tx\}/shifts.parquet} (\texttt{experiments/tracker\_range.py shifts}).
+The $\Delta$ of these three groups stays yearly.
+The correlation $\rho$ and nug keep $\theta_0$ and their yearly $\Delta$, because their shift was not measured.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r l r}
+\toprule
+NY zone & $\Delta'$ & TX zone & $\Delta'$ \\
+\midrule
+CAPITL & 0.200 & COAST & 0.252 \\
+CENTRL & 0.219 & EAST & 0.354 \\
+DUNWOD & 0.161 & FWEST & 0.595 \\
+GENESE & 0.200 & NCENT & 0.223 \\
+HUDVL & 0.173 & NORTH & 0.541 \\
+LONGIL & 0.165 & SCENT & 0.187 \\
+MHKVL & 0.306 & SOUTH & 0.243 \\
+MILLWD & 0.142 & WEST & 0.363 \\
+NORTH & 0.394 & & \\
+NYC & 0.166 & & \\
+WEST & 0.185 & & \\
+\bottomrule
+\end{tabular}
+\caption{Per-zone bias range $\Delta'$ (zone-sd units) of the tracker law, from \texttt{results/tracker\_range/\{ny,tx\}/summary.md}.}
+\label{tab:grids-m-tracker}
+\end{table}
+
+\subsubsection{Price statistics}
+\label{sec:grids-m-prices}
+\label{sec:grids-updn}
+
+The statistics at a price bus $j$ with threshold $c_j$ use the capped price $\lambda_j = \min(\mathrm{LMP}_j, \mathrm{VOLL})$.
+They are $\E[\lambda_j]$, $P(\lambda_j > c_j)$, $\E[(\lambda_j - c_j)^+]$ and the tail mean $T_j = \E[\lambda_j \mid \lambda_j > c_j]$, plus the system quantity $P(\mathrm{shed})$, the probability that any load is shed.
+The threshold $c_j$ is the 0.9 quantile of the capped prices at bus $j$ of the centre run \texttt{mixbus\_T\_B2000\_ml}, a plain run with 2000 outer draws and no strata (Section~\ref{sec:grids-m-outer}), so $P(\lambda_j > c_j)$ is about 0.1 at that run.
+Table~\ref{tab:grids-m-bus} lists the buses and thresholds.
+Each grid has four price buses, chosen after ranking all buses by price susceptibility at $\theta_0$ (plain sample of $10^4$ draws per grid).
+In Texas, bus 7293 ranks first of 1878 price groups on mean rise and tail mean, 7337 and 6320 are the next ranked, and 7049 is an ordinary bus (rank 1055 to 1542) kept as contrast.
+In New York, 1486 and 1493 are the original case buses, 651 ranks first on mean rise and tail mean, and 818 ranks first on the rise of the 0.9 and 0.99 quantiles.
+The buses ranked next to 651 have prices correlated 0.993 to 1.000 with 1486, so they are not added.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l l r r r r}
+\toprule
+grid & & \multicolumn{4}{c}{price buses} \\
+\midrule
+New York & bus & 1486 & 1493 & 651 & 818 \\
+ & $c$ (\$/MWh) & 32.49 & 31.50 & 33.38 & 22.82 \\
+Texas & bus & 7293 & 7049 & 7337 & 6320 \\
+ & $c$ (\$/MWh) & 235.42 & 38.53 & 65.05 & 44.24 \\
+\bottomrule
+\end{tabular}
+\caption{Price buses and thresholds $c$.}
+\label{tab:grids-m-bus}
+\end{table}
+
+\subsubsection{Outer draws}
+\label{sec:grids-m-outer}
+
+The nested simulation draws $B$ parameter vectors $\theta_b$ and estimates each statistic $Q(\theta_b)$ by an inner sample.
+The outer draws are stratified (\texttt{lmpsens/outer\_strata.py}).
+Let $\xi$ be the standard normal vector from which $\theta_b$ is computed by the law of the previous subsections.
+The direction $u$ is a unit vector in $\xi$-space, fitted on a plain run (\texttt{combined\_direction}).
+First, the mean of the standardised statistics is regressed on the standardised parameters by ordinary least squares.
+Second, the coefficients are mapped to $\xi$ through the gradient of the parameters in $\xi$, and normalised.
+The statistics are $\E[\lambda]$ at the four buses, $P(\mathrm{shed})$ and the $T$ statistics, each standardised as (draw mean $-$ mean) over the nested sd.
+There are $K = 4$ strata $h$ of equal probability on $\tau = u \cdot \xi$, with cuts at the $N(0,1)$ quantiles 0.25, 0.5 and 0.75, and $\xi$ is drawn within its stratum (\texttt{stratified\_z}).
+The centre run \texttt{mixbus\_T\_B2000\_ml} (2000 outer draws without strata) sets the design (\texttt{experiments/size\_strata.py}, no OPF solves) in two steps.
+The inner size $R_h$ is set per stratum.
+For each $\E[\lambda]$ and $P(\mathrm{shed})$ statistic, take the size at which the median inner sd of the stratum's draws is 0.1 of that statistic's nested sd in the centre run.
+$R_h$ is the largest of these sizes over the statistics, and at least 50.
+The number of draws $n_h$ comes from the Neyman allocation with cost, $n_h \propto W_h S_h / \sqrt{R_h}$ with floor $\min(50, B/2K)$, where $W_h = 1/K$ and $S_h$ is the stratum sd of the draw means.
+The total number of outer draws $B = \sum_h n_h$ is the smallest $B$ among the candidates at which the predicted relative se is at most 0.02 for each nested mean and at most 0.05 for each nested sd.
+Here $B = 2000$.
+The weight of a draw in stratum $h$ is $W_h / n_h$.
+Table~\ref{tab:grids-m-strata} gives the design.
+With $v$ the index of the nested variant, the seeds are $[\text{seed}, 11, v]$ for $\theta$, $[\text{seed}, 31, v]$ for $\xi$ and $[\text{seed}, 32, v, i]$ for the inner sample of outer draw $i$.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l l r r r r}
+\toprule
+grid & & $h=0$ & $h=1$ & $h=2$ & $h=3$ \\
+\midrule
+New York & $n_h$ & 199 & 342 & 507 & 952 \\
+ & $R_h$ & 1024 & 948 & 992 & 1456 \\
+Texas & $n_h$ & 168 & 409 & 596 & 827 \\
+ & $R_h$ & 52 & 52 & 112 & 520 \\
+\bottomrule
+\end{tabular}
+\caption{Stratified outer design, $B = \sum_h n_h = 2000$ draws per grid.}
+\label{tab:grids-m-strata}
+\end{table}
+
+\subsubsection{Inner sampling}
+\label{sec:grids-m-inner}
+\label{sec:grids-is}
+
+The inner sample for draw $\theta_b$ is a shared importance design (\texttt{lmpsens/inner\_is.py}, target \texttt{mix\_bus}, \texttt{--is-alpha 0.5}).
+It has $n_0 = \mathrm{round}(\alpha R_h)$ rows from the model $p_{\theta_b}$ with $\alpha = 0.5$.
+It has $n_j = R_h - n_0$ further rows from a mixture $G_j$ for each price bus $j$, so $N = n_0 + \sum_j n_j$ rows in all.
+$G_j$ is a mixture of Student-$t$ components ($\nu = 4$, \texttt{--nu-q}) that covers the region where $\lambda_j > c_j$.
+The components are placed at $\theta_0$ by a scan.
+The scan solves one OPF along each of 1484 directions in New York and 1248 in Texas, at a distance of 5 sd (\texttt{MIX\_CMAX}), and the solution gives $\lambda$ at every bus.
+For each price bus $j$, the directions with $\lambda_j > c_j$ are kept.
+Along each kept direction, 4 bisection steps (\texttt{MIXB\_ITERS}) find the distance at which $\lambda_j$ crosses $c_j$.
+A component is centred at that crossing point, with scale 1 sd of the direction (\texttt{MIXB\_SC}).
+The component weights come from a pilot of 2000 draws at $\theta_0$ with equal weights (rng $[\text{seed}, 17, j]$).
+Each pilot draw with $\lambda_j > c_j$ has weight $w$ and indicator $f = 1$, and splits its weighted mass $w f$ among the components in proportion to each component's share of the mixture density at the draw.
+The new weights are the components' shares of the total mass, raised to a minimum weight (one EM step, \texttt{pilot\_weights}).
+The weight of row $x$ is $w = p_{\theta_b}(x) / Q_b(x)$ with $Q_b = (n_0\, p_{\theta_b} + \sum_j n_j G_j) / N$ (the deterministic mixture), so $w \le N / n_0$.
+The same $N$ rows and weights serve every statistic.
+Table~\ref{tab:grids-m-is} gives $n_0$ per stratum.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{l r r r r}
+\toprule
+grid & $h=0$ & $h=1$ & $h=2$ & $h=3$ \\
+\midrule
+New York, $n_0$ & 512 & 474 & 496 & 728 \\
+Texas, $n_0$ & 26 & 26 & 56 & 260 \\
+\bottomrule
+\end{tabular}
+\caption{Rows $n_0$ drawn from $p_{\theta_b}$ per stratum, with $\alpha = 0.5$ and four price buses.}
+\label{tab:grids-m-is}
+\end{table}
+
+\subsubsection{Nested estimators}
+\label{sec:grids-m-nested}
+\label{sec:grids-nestedsim}
+
+For outer draw $b$ and a statistic with indicator or value $f$, $\bar Q_b = \frac1N \sum_i w_i f(x_i)$ is the inner mean over the $N$ rows.
+Its inner variance is $V_b = N^{-2} \sum_s n_s \hat v_{b,s}$.
+The strata $s$ are the $n_0$ rows from $p_{\theta_b}$ and each block of $n_j$ rows from $G_j$, and $\hat v_{b,s}$ is the variance of $w f$ within stratum $s$ (ddof 1).
+The nested mean is $\sum_b (W_{h(b)}/n_{h(b)}) \bar Q_b$.
+The nested sd is $\sigma_{\text{dist}} = \sqrt{\max(\mathrm{Var}_b(\bar Q_b) - \overline{V_b}, 0)}$, where $\mathrm{Var}_b$ is the variance over draws weighted by $W_h/n_h$ and $\overline{V_b}$ is the mean of $V_b$ with the same weights.
+Subtracting $\overline{V_b}$ removes the variance of the inner estimates, so $\sigma_{\text{dist}}$ is the spread caused by $\theta$ alone.
+The se of the nested mean and of the nested sd are bootstrap standard errors, from 1000 resamples of the draws within strata (seed $[\text{seed}, 33]$).
+The summary also gives the 5th and 95th percentiles of $\bar Q_b$.
+
+The tail mean $T_b$ is a ratio of two weighted means, so it has a bias of order $1/R_h$.
+The estimate is corrected by the $k = 10$ jackknife (\texttt{--jk-groups 10}), and $V_b$ for $T$ is the jackknife variance.
+
+The crossover sample size is $n^* = \mathrm{Var}(f(x))/\sigma_{\text{dist}}^2$, with the single-sample variance at $\theta_0$.
+A plain sample of $n^*$ draws at $\theta_0$ has sampling variance equal to $\sigma_{\text{dist}}^2$ (\texttt{experiments/nstar\_grids.py}, no OPF solves).
+
+\subsubsection{Local sensitivity}
+\label{sec:grids-m-local}
+
+The local sensitivity $B$ is a heuristic first-order effect of the parameter uncertainty on a statistic at $\theta_0$.
+It ranks the parameter groups before a nested run.
+It is computed from the scores of the $\theta_0$ run with no further solves.
+With the gradient estimate $\hat g_k = \widehat{\mathrm{Cov}}(f, \partial_k \log p)$ and $\Sigma$ the covariance of the parameter changes, $\hat B^2 = \hat g^\top \Sigma \hat g - \mathrm{tr}(\Sigma \hat V_{\hat g})$.
+The trace term removes the sampling noise of $\hat g$, estimated with Hutchinson probes (seed 0).
+$B$ is not a standard deviation of the statistic.
+
+\subsubsection{Checks}
+\label{sec:grids-m-checks}
+
+Table~\ref{tab:grids-m-checks} names the test that validates each estimator against an exact value, and the tolerance.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{p{2.6cm} p{6.4cm} p{4.4cm}}
+\toprule
+what & test & compared with, tolerance \\
+\midrule
+nested mean and sd & \path{test_inner_is_validation::test_synthetic_nested_matches_exact}, \path{test_grid_cases::test_nested_toy_matches_exact_variance} & exact 1-D expectation; sd ratio 0.6 to 1.4, mean and variance within 4 se of Gauss--Hermite \\
+scores & \path{test_grid_cases::test_rho_score_matches_logpdf_derivative}, \path{test_nug_curve_scores}, \path{test_zone_bias_score_matches_logpdf_derivative}, \path{test_toy::test_score_matches_numerical_derivative} & finite differences; relative tolerance $10^{-5}$ ($\rho$) and $10^{-6}$ (bias) \\
+inner IS weights & \path{test_inner_is::test_mix_bus_is_draw_weights_mean_one_and_match_plain}, \path{test_mix_bus_counts} & weight mean 1 and $w \le N/n_0$; event probability and mean within 5 se of plain sampling; row counts exact \\
+reweighting & \path{test_outer_reweight} (\path{test_linear}, \path{test_quadratic}, \path{test_inner_noise_removed}), \path{test_toy::test_reweighting_recovers_target_expectation} & target expectation; inner-noise-removed sd within 0.05 of 3 \\
+stratified design & \path{test_outer_strata::test_stratified_mean_variance_matches_formula}, \path{test_neyman_cost_aware} & closed-form stratified mean (within 0.01) and variance (ratio within 0.1); Neyman split 200:100 \\
+tail-mean ratio bias & \path{test_grid_cases::test_jackknife_tail_removes_ratio_bias_and_v_matches} & jackknife bias below 0.25 of the raw bias; $V_b$ within 15\% of the variance of $T_b$ \\
+tracker law & \path{test_tracker_law::test_tracker_law_moments} & sd of each zone bias within 3\% of $\Delta'$, centre within 5 se, correlation unchanged to $10^{-8}$ \\
+bias-tracking error & \path{test_nyiso_bias_tracking::test_recovered_delta_matches_exact} & synthetic data with known $\Delta'$ (seeds 20261202 to 20261231); within 3 se $+$ 0.003 and within 10\% of the exact $\Delta'$ \\
+zone fit & \path{test_zone_fits::test_fit_recovers_parameters} & quantiles of the fitted and true distribution within 0.1 \\
+price cap & \path{test_grid_cases::test_recap_nested_uncapped_reproduces_saved_and_cap_lowers_mean} & uncapped reproduces the saved table; a cap at 40 \$/MWh gives $\bar Q \le$ raw \\
+\bottomrule
+\end{tabular}
+\caption{Tests of the estimators (under \texttt{tests/}), with the exact value and the tolerance.}
+\label{tab:grids-m-checks}
+\end{table}
+
+\subsubsection{Reproduction}
+\label{sec:grids-m-repro}
+
+Every command runs from the repository root under \texttt{(ulimit -v 10000000; \ldots)}, which caps the process at about 10 GB.
+The fits and tracking run first, for each dataset \texttt{nyiso} and \texttt{ercot}:
+\begin{verbatim}
+DATASET=<d> uv run python experiments/params.py
+DATASET=<d> uv run python experiments/param_table.py
+DATASET=<d> uv run python experiments/distance.py
+DATASET=<d> uv run python -m experiments.zone_fits
+DATASET=<d> uv run python -m experiments.bias_tracking
+DATASET=<d> uv run python -m experiments.tracker_range shifts
+uv run python experiments/buscorr.py --case ny texas2k --target summer1619 --frac
+uv run python experiments/buscorr.py --case ny texas2k --target summer1619 --adopt
+\end{verbatim}
+The \texttt{distance.py} step writes \texttt{results/<d>\_distance}, which \texttt{bias\_tracking} reads.
+
+The nested runs share these flags, written \texttt{COMMON}:
+\begin{verbatim}
+--family skewt --nested-variants all --tail-mean --inner-is
+--is-target mix_bus --is-alpha 0.5 --R 600 --n 100000
+--strata-K 4 --workers 6
+\end{verbatim}
+The centre run for each grid (\texttt{mixbus\_T\_B2000\_ml}, 2000 plain outer draws, no strata) sets the thresholds and the stratified design.
+For New York its command is
+\begin{verbatim}
+uv run python -m experiments.nested --case ny --seed 20261900
+  --family skewt --nested-variants all --tail-mean --inner-is
+  --is-target mix_bus --is-alpha 0.5 --B 2000 --R 600 --n 100000
+  --workers 6 --price-buses 1486,1493,651,818 --tag mixbus_T_B2000_ml
+\end{verbatim}
+and for Texas it uses \texttt{--case texas2k --seed 20261950 --price-buses 7293,7049,7337,6320}.
+The default \texttt{--B} is 100, so \texttt{--B 2000} is required.
+The results do not depend on the worker count, because the inner sample of outer draw $i$ is seeded by $[\text{seed}, 32, v, i]$ and the draws of $\theta$ are made before the workers start.
+The reference runs then use, for New York,
+\begin{verbatim}
+uv run python -m experiments.nested --case ny --seed 20261900 COMMON
+  --theta-law tracker --strata-from results/ny_nested/mixbus_T_B2000_ml
+  --strata-n 2000 --R-strata 1024,948,992,1456
+  --price-buses 1486,1493,651,818 --tag strata_A_ml_tracker
+\end{verbatim}
+and for Texas
+\begin{verbatim}
+uv run python -m experiments.nested --case texas2k --seed 20261950 COMMON
+  --theta-law tracker --strata-from results/texas2k_nested/mixbus_T_B2000_ml
+  --strata-n 2000 --R-strata 52,52,112,520
+  --price-buses 7293,7049,7337,6320 --save-inner
+  --tag strata_A_ml_inner_tracker
+\end{verbatim}
+The yearly law is the default \texttt{--theta-law}, with tags \texttt{strata\_A\_ml} (New York) and \texttt{strata\_A\_ml\_inner} (Texas).
+Table~\ref{tab:grids-m-runs} gives seeds, outputs and measured cost of the yearly runs, from their \texttt{summary.md}.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{p{4.2cm} p{4.6cm} p{4.6cm}}
+\toprule
+ & New York & Texas \\
+\midrule
+seed (\texttt{np.random.default\_rng}) & 20261900 & 20261950 \\
+seed of the monitored-line pilot & 20262900 & 20262950 \\
+output of the yearly run & \path{results/ny_nested/strata_A_ml} & \path{results/texas2k_nested/strata_A_ml_inner} \\
+output of the tracker run & \path{results/ny_nested/strata_A_ml_tracker} & \path{results/texas2k_nested/strata_A_ml_inner_tracker} \\
+$\theta_0$ run: samples, ms per solve & $10^5$, 3.47 & $10^5$, 10.84 \\
+inner solves & 6,042,620 & 1,316,990 \\
+LP solves of the nested stage & 6,261,847 & 1,564,842 \\
+nested stage (s, summed over workers) & 7299 & 7823.5 \\
+\bottomrule
+\end{tabular}
+\caption{Seeds, outputs and cost of the yearly-law reference runs.}
+\label{tab:grids-m-runs}
+\label{tab:grids-cost}
+\end{table}

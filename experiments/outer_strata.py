@@ -17,6 +17,9 @@ import pandas as pd
 from scipy import stats
 
 from lmpsens import outer_strata as os_
+from lmpsens import inner_is as iis
+from lmpsens import opfpool as opool
+from lmpsens import zone_theta as zth
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 OUT = ROOT / "results/ny_nested/outer_is"
@@ -148,6 +151,68 @@ def aggregate_partial(df, W, rng, nboot=200, **kw):
     return boot_stratified(df.V.to_numpy(), df.V_se.to_numpy(), df.stratum.to_numpy(), W, rng, nboot, **kw)
 
 
+def combined_direction(per, A, names, params=None):
+    """Unit latent direction u (D,) for stratifying several statistics at once, from a plain nested run: OLS of the mean over `names`
+    of the standardized per-draw statistics ((Qbar - mean) / between-draw sd net of inner noise, sd^2 = var(Qbar) - mean(s2 / R)) on the
+    standardized params (outer_direction.PARAMS), mapped to the latent as in outer_is.direction_fits: u proportional to A^T (beta / sd).
+    per: per-draw table of grid_cases.nested_runs (columns draw, q, Qbar, s2, R and params); A (P, D) from outer_is.latent_gradient.
+    A statistic whose net variance is <= 0 (between-draw spread not resolved above inner noise; its sd would be NaN) carries no
+    direction and is dropped with a warning; ValueError if none is left.
+    Returns u (D,), beta (P,) per pooled sd."""
+    import warnings
+    from experiments import outer_direction as od
+    params = od.PARAMS if params is None else params
+    rows = [per[per.q == q].sort_values("draw") for q in names]
+    Y = np.column_stack([d.Qbar.to_numpy() for d in rows])
+    s2R = np.column_stack([(d.s2 / d.R).to_numpy() for d in rows])
+    v = Y.var(0) - s2R.mean(0)
+    keep = v > 0
+    if not keep.any():
+        raise ValueError("combined_direction: no statistic has positive net variance var(Qbar) - mean(s2 / R)")
+    if not keep.all():
+        warnings.warn("combined_direction: dropped (net variance <= 0): " + ", ".join(
+            f"{q} ({v[i]:.3g})" for i, q in enumerate(names) if not keep[i]))
+    Ys = (Y[:, keep] - Y[:, keep].mean(0)) / np.sqrt(v[keep])
+    X0 = rows[0][params].to_numpy()
+    mu, sd = X0.mean(0), X0.std(0, ddof=1)
+    b = np.linalg.lstsq(np.column_stack([np.ones(len(X0)), (X0 - mu) / sd]), Ys.mean(1), rcond=None)[0]
+    g = A.T @ (b[1:] / sd)
+    return g / np.linalg.norm(g), b[1:]
+
+
+def strata_design(per, z, u, K, n, Rh, rows, floor=50):
+    """Equal-probability strata on s = u.z (K strata, cuts at N(0,1) quantiles j / K) and a cost-aware Neyman allocation of n draws:
+    n_h proportional to W_h S_h / sqrt(R_h) (os_.neyman with cost R_h; inner solves per draw are proportional to R_h), S_h the
+    compromise over the statistics `rows` of the within-stratum sd of Qbar normalized per statistic (S_qh / sum_h S_qh), from the
+    plain draws per with latent z (B, D). Returns cuts (K-1,) (probabilities), W (K,), nh (K,), S (len(rows), K)."""
+    cuts = np.arange(1, K) / K
+    h = os_.strata_of(z @ u, stats.norm.ppf(cuts))
+    Y = np.column_stack([per[per.q == q].sort_values("draw").Qbar.to_numpy() for q in rows])
+    S = np.array([[Y[h == j, i].std() for j in range(K)] for i in range(len(rows))])
+    W = os_.stratum_probs(stats.norm.ppf(cuts))
+    return cuts, W, os_.neyman(W, (S / S.sum(1, keepdims=True)).mean(0), n, cost=np.asarray(Rh, float), floor=floor), S
+
+
+def nested_strata_table(per, W, rng, nboot=1000, q=0.95):
+    """Stratified estimates of each statistic of a stratified nested run: per-draw table with columns q, Qbar, s2, R, stratum (and
+    group sums gP, gL, gN for tail means with inner IS: Qbar replaced by the k-group jackknife T_jk and se by sqrt(v_jk) (lmpsens.nested.tail_corrected; old files: half-sample 2 T - (T_h1 + T_h2) / 2); draws
+    with T undefined dropped, as there). boot_stratified with se = sqrt(s2 / R). Returns a DataFrame: q, draws, mean, sigma_dist,
+    q-quantile, each with its bootstrap se (resampling within strata)."""
+    from lmpsens import nested as lnest
+    out = []
+    for name, d in per.groupby("q", sort=False):
+        v, var = d.Qbar.to_numpy(), (d.s2 / d.R).to_numpy()
+        if name.startswith("T(") and lnest.tail_corrected(d) is not None:
+            v, var = lnest.tail_corrected(d)
+        ok = np.isfinite(v)
+        if not ok.any():  # tail mean undefined in every draw (threshold at VOLL: P(lambda > thr) = 0)
+            out.append(dict(q=name, draws=0, mean=np.nan, mean_se=np.nan, sigma_dist=np.nan, sigma_dist_se=np.nan, quantile=np.nan, quantile_se=np.nan))
+            continue
+        est, se = boot_stratified(v[ok], np.sqrt(var[ok]), d.stratum.to_numpy()[ok], W, rng, nboot, level=np.inf, q=q)
+        out.append(dict(q=name, draws=int(ok.sum()), mean=est[0], mean_se=se[0], sigma_dist=est[1], sigma_dist_se=se[1], quantile=est[3], quantile_se=se[3]))
+    return pd.DataFrame(out)
+
+
 IS_ALPHA = 0.2  # inner IS: weight of p_theta in the shedding-aimed mixture, setting "b" of inner_is_target
 IS_COLS = ["V", "V_se", "n_exc", "n_shed", "ess_frac", "V_h1", "V_h2"]
 
@@ -177,10 +242,10 @@ def run_is(pool, m, rc, ctx, z, mid, Rh, h, props, alpha, on_part=None):
     """Inner-IS counterpart of outer_is.run_method: draws z (n, D) with stratum labels h (n,) and inner sizes Rh (n_strata,), draw i from the
     shared mixture (inner_is_target.target_x, alpha) with rng [SEED, 14, mid, i]. Returns table (DataFrame of IS_COLS), P (n, 5), solves,
     nclip. on_part(table[:k], P[:k], solves) is called after each group of draws (2 x workers)."""
-    from experiments import grid_cases as gc
     from experiments import inner_is_target as tg
     from experiments import outer_is as eo
-    th = gc.zone_theta(np.random.default_rng([SEED, 10, mid]), m, rc, eo.GROUPS, len(z), latent=z)
+    from lmpsens import dcopf
+    th = zth.zone_theta(np.random.default_rng([SEED, 10, mid]), m, rc, eo.GROUPS, len(z), latent=z)
     P = eo.theta_params(th, m)
     rows, solves, g = [], 0, max(2 * ctx["workers"], 1)
     for R_ in np.unique(Rh):  # halves must keep every mixture component at an even count (equal halves, unbiased)
@@ -189,7 +254,7 @@ def run_is(pool, m, rc, ctx, z, mid, Rh, h, props, alpha, on_part=None):
         assert all(c_ % 2 == 0 for c_ in (n0, ns, R_ - n0 - ns)), f"R = {R_}: mixture counts {n0}, {ns}, {R_ - n0 - ns} must all be even"
     for lo in range(0, len(z), g):
         xs, ws, ss = zip(*[tg.target_x(m, th, i, np.random.default_rng([SEED, 14, mid, i]), int(Rh[h[i]]), props, alpha) for i in range(lo, min(lo + g, len(z)))])
-        lam = gc.solve_lam(pool, m, ctx["cols"], np.concatenate(xs))[0][:, 0]
+        lam = dcopf.capped_lmp(iis.solve_lam(pool, m, ctx["cols"], np.concatenate(xs))[0][:, 0], ctx.get("voll", np.inf))  # min(LMP, VOLL) $/MWh
         for l_, w_, s_ in zip(np.split(lam, np.cumsum([len(x) for x in xs])[:-1]), ws, ss):
             rows.append(is_draw_stats(l_, w_, s_, ctx["c0"]))
         solves += len(lam)
@@ -208,7 +273,7 @@ def run_strata(args, cuts, nh, R, seed_id, path, interleave=False, check_s=None,
     from experiments import outer_direction as od
     from experiments import outer_is as eo
     m, rc, spec, c, net = eo.setup()
-    D = gc.latent_dim(m, eo.GROUPS)
+    D = zth.latent_dim(m, eo.GROUPS)
     runs, c0s = zip(*[od.load_run(t) for t in ("nested_all_T_corr3", "nested_all_T_corr3_s2")])
     c0 = float(c0s[0])
     A, _ = eo.latent_gradient(m, rc)
@@ -219,21 +284,21 @@ def run_strata(args, cuts, nh, R, seed_id, path, interleave=False, check_s=None,
         assert np.abs(zp @ u - check_s).max() < 1e-6, "u does not reproduce the stored u_proj"
     z, h = stratified_z(np.random.default_rng([SEED, 11, seed_id]), u, cuts, nh, interleave)
     cols = np.array([int(np.flatnonzero(c.bus_ids == b)[0]) for b in spec["buses"]])
-    mon, pilot = gc.start_solver(net, c.pd, m, "monitored", spec["seed"])
-    pool = gc.make_pool("ny", args.workers, pilot["lines"])
-    ctx = dict(thr=np.array([40.0, 40.0]), cols=cols, workers=args.workers, c0=c0)
+    mon, pilot = opool.start_solver(net, c.pd, m, "monitored", spec["seed"])
+    pool = opool.make_pool(gc.pool_source("ny"), args.workers, pilot["lines"])
+    ctx = dict(thr=np.array([40.0, 40.0]), cols=cols, workers=args.workers, c0=c0, voll=net.voll)
     part = path.with_name(path.stem + "_partial.parquet")
     n, t1 = len(z), time.perf_counter()
 
     def on_part(V, SE, P, solves):
         k = len(V)
-        gc.write_atomic(pd.DataFrame(dict(draw=np.arange(k), stratum=h[:k], u_proj=z[:k] @ u, V=V, V_se=SE, **{p_: P[:, j] for j, p_ in enumerate(od.PARAMS)})), part)
+        opool.write_atomic(pd.DataFrame(dict(draw=np.arange(k), stratum=h[:k], u_proj=z[:k] @ u, V=V, V_se=SE, **{p_: P[:, j] for j, p_ in enumerate(od.PARAMS)})), part)
         el = time.perf_counter() - t1
         print(f"draws {k}/{n}, {solves} solves, {el:.0f} s, ETA {el * (n - k) / max(k, 1):.0f} s", flush=True)
 
     def on_part_is(tab, P, solves):
         k = len(tab)
-        gc.write_atomic(pd.DataFrame(dict(draw=np.arange(k), stratum=h[:k], u_proj=z[:k] @ u, **{c_: tab[c_].to_numpy() for c_ in IS_COLS},
+        opool.write_atomic(pd.DataFrame(dict(draw=np.arange(k), stratum=h[:k], u_proj=z[:k] @ u, **{c_: tab[c_].to_numpy() for c_ in IS_COLS},
                                          **{p_: P[:, j] for j, p_ in enumerate(od.PARAMS)})), part)
         el = time.perf_counter() - t1
         print(f"draws {k}/{n}, {solves} solves, {el:.0f} s, ETA {el * (n - k) / max(k, 1):.0f} s", flush=True)
@@ -246,30 +311,34 @@ def run_strata(args, cuts, nh, R, seed_id, path, interleave=False, check_s=None,
             t_s = time.perf_counter()
             cols = np.array([int(np.flatnonzero(c.bus_ids == 1486)[0])])  # the battery bus only (the plain path's ctx cols hold two buses)
             ctx["cols"] = cols
-            prop_a = gc.mix_bus_proposal(pool, m, mon.P, pilot["lines"], cols, np.array([c0]), iz.SEED, iz.ALPHA)
-            scan0 = gc.cmax_scan(pool, m, mon.P, pilot["lines"], cols)
-            p_shed = gc.mix_proposal(pool, m, mon.P, pilot["lines"], cols, np.array([tg.THR_SHED]), tg.SEED_T, iz.ALPHA, sc=gc.MIXB_SC, bus=0,
-                                     scan_iters=gc.MIXB_ITERS, scan0=scan0)
+            prop_a = iis.mix_bus_proposal(pool, m, mon.P, pilot["lines"], cols, np.array([c0]), iz.SEED, iz.ALPHA)
+            scan0 = iis.cmax_scan(pool, m, mon.P, pilot["lines"], cols)
+            p_shed = iis.mix_proposal(pool, m, mon.P, pilot["lines"], cols, np.array([tg.THR_SHED]), tg.SEED_T, iz.ALPHA, sc=iis.MIXB_SC, bus=0,
+                                     scan_iters=iis.MIXB_ITERS, scan0=scan0)
             n_scan = prop_a["n_scan"] + prop_a["n_pilot"] + p_shed["n_scan"] + p_shed["n_pilot"]
             t_prop = time.perf_counter() - t_s
             print(f"proposals built in {t_prop:.0f} s ({n_scan} scan and pilot solves, listed separately from the draw solves)", flush=True)
             t1 = time.perf_counter()
             tab_is, P, solves, nclip = run_is(pool, m, rc, ctx, z, seed_id, Rs, h, [p_shed, prop_a["props"][0]], args.is_alpha, on_part=on_part_is)
             n_draw, solves = solves, solves + n_scan
-            gc.write_atomic(pd.DataFrame(dict(draw=np.arange(n), stratum=h, u_proj=z @ u, **{c_: tab_is[c_].to_numpy() for c_ in IS_COLS},
+            opool.write_atomic(pd.DataFrame(dict(draw=np.arange(n), stratum=h, u_proj=z @ u, **{c_: tab_is[c_].to_numpy() for c_ in IS_COLS},
                                              **{p_: P[:, j] for j, p_ in enumerate(od.PARAMS)})), part)
     finally:
         pool.terminate()
     wall = time.perf_counter() - t1
     part.replace(path)
-    return dict(table=pd.read_parquet(path), solves=solves, wall=wall, u=u, c0=c0, eo=eo, h=h, z=z, nclip=nclip, split=None if Rs is None else (n_draw, n_scan, t_prop))
+    return dict(table=pd.read_parquet(path), solves=solves, wall=wall, u=u, c0=c0, eo=eo, h=h, z=z, nclip=nclip, split=None if Rs is None else (n_draw, n_scan, t_prop), voll=net.voll)
 
 
 def boot_stratified(v, se, h, W, rng, nboot, level=60.0, q=0.95, return_boot=False):
     """(est (4,), se (4,)) of E[V], sigma_dist, P(V > level), q-quantile with weights W_h / n_h; bootstrap resamples within strata.
+    v, se, h are the draws where the statistic is defined (a tail mean T undefined in a draw is dropped); NaN results if some stratum has none.
     return_boot=True: (est, se, boot (nboot, 4))."""
     from lmpsens import outer_is as oi
-    nh = np.bincount(h)
+    nh = np.bincount(h, minlength=len(W))
+    if (nh == 0).any():  # a stratum without a usable draw: the stratified mean is undefined
+        nan = np.full(4, np.nan)
+        return (nan, nan, np.full((nboot, 4), np.nan)) if return_boot else (nan, nan)
     w = (W / nh)[h]
     f = lambda t: np.array([t[0], np.sqrt(max(t[1], 0)), t[2], t[3]])  # noqa: E731
     est = f(oi.targets(v, se, w, level, q))
@@ -322,11 +391,13 @@ def stored_run(path):
     """run_strata-like dict from an existing production parquet (read only) and the run line of its .md (solves, wall, workers,
     rho clipped draws); c0 from outer_direction.load_run as in run_strata. No solves."""
     import re
+    from experiments import battery_threshold as bt
     from experiments import outer_direction as od
     md = path.with_suffix(".md").read_text()
     m_ = re.search(r"OPF solves (\d+), wall time of the OPF run (\d+) s, workers (\d+), rho clipped draws (\d+)", md)
-    return dict(table=pd.read_parquet(path), solves=int(m_[1]), wall=float(m_[2]), workers=int(m_[3]), nclip=int(m_[4]),
-                c0=float(od.load_run("nested_all_T_corr3")[1]))
+    sp = re.search(r"Of the solves, (\d+) are draw solves .*? (\d+) scan and pilot solves for the proposals \(built in (\d+) s", md)
+    return dict(split=None if sp is None else tuple(int(x) for x in sp.groups()), table=pd.read_parquet(path), solves=int(m_[1]), wall=float(m_[2]), workers=int(m_[3]), nclip=int(m_[4]),
+                c0=float(od.load_run("nested_all_T_corr3")[1]), voll=bt.NY_VOLL)
 
 
 def prod(args):
@@ -353,20 +424,25 @@ def prod(args):
     nboot = 1000
     rb = np.random.default_rng([SEED, 23])
     est, sest, boot = aggregate_partial(t, W, rb, nboot, return_boot=True)
-    ref, ref_se = eo.boot_table(v, se, np.zeros(len(v)), rb, nboot)
+    pc = OUT / "draws_plain_capped.parquet"  # same draws, V with min(LMP, VOLL) (outer_is.py --plain-capped); Neyman allocation stays on the uncapped pilot
+    vc, sec = (lambda q: (q.V.values, q.V_se.values))(pd.read_parquet(pc)) if pc.exists() else (v, se)
+    ref, ref_se = eo.boot_table(vc, sec, np.zeros(len(vc)), rb, nboot)
     zs = (est - ref) / np.hypot(sest, ref_se)
     # n* as battery_threshold.decision_stats: n0 x variance of V0 over theta0 resamples, over sigma_dist^2; interval from the sigma_dist bootstrap
-    t0 = pd.read_parquet(ROOT / "results/ny_nested/nested_all_T_corr3/samples.parquet", columns=["lmp_1486"]).lmp_1486.to_numpy()
+    t0 = np.minimum(pd.read_parquet(ROOT / "results/ny_nested/nested_all_T_corr3/samples.parquet", columns=["lmp_1486"]).lmp_1486.to_numpy(),
+                    r["voll"])  # theta0 samples capped at VOLL as the stratified V
     r0 = np.random.default_rng([SEED, 24])
     V0 = np.array([bt.revenue_curve(x, np.ones(len(x)), np.array([r["c0"]]))[0] for x in (t0[r0.integers(0, len(t0), len(t0))] for _ in range(nboot // 5))])
     v1 = len(t0) * V0.var(ddof=1)
+    V0pt = bt.revenue_curve(t0, np.ones(len(t0)), np.array([r["c0"]]))[0]  # keep-vs-commit flip point K = V0 at theta0 (capped)
+    keep = boot_stratified(t.V.to_numpy(), t.V_se.to_numpy(), t.stratum.to_numpy(), W, np.random.default_rng([SEED, 25]), nboot, level=V0pt)  # share V(theta) > K
     nstar, ci = v1 / est[1] ** 2, np.quantile(v1 / np.maximum(boot[:, 1], 1e-9) ** 2, [0.05, 0.95])
     h = t.stratum.to_numpy()
     L = [f"# Production stratified run {args.tag} (NY nested, V at bus 1486, $/day per MWh)", "",
          f"K = {args.K} equal-probability strata on s = u.z (cuts at N(0,1) quantiles {cuts.tolist()}), Neyman allocation on the sd(V) of the 1000 plain draws: "
          f"n_h = {list(map(int, nh))} ({len(t)} draws), " + (f"R = {args.R} inner samples per draw" if Rs is None else
          f"inner importance sampling (setting b of inner_is_target: alpha p_theta + 0.7 (1 - alpha) G_shed + 0.3 (1 - alpha) G_c0, alpha = {args.is_alpha:g}, "
-         f"weights from the full mixture) with R_h = {Rs.tolist()} inner samples per draw in stratum h, rng [SEED, 14, {SEED_PROD}, draw]; V_se is the delta-method se, "
+         f"weights from the full mixture; V from the capped price min(λ, VOLL = {r.get('voll', float('nan')):g} $/MWh), the plain reference is capped too if draws_plain_capped.parquet exists) with R_h = {Rs.tolist()} inner samples per draw in stratum h, rng [SEED, 14, {SEED_PROD}, draw]; V_se is the delta-method se, "
          f"V_h1 / V_h2 in the parquet are V from the two halves of the inner samples") + f", draws ordered by interleave_order. Seeds: SEED = {SEED}, "
          f"streams [SEED, 10/11/12/13/14, {SEED_PROD}] (14 only with inner IS), bootstrap [SEED, 23], theta0 resamples [SEED, 24]. Floor shares per stratum: "
          + ", ".join(f"{(t.V[h == j] < FLOOR).mean():.2f}" for j in range(args.K)) + ".", "",
@@ -377,10 +453,79 @@ def prod(args):
          "(sigma_dist is net of inner noise)." if Rs is None else "The inner sizes differ from the reference's R = 250, so the 1/R bias of V differs by stratum (see V_h1, V_h2)."), "",
          f"n* = Var(one theta0 sample of the estimator input) / sigma_dist^2 = {v1:.4g} / {est[1] ** 2:.4g} = {nstar:.0f} (5-95% interval {ci[0]:.0f} to {ci[1]:.0f}, "
          f"from the sigma_dist bootstrap only; {nboot // 5} theta0 resamples, n0 = {len(t0)}, c0 = {r['c0']:.2f} $/MWh; same definition as battery_threshold.decision_stats).", "",
+         f"Keep vs commit at K = V0 = {V0pt:.2f} $/day per MWh (theta0, capped at VOLL = {r['voll']:g} $/MWh, c0 = {r['c0']:.2f}): share of draws with V > K (keep preferred) = "
+         f"{keep[0][2]:.4f} +- {keep[1][2]:.4f} (stratum weights, bootstrap within strata, stream [SEED, 25]; V is not corrected for inner noise).", "",
          f"OPF solves {r['solves']}, wall time of the OPF run {r['wall']:.0f} s, workers {r.get('workers', args.workers)}, rho clipped draws {r['nclip']}."
          + ("" if r.get("split") is None else f" Of the solves, {r['split'][0]} are draw solves (the wall time) and {r['split'][1]} scan and pilot solves for the proposals "
             f"(built in {r['split'][2]:.0f} s, not in the wall time).")]
     (OUT / f"strata_{args.tag}.md").write_text("\n".join(L) + "\n")
+    print("\n".join(L))
+
+
+SEED_REV = 26  # reversal table bootstrap stream [SEED, 26]
+SIMEX_K = np.array([0.5, 1.0, 1.5, 2.0])
+
+
+def keep_shares(v, se, w, Ks):
+    """(len(Ks), 5) weighted shares for thresholds Ks (nk,): V > K (naive), clearly keep (V - K > 2 se), clearly sell (V - K < -2 se),
+    within noise, and the SIMEX noise-corrected P(V > K). v, se, w are (n,), w sums to 1 (stratum weights W_h / n_h).
+    SIMEX: P_k = sum_i w_i Phi((v_i - K) / (sqrt(k) se_i)) is P(V + sqrt(k) se Z > K) for added noise k se^2 (exact over Z);
+    quadratic in k fitted on k = 0.5..2 and evaluated at k = -1 (inner noise removed), clipped to [0, 1]."""
+    d = v[None, :] - Ks[:, None]
+    se = np.maximum(se, 1e-9)
+    naive, keep, sell = ((d > 0) @ w), ((d > 2 * se) @ w), ((d < -2 * se) @ w)
+    pk = np.stack([(stats.norm.cdf(d / (np.sqrt(k) * se)) @ w) for k in SIMEX_K], 1)  # (nk, 4)
+    cf = np.polynomial.polynomial.polyfit(SIMEX_K, pk.T, 2)  # (3, nk)
+    corr = np.clip(cf[0] - cf[1] + cf[2], 0, 1)
+    return np.stack([naive, keep, sell, 1 - keep - sell, corr], 1)
+
+
+def reversal_table(v, se, h, W, Ks, V0, rng, nboot=500):
+    """Tidy DataFrame, one row per K (Ks (nk,)): naive keep share, clearly keep / sell / within noise, corrected P(V > K) and the reversal
+    shares relative to the fitted choice (sell if K > V0, keep if K <= V0): naive, and corrected; each with a bootstrap se (resampling
+    draws within strata, nboot resamples). v, se are (n,) per-draw V and inner se, h (n,) stratum index, W (H,) stratum probabilities."""
+    nh = np.bincount(h)
+    w = (W / nh)[h]
+    pools = [np.flatnonzero(h == j) for j in range(len(nh))]
+    sign = np.where(Ks > V0, 1.0, -1.0)  # reversal share = P(V > K) if the fitted choice is sell, else 1 - P(V > K)
+    f = lambda i: keep_shares(v[i], se[i], w[i], Ks)  # noqa: E731
+    est = f(np.arange(len(v)))
+    b = np.array([f(np.concatenate([p[rng.integers(0, len(p), len(p))] for p in pools])) for _ in range(nboot)])  # (nboot, nk, 5)
+    rev = lambda x: np.where(sign > 0, x, 1 - x)  # noqa: E731
+    cols = ["naive_keep", "clear_keep", "clear_sell", "within_noise", "corr_keep"]
+    out = pd.DataFrame(dict(K=Ks, fitted_choice=np.where(sign > 0, "sell", "keep"), rev_naive=rev(est[:, 0]), rev_naive_se=b[:, :, 0].std(0, ddof=1),
+                            rev_corr=rev(est[:, 4]), rev_corr_se=b[:, :, 4].std(0, ddof=1)))
+    for j, c in enumerate(cols):
+        out[c], out[c + "_se"] = est[:, j], b[:, :, j].std(0, ddof=1)
+    return out
+
+
+def reversal(args):
+    """Write results/ny_nested/outer_is/reversal.md and .parquet from strata_<tag>.parquet (no solves)."""
+    t = pd.read_parquet(OUT / f"strata_{args.tag}.parquet")
+    h, v, se = t.stratum.to_numpy(), t.V.to_numpy(), t.V_se.to_numpy()
+    W = os_.stratum_probs(stats.norm.ppf(np.arange(1, args.K) / args.K))
+    V0 = args.V0
+    Ks = np.unique(np.append(np.arange(20, 90.01, 2.5), V0))
+    tab = reversal_table(v, se, h, W, Ks, V0, np.random.default_rng([SEED, SEED_REV]))
+    tab.to_parquet(OUT / "reversal.parquet")
+    wn = (W / np.bincount(h))[h]
+    est, sest = boot_stratified(v, se, h, W, np.random.default_rng([SEED, 23]), 500)[:2]
+    q = [np.interp(a, np.cumsum(wn[o := np.argsort(se)]) - wn[o] / 2, se[o]) for a in (0.25, 0.5, 0.75)]
+    f = lambda x, e: f"{x:.3f} +- {e:.3f}"  # noqa: E731
+    L = [f"# Decision reversal from parameter uncertainty, NY battery at bus 1486 (units: V, K in $/day per MWh; prices capped at VOLL)", "",
+         f"Source: strata_{args.tag}.parquet ({len(t)} draws, strata weights W = {np.round(W, 3).tolist()}, every share uses weights W_h / n_h). Fitted choice: "
+         f"V0 = {V0:g} (capped, theta0) from the strata_{args.tag}.md; sell if K > V0, keep if K <= V0. Bootstrap within strata, {500} resamples, seed stream "
+         f"[{SEED}, {SEED_REV}]. V is not itself noise-free: se_in is the per-draw delta-method inner se.", "",
+         f"sigma_dist = {est[1]:.2f} +- {sest[1]:.2f} (inner variance already removed: outer_is.sigma_dist2 subtracts the weighted mean se^2). "
+         f"Weighted quartiles of se_in: {q[0]:.2f} / {q[1]:.2f} / {q[2]:.2f}; weighted mean se_in^2 = {np.sum(wn * se ** 2):.2f} vs sigma_dist^2 = {est[1] ** 2:.1f}.", "",
+         "Columns: naive = share V_hat > K; clear keep / clear sell = |V_hat - K| > 2 se_in on that side; within = rest; corrected = SIMEX (quadratic in added "
+         "noise k se^2, k = 0.5..2, evaluated at k = -1) estimate of P(V > K); reversal = share of parameter draws whose better choice differs from the fitted one.", "",
+         "| K | fitted | naive keep | clear keep | clear sell | within noise | corrected P(V>K) | reversal naive | reversal corrected |", "|---|---|---|---|---|---|---|---|---|"]
+    for r in tab.itertuples():
+        L.append(f"| {r.K:.2f} | {r.fitted_choice} | {f(r.naive_keep, r.naive_keep_se)} | {f(r.clear_keep, r.clear_keep_se)} | {f(r.clear_sell, r.clear_sell_se)} | "
+                 f"{f(r.within_noise, r.within_noise_se)} | {f(r.corr_keep, r.corr_keep_se)} | {f(r.rev_naive, r.rev_naive_se)} | {f(r.rev_corr, r.rev_corr_se)} |")
+    (OUT / "reversal.md").write_text("\n".join(L) + "\n")
     print("\n".join(L))
 
 
@@ -395,9 +540,14 @@ def main():
     ap.add_argument("--R", type=int, default=100)
     ap.add_argument("--tag", default="K4_R100")
     ap.add_argument("--R-strata", default=None, help="with --prod: comma-separated inner sizes per stratum, e.g. 100,100,100,300; switches the inner samples to importance sampling (--is-alpha)")
+    ap.add_argument("--reversal", action="store_true", help="reversal table from strata_<tag>.parquet (--tag IS_R300top, --V0), no solves")
+    ap.add_argument("--V0", type=float, default=39.78)
     ap.add_argument("--is-alpha", type=float, default=IS_ALPHA)
     ap.add_argument("--summarize-only", action="store_true", help="with --prod: rewrite strata_<tag>.md from the existing parquet (no solves)")
     args = ap.parse_args()
+    if args.reversal:
+        reversal(args)
+        return
     if args.prod:
         prod(args)
         return

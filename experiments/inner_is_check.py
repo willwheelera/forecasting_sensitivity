@@ -11,6 +11,11 @@ import numpy as np
 import pandas as pd
 
 from experiments import grid_cases as gc
+from experiments import is_prod as isp
+from experiments import nested as nest
+from lmpsens import nested as lnest
+from lmpsens import opfpool as opool
+from lmpsens import zone_theta as zth
 
 
 def theta_set(m, rc, seed):
@@ -22,10 +27,10 @@ def theta_set(m, rc, seed):
     d = rc["delta"]["bias"]
     base["b_zone"][1] += 2 * d
     base["b_zone"][2] -= 2 * d
-    sp = gc.zone_theta(np.random.default_rng([seed, 11, gc.VARIANT_IDS.index("spread")]), m, rc, ("spread",), 100)
+    sp = zth.zone_theta(np.random.default_rng([seed, 11, nest.VARIANT_IDS.index("spread")]), m, rc, ("spread",), 100)
     j = int(np.argmax(sp["log_s"].mean(1)))
     base["log_s"][3] = sp["log_s"][j]
-    al = gc.zone_theta(np.random.default_rng([seed, 11, gc.VARIANT_IDS.index("all")]), m, rc, gc.NESTED_GROUPS, 1)
+    al = zth.zone_theta(np.random.default_rng([seed, 11, nest.VARIANT_IDS.index("all")]), m, rc, nest.NESTED_GROUPS, 1)
     for k_ in base:
         base[k_][4] = al[k_][0]
     return base, ["theta0", "bias +2D", "bias -2D", f"spread (draw {j})", "random (all, draw 0)"]
@@ -35,21 +40,21 @@ def run(args):
     spec = gc.CASES[args.case]
     seed = spec["seed"]
     c, net, zone_all = gc.load_network(args.case)
-    m, rc, ks, dirs = gc.band_setup(args.case, args.family, c, zone_all)
+    m, rc, ks, dirs = nest.band_setup(args.case, args.family, c, zone_all)
     cols = np.array([int(np.flatnonzero(c.bus_ids == b)[0]) for b in spec["buses"]])
     args.ref_tag = args.ref_tag or {"ny": "nested_all_T_corr3", "texas2k": "nested_all_T2"}[args.case]  # current theta0 run per case
     ref = pd.read_parquet(gc.ROOT / "results" / f"{args.case}_nested" / args.ref_tag / "samples.parquet")
     thr = np.array([ref[f"lmp_{b}"].quantile(0.9) for b in spec["buses"]])  # as nested_main: 0.9 quantile at theta0
-    mon, pilot = gc.start_solver(net, c.pd, m, "monitored", seed)
-    pool = gc.make_pool(args.case, args.workers, pilot["lines"])
-    prop = gc.shed_proposal(net, c.pd, m["loaded"], m, seed)
+    mon, pilot = opool.start_solver(net, c.pd, m, "monitored", seed)
+    pool = opool.make_pool(gc.pool_source(args.case), args.workers, pilot["lines"])
+    prop = isp.shed_proposal(net, c.pd, m["loaded"], m, seed)
     n_scan = prop["n_scan"] + prop["n_sys"] + prop["n_cond"]
     lb_ = lambda k_: ref[k_].to_numpy()  # noqa: E731
-    Fref = gc.statistic_matrix(np.column_stack([lb_(f"lmp_{b}") for b in spec["buses"]]), lb_("shed_mw"),
+    Fref = lnest.statistic_matrix(np.column_stack([lb_(f"lmp_{b}") for b in spec["buses"]]), lb_("shed_mw"),
                                lb_(f"lmp_up_{spec['buses'][0]}"), lb_(f"lmp_dn_{spec['buses'][0]}"), thr, excess=True)
     ist = dict(prop=prop, alpha=args.is_alpha, ref=Fref.mean(0))
     th, labels = theta_set(m, rc, seed)
-    groups = gc.NESTED_GROUPS
+    groups = nest.NESTED_GROUPS
     L = len(thr)
     q = dict(E=0, P=L, shed=2 * L)
     rows, t_tot = [], time.perf_counter()
@@ -57,11 +62,11 @@ def run(args):
         for j, lab in enumerate(labels):
             thj = lambda r: {k_: np.repeat(v[j:j + 1], r, 0) for k_, v in th.items()}  # noqa: E731
             t0 = time.perf_counter()
-            Qp, S2p, sp_ = gc.nested_inner(pool, m, thj(args.plain_reps), groups, [seed, 21, j], args.R_plain, thr, m["loaded"], cols,
+            Qp, S2p, sp_ = nest.nested_inner(pool, m, thj(args.plain_reps), groups, [seed, 21, j], args.R_plain, thr, m["loaded"], cols,
                                            max(2 * args.workers, 1))
             tp = time.perf_counter() - t0
             t0 = time.perf_counter()
-            Qi, S2i, si_, ex = gc.nested_inner(pool, m, thj(args.is_reps), groups, [seed, 22, j], args.R, thr, m["loaded"], cols,
+            Qi, S2i, si_, ex = nest.nested_inner(pool, m, thj(args.is_reps), groups, [seed, 22, j], args.R, thr, m["loaded"], cols,
                                                max(2 * args.workers, 1), ist=ist)
             ti = time.perf_counter() - t0
             for name, qi in q.items():

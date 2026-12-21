@@ -30,6 +30,12 @@ from experiments import inner_se_check as ic
 from experiments import outer_direction as od
 from experiments import outer_is as eo
 from experiments import outer_sizing as osz
+from experiments import nested as nest
+from lmpsens import copula as cop
+from lmpsens import inner_is as iis
+from lmpsens import nested as lnest
+from lmpsens import opfpool as opool
+from lmpsens import zone_theta as zth
 
 SEED = 20263000
 RUN_SEEDS = (20261900, 20261901)  # nested_all_T_corr3, _s2 (variant 'all', id 4)
@@ -48,7 +54,7 @@ def pick_draws(lmp, c0, score, n):
 
 def thetas(m, rc):
     """th dict of the 200 pooled draws (run 1 then run 2, as outer_sizing.load_inner) and max |params - stored|."""
-    ths = [gc.zone_theta(np.random.default_rng([s, 11, gc.VARIANT_IDS.index("all")]), m, rc, eo.GROUPS, 100) for s in RUN_SEEDS]
+    ths = [zth.zone_theta(np.random.default_rng([s, 11, nest.VARIANT_IDS.index("all")]), m, rc, eo.GROUPS, 100) for s in RUN_SEEDS]
     th = {k: np.concatenate([t[k] for t in ths]) for k in ths[0]}
     stored = pd.concat([od.load_run(t)[0].sort_values("draw") for t in osz.TAGS])[od.PARAMS].to_numpy()
     return th, float(np.abs(eo.theta_params(th, m) - stored).max())
@@ -56,21 +62,21 @@ def thetas(m, rc):
 
 def draw_model(m, th, d):
     """(mi, mod, tab) of draw d as in nested_inner."""
-    mi = gc.theta_corr(m, th, d)
-    mod = gc.theta_model(mi, th, d)
-    return mi, mod, gc.cn.shape_table(mod[2], mod[3])
+    mi = zth.theta_corr(m, th, d)
+    mod = zth.theta_model(mi, th, d)
+    return mi, mod, cop.shape_table(mod[2], mod[3])
 
 
 def plain_x(m, th, d, rng, n):
     """(n, k) MW plain errors of draw d (the nested_inner plain branch, copula family)."""
     mi, mod, tab = draw_model(m, th, d)
-    return gc.draw_errors(rng, mi, mod[0], mod[1], tab, np.linalg.cholesky(m["R"]), n)
+    return zth.draw_errors(rng, mi, mod[0], mod[1], tab, np.linalg.cholesky(m["R"]), n)
 
 
 def is_x(m, th, d, rng, R, prop):
     """x (N, k) MW, w (N,), strat (N,) of one IS replicate of draw d (mix_bus_is_draw through inner_is_draw)."""
     mi, mod, tab = draw_model(m, th, d)
-    return gc.inner_is_draw(rng, m, mod, tab, np.linalg.cholesky(m["R"]), R, prop, ALPHA, 4.0, mi)
+    return iis.inner_is_draw(rng, m, mod, tab, np.linalg.cholesky(m["R"]), R, prop, ALPHA, 4.0, mi)
 
 
 def is_estimates(lam, W, strat, c0):
@@ -84,7 +90,7 @@ def is_estimates(lam, W, strat, c0):
     q = 1 - (1 - p) ** N_
     gE, gP = q / ps, N_ * (1 - p) ** (N_ - 1) * (E / ps - bt.BASE) - q * E / ps**2
     u = gP[:, None] * f1 + gE[:, None] * f2
-    vse = np.sqrt(gc.strat_mean_var(u[..., None], strat)[..., 0])
+    vse = np.sqrt(lnest.strat_mean_var(u[..., None], strat)[..., 0])
     return dict(p=p, E=E, V=V, V_sn=bt.revenue_from_sums(p / wb, E / wb, bt.N_HOURS, bt.BASE), V_se=np.where(p > 0, vse, 0.0),
                 ess_frac=W.sum(1) ** 2 / (W**2).sum(1) / W.shape[1], n_exc=ex.sum(1), n_shed=(lam > 1000).sum(1), pshed=(W * (lam > 1000)).mean(1), max_w=W.max(1))
 
@@ -98,14 +104,14 @@ def plain_boot(lam, c0, R, rng, nb=NB):
 
 def serial_timing(m, th, d, prop, R, cols, lines):
     """ms per sample (draw generation, OPF) for NT plain and NT IS samples of draw d, in this process (no pool)."""
-    gc._pool_init("ny", None, lines)
+    opool._pool_init(gc.pool_source("ny"), None, lines)
     out = {}
     for kind, s in (("plain", 62), ("IS", 63)):
         rng = np.random.default_rng([SEED, s])
         t0 = time.perf_counter()
         x = plain_x(m, th, d, rng, NT) if kind == "plain" else np.concatenate([is_x(m, th, d, rng, R, prop)[0] for _ in range(NT // R)])
         t1 = time.perf_counter()
-        gc.solve_lam(None, m, cols, x)
+        iis.solve_lam(None, m, cols, x)
         t2 = time.perf_counter()
         out[kind] = (1e3 * (t1 - t0) / len(x), 1e3 * (t2 - t1) / len(x))
     return out
@@ -144,16 +150,16 @@ def main():
     m, rc, spec, c, net = eo.setup()
     th, dev = thetas(m, rc)
     cols = np.array([int(np.flatnonzero(c.bus_ids == 1486)[0])])
-    mon, pilot = gc.start_solver(net, c.pd, m, "monitored", spec["seed"])
-    pool = gc.make_pool("ny", args.workers, pilot["lines"])
+    mon, pilot = opool.start_solver(net, c.pd, m, "monitored", spec["seed"])
+    pool = opool.make_pool(gc.pool_source("ny"), args.workers, pilot["lines"])
     print(f"draws {draws.tolist()}, theta check max |diff| {dev:.2g}", flush=True)
     try:
         d0 = int(draws[0])
-        x = plain_x(m, th, d0, np.random.default_rng([RUN_SEEDS[d0 // 100], 12, gc.VARIANT_IDS.index("all"), d0 % 100]), 1000)[:NCHK]
-        chk = float(np.abs(gc.solve_lam(pool, m, cols, x)[0][:, 0] - lmp[d0, :NCHK]).max())
+        x = plain_x(m, th, d0, np.random.default_rng([RUN_SEEDS[d0 // 100], 12, nest.VARIANT_IDS.index("all"), d0 % 100]), 1000)[:NCHK]
+        chk = float(np.abs(iis.solve_lam(pool, m, cols, x)[0][:, 0] - lmp[d0, :NCHK]).max())
         print(f"plain reproduction, draw {d0}, first {NCHK} samples: max |lmp - stored| {chk:.3g} $/MWh", flush=True)
         def proposal():
-            pr = gc.mix_bus_proposal(pool, m, mon.P, pilot["lines"], cols, np.array([c0]), SEED, ALPHA)
+            pr = iis.mix_bus_proposal(pool, m, mon.P, pilot["lines"], cols, np.array([c0]), SEED, ALPHA)
             print(f"proposal: scan {pr['n_scan']} solves ({pr['t_scan']:.0f} s), pilot {pr['n_pilot']} ({pr['t_pilot']:.0f} s, "
                   f"{pr['props'][0]['pilot_hits']} hits), K = {len(pr['props'][0]['names'])}", flush=True)
             return pr
@@ -174,17 +180,17 @@ def main():
                 xs, ws, ss = zip(*[is_x(m, th, d, np.random.default_rng([SEED, 60, d, r]), args.R, prop) for r in range(args.reps)])
                 N = len(xs[0])
                 ts.append(time.perf_counter())
-                lam = gc.solve_lam(pool, m, cols, np.concatenate(xs))[0][:, 0].reshape(args.reps, N)
+                lam = iis.solve_lam(pool, m, cols, np.concatenate(xs))[0][:, 0].reshape(args.reps, N)
                 est = is_estimates(lam, np.array(ws), ss[0], c0)
                 rows.append(pd.DataFrame(dict(draw=d, rep=np.arange(args.reps), R=args.R, N=N, **est)))
-                gc.write_atomic(pd.concat(rows, ignore_index=True), OUT / f"{args.tag}.parquet")
+                opool.write_atomic(pd.concat(rows, ignore_index=True), OUT / f"{args.tag}.parquet")
             ts.append(time.perf_counter())
             if d not in meta:
                 lr = lmp[d]
                 if args.ref_n > 0:  # extra plain samples: the stored 1000 can miss shedding at rate ~1e-3
                     xr = plain_x(m, th, d, np.random.default_rng([SEED, 64, d]), args.ref_n)
                     ts.append(time.perf_counter())
-                    lr = np.concatenate([lr, gc.solve_lam(pool, m, cols, xr)[0][:, 0]])
+                    lr = np.concatenate([lr, iis.solve_lam(pool, m, cols, xr)[0][:, 0]])
                     del xr
                 vb = plain_boot(lr, c0, args.R, np.random.default_rng([SEED, 61, d]))
                 vr = plain_boot(lr, c0, len(lr), np.random.default_rng([SEED, 61, d, 1]), nb=1000)
@@ -193,7 +199,7 @@ def main():
                                V_1000=float(bt.revenue_curve(lmp[d], np.ones(1000), np.array([c0]))[0]),
                                V_ref=float(bt.revenue_curve(lr, np.ones(len(lr)), np.array([c0]))[0]), V_ref_se=vr.std(ddof=1),
                                sd_plain=vb.std(ddof=1), floor_plain=(vb <= bt.BASE + 1e-9).mean(), q10_pl=q[0], q50_pl=q[1], q90_pl=q[2])
-                gc.write_atomic(pd.DataFrame(list(meta.values())), OUT / f"{args.tag}_meta.parquet")
+                opool.write_atomic(pd.DataFrame(list(meta.values())), OUT / f"{args.tag}_meta.parquet")
             ts.append(time.perf_counter())
             el = time.perf_counter() - t0
             print(f"{j + 1}/{len(todo)} (#{d}): V_ref {meta[d]['V_ref']:.1f} +- {meta[d]['V_ref_se']:.2f}, plain sd {meta[d]['sd_plain']:.1f}; "

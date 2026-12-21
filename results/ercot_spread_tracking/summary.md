@@ -229,4 +229,4 @@ spread_tracking.synthetic, 30 realisations (seeds 20261212..20261241): 4 series,
 
 All 56 rows: max |z| = 3.9; recovered - exact Delta^2 from -0.0027 to +0.0010 (mean -0.0011); mean boot se / sd over realisations = 0.90 (median over rows).
 
-Run time: 46 s. No OPF solves.
+Run time: 60 s. No OPF solves.

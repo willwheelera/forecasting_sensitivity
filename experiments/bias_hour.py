@@ -19,7 +19,8 @@ whole-day month sd of bias_tracking; also the ratio of sd_day (rms over test-yea
 hourly errors (the sd case118's bus sds are built from).
 
 Writes results/<DATASET>_bias_hour/: hour_delta.parquet, hour_boot.parquet, hour_ratios.parquet,
-hour_synthetic.parquet, hour_summary.md.
+hour_synthetic.parquet, hour_year.parquet (per test season-year mean squared tracking error
+per estimator, hour, series, with the noise variance), hour_summary.md.
 
 Run:  uv run python experiments/bias_hour.py [--boot 1000]
 """
@@ -33,7 +34,7 @@ import pandas as pd
 import scipy.signal
 
 from experiments import bias_hourblock as hb
-from experiments.tracking_common import fmt, make_report
+from experiments.tracking_common import fmt, make_report, year_delta2, year_gamma, year_rows
 from experiments import bias_tracking as nbt
 from experiments.dataset import NAME, PARAMS_DIR, TOTAL, ZONES, load_errors
 from experiments.period import YEARS, calendar, fold_index, season_year
@@ -135,10 +136,11 @@ def kernel(b):
     return K / K.sum(1, keepdims=True)
 
 
-def hour_delta(days, Xh, Xb, X, fac_d, fac_b, fac_h, n_boot, rng, beta=None, test_years=nbt.TEST_YEARS):
+def hour_delta(days, Xh, Xb, X, fac_d, fac_b, fac_h, n_boot, rng, beta=None, test_years=nbt.TEST_YEARS, yearly=None):
     """Delta^2 per (estimator, hour) (R, S, S), same bootstrap draws in every hour; exact too if beta (H, T, S) given.
     fac_d (H, T, S) = sd_day / sd_h; fac_b (H, T, S) = sd_block / sd_h; fac_h (H, T, S) = sd_h (any common unit,
-    for pooling MW departures over hours)."""
+    for pooling MW departures over hours). yearly: list that receives (estimator, hour, CP, NP, noise (S,)) of the point
+    estimate (per-year tracking-error sums, tracking_common.year_rows)."""
     T, S = X.shape
     Yn = len(test_years)
     year = season_year(days)
@@ -196,9 +198,13 @@ def hour_delta(days, Xh, Xb, X, fac_d, fac_b, fac_h, n_boot, rng, beta=None, tes
             gam = {sn: nbt.noise_acov(np.einsum("ry,yzwh->rzwh", sc, Gs), np.einsum("ry,yzwh->rzwh", sc, Cs))[2]
                    for sn, (Gs, Cs) in G.items()}
             noise = gam["own"][:, :, :, 0]
+            if yearly is not None and c == 0:
+                gy = {sn: year_gamma(Gs_) for sn, Gs_ in G.items()}
             for nm, (CP, NP, W, sn) in sums.items():
                 off = 0 if sn == "own" else S
                 acc[nm].append(nbt.delta2(sc, CP, NP, W, (noise, gam[sn][:, off:off + S, :S, :nbt.KW + 1]))[0])
+                if yearly is not None and c == 0:
+                    yearly.append((nm, h, CP, NP, np.diagonal(noise[0]), year_delta2(gy[sn], 0 if sn == "own" else S, CP, NP, W)))
         for nm in acc:
             d2[(nm, h)] = np.concatenate(acc[nm])
     return d2, ex, sel
@@ -248,7 +254,10 @@ def main():
     fac_d = np.stack([1 / r_h[mo, h] for h in range(H)])                     # sd_day / sd_h  (H, T, S)
     fac_b = np.stack([r_b[mo, h // 4] / r_h[mo, h] for h in range(H)])       # sd_block / sd_h
     fac_h = np.stack([r_h[mo, h] for h in range(H)])                         # sd_h in sd_day units
-    d2, _, sel = hour_delta(days, Xh, Xb, X, fac_d, fac_b, fac_h, args.boot, np.random.default_rng(SEED))
+    yearly = []
+    d2, _, sel = hour_delta(days, Xh, Xb, X, fac_d, fac_b, fac_h, args.boot, np.random.default_rng(SEED), yearly=yearly)
+    pd.concat([year_rows(CP, NP, nz, names, nbt.TEST_YEARS, dy, estimator=nm, target=h) for nm, h, CP, NP, nz, dy in yearly]
+              ).to_parquet(OUT / "hour_year.parquet")
     nms = list(dict.fromkeys(nm for nm, _ in d2))
     pz = pooled(d2, nms)
     rows = []

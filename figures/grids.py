@@ -29,6 +29,8 @@ from experiments.is_ratio import shed_indicator
 from figures import plots
 from matplotlib.lines import Line2D
 from figures.style import C1, C2, C3, INK2, SURFACE, new_fig, paper_fonts, slide_fonts
+from lmpsens import inner_is as iis
+from lmpsens import nested as lnest
 
 R = Path(__file__).resolve().parents[1] / "results"
 OUT = R / "grids_figures"
@@ -318,13 +320,12 @@ def corr_cross(case, names, groups=LINEAR_GROUPS):
 def nested_over_B(case, q):
     """Nested sd / linear B of statistic q (the nested run's groups, summary.md convention, cge.linear_B; T rows from the
     gradient cache) as (ratio_corr, ratio_ind) for case 'NY' / 'TX'. Nested sd from nested.parquet (cn.nested_variance)."""
-    from experiments import case118_nested as cn
     from experiments import cross_group_effect as cge
     c = METHOD_CASES[case]
     key = c["nested"].parent.name.replace("_nested", "")
     n = pd.read_parquet(c["nested"] / "nested.parquet")
     x = n[n.q == q].dropna(subset=["Qbar"])
-    sig = cn.nested_variance(x.Qbar.to_numpy()[:, None], x.s2.to_numpy()[:, None], int(x.R.iloc[0]))[2][0]
+    sig = lnest.nested_variance(x.Qbar.to_numpy()[:, None], x.s2.to_numpy()[:, None], int(x.R.iloc[0]))[2][0]
     groups = GROUPS_4 + (("rho", "nug") if "nug" in n.columns else ())
     B = cge.linear_B(key, [q], pd.read_parquet(c["nested"] / "delta.parquet"), groups=groups)
     return sig / B.B_corr.iloc[0], sig / B.B_ind.iloc[0]
@@ -486,7 +487,6 @@ def fig_shed_scan(formats):
     (distribution of s among shedding draws)."""
     import scipy.stats
 
-    from experiments import grid_cases as gc
 
     paper_fonts()
     fig, ax = new_fig(2, 2, figsize=(6.5, 3.6), sharex="col", layout="constrained")
@@ -494,7 +494,7 @@ def fig_shed_scan(formats):
     for j, (case, title) in enumerate((("ny", "New York"), ("texas2k", "Texas (texas2k)"))):
         d = pd.read_parquet(R / f"{case}_is_prod/common_scan.parquet")
         g = d.groupby("s").shed.agg(["mean", "size"])
-        a, b, _ = gc.probit_fit(d.s.to_numpy(), d.shed.to_numpy())
+        a, b, _ = iis.probit_fit(d.s.to_numpy(), d.shed.to_numpy())
         pr = scipy.stats.norm.cdf(a + b * sg)
         se = np.sqrt(g["mean"] * (1 - g["mean"]) / g["size"])
         t, u = ax[0, j], ax[1, j]

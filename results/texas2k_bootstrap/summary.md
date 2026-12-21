@@ -2,7 +2,9 @@
 
 Data: 827 summer (Jun-Aug) days x hours 16-19 = 3308 hours, season-years 2017-2025 (9 years, 91-92 days each), complete days only, hours pooled raw. Zone error scaled by L_z / mean actual load of the zone's season-year cell (the parametric convention). Bus draw: Gaussian base-model covariance (nug 0.5) conditioned on the zone sums; seed 20262100. Bootstrap: B = 2000 replicates, seeds 20262101 (two-level), 20262102 (predictive). Costs: shed 5000 $/MWh, spill 30 $/MWh. Solver: MonitoredOPF (seed 20263100 pilot).
 
-OPF solves: 3308 (bootstrap, one per historical hour) vs 100000 (parametric theta0 samples, results/texas2k_nested/nested_all_T2). LP solves of the bootstrap: 3317 (49 s, 14.73 ms per hour; data 0.4 s, spreading 0.2 s); reweighting is free. Sample shed > 0 in 63 hours, spill > 0 in 3302.
+Prices: every statistic uses the capped price min(lmp, VOLL = 5000 $/MWh) (lmpsens.dcopf.capped_lmp, grid_cases.capped_statistics); samples.parquet holds the raw solver LMP. Parametric reference: results/texas2k_nested/mixbus_T_B2000_ml (capped). Recomputed from the saved samples on 2026-12-11 (--recap, 0 new solves; the solve counts and times below are of the original run).
+
+OPF solves: 3308 (bootstrap, one per historical hour) vs 100000 (parametric theta0 samples, results/texas2k_nested/mixbus_T_B2000_ml). LP solves of the bootstrap: 3317 (49 s, 14.81 ms per hour; data 0.4 s, spreading 0.2 s); reweighting is free. Sample shed > 0 in 63 hours, spill > 0 in 3302.
 
 What the intervals mean. The parametric B uses the tracking Deltas: how far next period's parameters move from the ones fitted now (delta method on the theta0 samples). The two-level bootstrap is the sampling uncertainty of the 9-year pooled mean (year weights, then day weights within year). They answer different questions, so their widths are not expected to agree. The predictive column draws one year uniformly and Dirichlet day weights within it: the spread of a single future year's mean, if years are exchangeable.
 
@@ -10,18 +12,32 @@ Plain mean: equal weights over hours; se clustered by year (headline: years are 
 
 | quantity | plain mean ± se (year; day) | bootstrap mean [5%, 95%] | predictive [5%, 95%] | parametric Q0 ± se [B interval] | [B+ interval] | B_bias / B_spread / B_rho |
 |---|---|---|---|---|---|---|
-| E[λ7293] | 331.2 ± 31; 30 | 332.2 [267, 418.7] | [201.7, 598.8] | 307.3 ± 2.9 [3.738, 610.8] | [-309.4, 924] | 162 / 86.5 / 18 |
-| E[λ7049] | 99.85 ± 19; 16 | 100.3 [66.59, 147.6] | [36.2, 254.2] | 84 ± 1.3 [-59.77, 227.8] | [-193.3, 361.3] | 76.9 / 40.3 / 9.64 |
-| P(λ7293>234.97) | 0.1442 ± 0.013; 0.0075 | 0.1447 [0.1208, 0.1685] | [0.07525, 0.2138] | 0.09937 ± 0.00095 [0.02136, 0.1774] | [-0.2167, 0.4155] | 0.0404 / 0.0247 / 0.00178 |
-| P(λ7049>38.29) | 0.09129 ± 0.01; 0.0085 | 0.09119 [0.06809, 0.1159] | [0.03032, 0.1564] | 0.09964 ± 0.00095 [-0.07972, 0.279] | [-0.2407, 0.44] | 0.102 / 0.0383 / 0.00719 |
-| P(shed) | 0.01904 ± 0.0047; 0.0043 | 0.01919 [0.009874, 0.03088] | [0.0009766, 0.06026] | 0.01484 ± 0.00038 [-0.02526, 0.05494] | [-0.06652, 0.0962] | 0.0212 / 0.0117 / 0.00255 |
-| E[λ_up 7293] | 340.4 ± 33; 32 | 341.6 [272.3, 430.7] | [201.7, 629.4] | 311.2 ± 3 [-1.382, 623.7] | [-329.4, 951.8] | 167 / 89.4 / 18.4 |
-| E[λ_dn 7293] | 291.3 ± 22; 21 | 292 [247, 348.9] | [201.7, 484.2] | 268.5 ± 1.8 [69.84, 467.2] | [-136.4, 673.4] | 105 / 57.5 / 12.4 |
-| E[λ_up−λ_dn 7293] | 49.09 ± 12; 12 | 49.59 [24.82, 82.92] | [1.256e-06, 148.1] | 42.66 ± 1.3 [-71.3, 156.6] | [-189, 274.3] | 61.3 / 31.7 / 5.94 |
-| E[(λ7293−234.97)+] | 132.5 ± 31; 30 | 133.4 [68.24, 219.7] | [6.867, 400.5] | 111.6 ± 2.9 [-188.6, 411.7] | [-482.4, 705.6] | 161 / 84.9 / 17.8 |
-| E[(λ7049−38.29)+] | 65.41 ± 19; 16 | 65.89 [32.1, 113] | [2.088, 220.1] | 49.52 ± 1.3 [-92.64, 191.7] | [-226.3, 325.3] | 75.9 / 40.3 / 9.64 |
+| E[λ7293] | 291.3 ± 22; 21 | 292 [247, 348.9] | [201.7, 484.2] | 283.8 ± 2 [57.33, 510.3] | [-230.1, 797.7] | 120 / 66.4 / 14.3 |
+| E[λ7049] | 99.85 ± 19; 16 | 100.3 [66.59, 147.6] | [36.2, 254.2] | 95.78 ± 1.5 [-69.43, 261] | [-270.9, 462.4] | 87.2 / 48.7 / 10.8 |
+| P(λ7293>235.42) | 0.1415 ± 0.013; 0.0074 | 0.142 [0.118, 0.1659] | [0.07068, 0.2113] | 0.09982 ± 0.00095 [0.01514, 0.1845] | [-0.2667, 0.4664] | 0.0444 / 0.0259 / 0.00226 |
+| P(λ7049>38.53) | 0.08495 ± 0.0094; 0.0082 | 0.08479 [0.06282, 0.1082] | [0.02896, 0.1491] | 0.09994 ± 0.00095 [-0.07624, 0.2761] | [-0.283, 0.4829] | 0.0983 / 0.042 / 0.00717 |
+| P(shed) | 0.01904 ± 0.0047; 0.0043 | 0.01919 [0.009874, 0.03088] | [0.0009766, 0.06026] | 0.01815 ± 0.00042 [-0.02783, 0.06413] | [-0.08566, 0.122] | 0.0243 / 0.0136 / 0.00288 |
+| E[λ_up 7293] | 291.3 ± 22; 21 | 292 [247, 348.9] | [201.7, 484.2] | 283.8 ± 2 [57.33, 510.3] | [-230.1, 797.7] | 120 / 66.4 / 14.3 |
+| E[λ_dn 7293] | 291.3 ± 22; 21 | 292 [247, 348.9] | [201.7, 484.2] | 283.8 ± 2 [57.33, 510.3] | [-230.1, 797.7] | 120 / 66.4 / 14.3 |
+| E[λ_up−λ_dn 7293] | 5.474e-06 ± 1.7e-06; 1.5e-06 | 5.522e-06 [2.472e-06, 1.021e-05] | [9.906e-08, 1.94e-05] | 0 ± 0 [0, 0] | [0, 0] | 0 / 0 / 0 |
+| E[(λ7293−235.42)+] | 92.52 ± 22; 21 | 93.21 [48.44, 150] | [6.098, 287.2] | 88.8 ± 2 [-134.3, 311.9] | [-408.6, 586.2] | 118 / 65.2 / 14.1 |
+| E[(λ7049−38.53)+] | 65.39 ± 19; 16 | 65.87 [32.09, 113] | [2.081, 220.1] | 61.3 ± 1.5 [-102.3, 224.9] | [-303.9, 426.5] | 86.1 / 48.6 / 10.8 |
 
-Thresholds ($/MWh, 0.9 quantile of the nested samples): 7293: 234.97, 7049: 38.29. E[lambda] in $/MWh, P unitless. Mean of E_w over replicates is the year-balanced mean (equal to the plain mean only for equal days per year).
+Thresholds ($/MWh, 0.9 quantile of the nested samples): 7293: 235.42, 7049: 38.53. E[lambda] in $/MWh, P unitless. Mean of E_w over replicates is the year-balanced mean (equal to the plain mean only for equal days per year).
+
+## Shifted-log and logit intervals of the data sampling statistics
+
+Plain mean Q0 with the two-level bootstrap sd B of each statistic: log interval floor 0 for E and the excess (lmpsens.transform.log_interval, sd of log Q = B / Q0), logit interval for P (lmpsens.transform.logit_interval); 5-95%, $/MWh or probability. Beside them the bootstrap 5-95% interval (the percentile interval, which needs no transform) and the linear Q0 -/+ 1.645 B.
+
+| quantity | Q0 | B (bootstrap sd) | linear | shifted log / logit | bootstrap percentile |
+|---|---|---|---|---|---|
+| E[λ7293] | 291.3 | 33.4 | [236.4, 346.2] | [241.3, 351.7] | [247, 348.9] |
+| E[λ7049] | 99.85 | 26.3 | [56.56, 143.1] | [64.73, 154] | [66.59, 147.6] |
+| P(λ7293>235.42) | 0.1415 | 0.0147 | [0.1173, 0.1657] | [0.119, 0.1674] | [0.118, 0.1659] |
+| P(λ7049>38.53) | 0.08495 | 0.0138 | [0.06225, 0.1076] | [0.06483, 0.1106] | [0.06282, 0.1082] |
+| P(shed) | 0.01904 | 0.00695 | [0.00761, 0.03048] | [0.01042, 0.03456] | [0.009874, 0.03088] |
+| E[(λ7293−235.42)+] | 92.52 | 33.2 | [37.85, 147.2] | [51.24, 167] | [48.44, 150] |
+| E[(λ7049−38.53)+] | 65.39 | 26.3 | [22.13, 108.6] | [33.75, 126.7] | [32.09, 113] |
 
 ## Tail mean (data-sampling bar)
 
@@ -29,13 +45,13 @@ Excess E[(lambda - c)+] ($/MWh), P(lambda > c) and T = c + E[(lambda - c)+] / P(
 
 | bus | statistic | plain | bootstrap mean | bootstrap sd | bootstrap [5%, 95%] | predictive sd [5%, 95%] |
 |---|---|---|---|---|---|---|
-| 7293 | E[(lambda-c)+] | 132.5 | 133.4 | 47.5 | [68.24, 219.7] | 130 [6.867, 400.5] |
-| 7293 | P(lambda>c) | 0.1442 | 0.1447 | 0.0147 | [0.1208, 0.1685] | 0.0421 [0.07525, 0.2138] |
-| 7293 | T | 1154 | 1156 | 307 | [727.1, 1701] | 876 [300.6, 3046] |
+| 7293 | E[(lambda-c)+] | 92.52 | 93.21 | 33.2 | [48.44, 150] | 91.1 [6.098, 287.2] |
+| 7293 | P(lambda>c) | 0.1415 | 0.142 | 0.0147 | [0.118, 0.1659] | 0.0426 [0.07068, 0.2113] |
+| 7293 | T | 889.4 | 891.4 | 220 | [585.8, 1279] | 634 [290.6, 2308] |
 | 7293 | T undefined (P = 0) | | 0 of 2000 | | | 0 |
-| 7049 | E[(lambda-c)+] | 65.41 | 65.89 | 26.3 | [32.1, 113] | 73 [2.088, 220.1] |
-| 7049 | P(lambda>c) | 0.09129 | 0.09119 | 0.0144 | [0.06809, 0.1159] | 0.0384 [0.03032, 0.1564] |
-| 7049 | T | 754.8 | 751.6 | 225 | [444, 1158] | 545 [90.51, 1778] |
+| 7049 | E[(lambda-c)+] | 65.39 | 65.87 | 26.3 | [32.09, 113] | 73 [2.081, 220.1] |
+| 7049 | P(lambda>c) | 0.08495 | 0.08479 | 0.0138 | [0.06282, 0.1082] | 0.0365 [0.02896, 0.1491] |
+| 7049 | T | 808.3 | 805.1 | 238 | [475.6, 1233] | 578 [93.31, 1876] |
 | 7049 | T undefined (P = 0) | | 0 of 2000 | | | 0 |
 
 ## Tail check and shed decomposition (no OPF), bus 7293

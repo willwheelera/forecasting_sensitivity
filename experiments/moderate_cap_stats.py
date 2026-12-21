@@ -1,0 +1,126 @@
+"""Per-draw statistics at the first test bus under a moderate price cap and under the VOLL cap, and exceedance curves P(min(lambda, VOLL) > x),
+recomputed from the saved inner samples (inner.parquet of a stratified inner-IS run) with no OPF solves.
+    uv run python -m experiments.moderate_cap_stats --case ny|texas2k [--tag ...] [--cap 1000]
+Writes results/cap_sweep/<case>_<tag>/{moderate_cap_draws.parquet, exceed_draws.parquet}. Units: $/MWh and probability.
+Statistics per cap c0: E = E[min(lam, c0)], P = P(min(lam, c0) > c), E+ = E[(min(lam, c0) - c)+], T = E+[min(lam, c0) | min(lam, c0) > c] as the ratio
+of the IS means, Ps = P(shed_mw > 0); c is the run's threshold at the first bus (theta0 0.9 quantile of the reserve-curve run)."""
+import argparse
+
+import numpy as np
+import pandas as pd
+
+from experiments import cap_sweep as cs
+from experiments import grid_cases as gc
+from experiments import nested as nst
+
+TAGS = {"ny": "strata_A_ml_inner_tracker_scarcity_iso", "texas2k": "strata_A_ml_inner_tracker_scarcity_iso_fs6000"}
+MODERATE = {"ny": 1000.0, "texas2k": 1000.0}
+NAMES = ["E", "P", "E+", "T*", "Ps", "Tl"]  # T* = E[lam 1{lam > c}] (numerator of T; T = T* / P); Tl = (x - T0) 1{x > c} / P0, whose IS mean has the linearised inner variance of T (centred at 0)
+
+
+def threshold(case, tag, bus=None):
+    """Threshold c of the run at bus (default the first price bus): the 0.9 sample quantile of min(lambda, VOLL) at theta0 (displayed rounded in the statistic names)."""
+    return float(np.quantile(np.minimum(cs.load_run(case, tag, bus)["th0"], cs.VOLL[case]), 0.9))
+
+
+def stats(lmp, shed, cap, c):
+    """(..., 5) statistics of min(lmp, cap): E, 1{>c}, (.-c)+, . 1{>c}, 1{shed>0}; lmp, shed (..., N)."""
+    x = np.minimum(lmp, cap)
+    return np.stack([x, x > c, np.maximum(x - c, 0), x * (x > c), shed > 0], -1).astype(float)
+
+
+def per_draw(case, tag, caps, xs, bus=None):
+    """Dict: draws DataFrame (cap, stat, draw, stratum, Qbar, s2, Q0), exceed DataFrame (x, draw, stratum, Qbar, s2, Q0)."""
+    d = gc.ROOT / "results" / f"{case}_nested" / tag
+    inner = pd.read_parquet(d / "inner.parquet", columns=["variant", "draw", "sample", "shed_mw", "logw"])
+    th0 = inner[inner.variant == "theta0"].sort_values("sample")
+    inner = inner[inner.variant == "all"].sort_values(["draw", "sample"])
+    run = cs.load_run(case, tag, bus)
+    shed_all = inner.shed_mw.to_numpy(float)
+    N = np.bincount(inner.draw.to_numpy())
+    off = np.concatenate([[0], np.cumsum(N)])
+    c = threshold(case, tag, bus)
+    th_l, th_s = run["th0"], th0.shed_mw.to_numpy(float)
+    rows, ex = [], []
+    for cap in caps:
+        Q0 = np.append(stats(th_l, th_s, cap, c).mean(0), 0.0)
+        for draws, lmp, W, strat in run["groups"]:
+            sel = off[draws][:, None] + np.arange(lmp.shape[1])
+            R = run["meta"].set_index("draw").R.loc[draws].to_numpy()
+            F = stats(lmp, shed_all[sel], cap, c)
+            F = np.concatenate([F, ((F[..., 0] - Q0[3] / Q0[1]) * F[..., 1] / Q0[1])[..., None]], -1)
+            qb, s2 = nst.is_mean_var(F, W, Q0, R[:, None], strat)
+            for k, n in enumerate(NAMES):
+                rows.append(pd.DataFrame(dict(cap=cap, stat=n, draw=draws, Qbar=qb[:, k], s2=s2[:, k], R=R, Q0=Q0[k])))
+    voll = max(caps)
+    Q0x = np.array([(np.minimum(th_l, voll) > x).mean() for x in xs])
+    for draws, lmp, W, strat in run["groups"]:
+        R = run["meta"].set_index("draw").R.loc[draws].to_numpy()
+        F = (np.minimum(lmp, voll)[..., None] > np.asarray(xs)).astype(float)
+        qb, s2 = nst.is_mean_var(F, W, Q0x, R[:, None], strat)
+        for k, x in enumerate(xs):
+            ex.append(pd.DataFrame(dict(x=x, draw=draws, Qbar=qb[:, k], s2=s2[:, k], R=R, Q0=Q0x[k])))
+    meta = run["meta"][["draw", "stratum"]]
+    return (pd.concat(rows).merge(meta, on="draw"), pd.concat(ex).merge(meta, on="draw"), c)
+
+
+def wquantile(v, w, qs):
+    """Weighted quantiles of v (n,) with weights w (n,): inverse of the weighted empirical CDF."""
+    i = np.argsort(v)
+    c = np.cumsum(w[i]) / w.sum()
+    return np.interp(qs, c - w[i] / (2 * w.sum()), v[i])
+
+
+def summarize(g):
+    """Q0, weighted nested mean and nested 5% and 95% quantiles of the per-draw means Qbar of g (columns Qbar, stratum, Q0), weights 1/(K n_h) for
+    K equal-probability strata with n_h draws each. The quantiles are of the draws shrunk toward the mean so that their sd is the nested sd net of inner noise (column sd)."""
+    w = 1.0 / (4 * g.stratum.map(g.groupby("stratum").size()).to_numpy())
+    v = g.Qbar.to_numpy()
+    m = (v * w).sum() / w.sum()
+    var = (w * (v - m) ** 2).sum() / w.sum()
+    net = var - (w * (g.s2 / g.R).to_numpy()).sum() / w.sum()  # outer variance net of inner noise, as outer_is.sigma_dist2
+    f = np.sqrt(max(net, 0.0) / var)  # shrink the draws toward the mean so their sd is the nested sd of the tables
+    lo, hi = wquantile(m + (v - m) * f, w, [0.05, 0.95])
+    return pd.Series(dict(Q0=g.Q0.iloc[0], mean=m, q05=lo, q95=hi, sd=np.sqrt(max(net, 0.0))))
+
+
+def interval_table(draws):
+    """Rows (cap, stat) in E, P, E+, T, Ps of summarize; T = T* / P per draw (draws with P = 0 dropped), Q0 of T the ratio of the Q0 of T* and P.
+    Input: moderate_cap_draws.parquet frame."""
+    out = {}
+    for cap, d in draws.groupby("cap"):
+        for k in ["E", "P", "E+", "Ps"]:
+            out[(cap, k)] = summarize(d[d.stat == k])
+        ts, p = d[d.stat == "T*"].set_index("draw"), d[d.stat == "P"].set_index("draw")
+        tl = d[d.stat == "Tl"].set_index("draw")
+        t = ts.assign(Qbar=ts.Qbar / p.Qbar.where(p.Qbar > 0), Q0=ts.Q0 / p.Q0, s2=tl.s2).dropna(subset=["Qbar"]).reset_index()
+        out[(cap, "T")] = summarize(t)
+    return pd.DataFrame(out).T.rename_axis(["cap", "stat"]).reset_index()
+
+
+def curve_table(ex):
+    """One row per threshold x: summarize of exceed_draws.parquet."""
+    return pd.DataFrame({x: summarize(g) for x, g in ex.groupby("x")}).T.rename_axis("x").reset_index()
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--case", required=True, choices=list(TAGS))
+    ap.add_argument("--tag", default=None)
+    ap.add_argument("--cap", type=float, default=None)
+    ap.add_argument("--bus", type=int, default=None, help="price bus (default first; others need experiments.inner_buses output); output dir suffix _bus<id>")
+    ap.add_argument("--nx", type=int, default=27)
+    a = ap.parse_args()
+    tag = a.tag or TAGS[a.case]
+    voll = cs.VOLL[a.case]
+    c = threshold(a.case, tag, a.bus)
+    xs = np.geomspace(c, voll, a.nx)
+    draws, ex, c = per_draw(a.case, tag, [a.cap or MODERATE[a.case], voll], xs, a.bus)
+    out = gc.ROOT / "results" / "cap_sweep" / f"{a.case}_{tag}{f'_bus{a.bus}' if a.bus else ''}"
+    out.mkdir(parents=True, exist_ok=True)
+    draws.to_parquet(out / "moderate_cap_draws.parquet"); ex.to_parquet(out / "exceed_draws.parquet")
+    print("wrote", out, "threshold", c, "thresholds", len(xs))
+
+
+if __name__ == "__main__":
+    main()

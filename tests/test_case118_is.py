@@ -105,7 +105,7 @@ def grid_test_shapes():
     """name -> (nu (K,), g (K,)): theta0; near the edges of the clip box (1/nu_L, 1/nu_R = 0.0301 / 0.029 / 0.002 /
     0.449; 0.029 and 0.002 were outside the grid before 2026-11-17);
     three draws as in case118_nested.draw_theta but wider (1/nu sd 0.1, g sd 0.06; seeds 100-102), clipped."""
-    from experiments.case118_nested import clip_shape
+    from lmpsens.copula import clip_shape
     out = {"theta0": (np.full(K, 7.708), np.full(K, 0.0095))}
     uL, uR = np.array([0.0301, 0.029, 0.002, 0.44, 0.2]), np.array([0.0305, 0.04, 0.002, 0.449, 0.1])
     out["edges"] = (2 / (uL + uR), uR - uL)

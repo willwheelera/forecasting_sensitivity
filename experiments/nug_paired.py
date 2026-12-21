@@ -14,9 +14,12 @@ import time
 import numpy as np
 import pandas as pd
 
-from experiments import case118_nested as cn
 from experiments import grid_cases as gc
 from lmpsens.dcopf import DualFace
+from experiments import nested as nest
+from lmpsens import copula as cop
+from lmpsens import nested as lnest
+from lmpsens import opfpool as opool
 
 NUGS, SEED_OFFSET = (0.3, 0.5, 0.7), 20
 OUT_DIR = dict(ny="ny_nug_paired", texas2k="texas2k_nug_paired")
@@ -25,7 +28,8 @@ PAIRS = [(0, 1), (2, 1), (2, 0)]  # (b, a): f(nugs[b]) - f(nugs[a])
 
 def arm_errors(z, m):
     """Errors x (n, k) MW of model m from raw standard normals z (n, k) (copula of grid_cases.sample, same z every arm)."""
-    return cn.copula_sample(z, m["b"], 1.0, m["sd"], m["R"], cn.shape_table(m["nu"], m["g"]))[0]
+    return cop.copula_sample(z, m["b"], 1.0, m["sd"], m["R"], cop.shape_table(m["nu"], m["g"]),
+                             *cop.marg(m))[0]
 
 
 def batches(n, batch):
@@ -59,16 +63,16 @@ def main(args):
     spec = gc.CASES[CASE]
     seed = (spec["seed"] + SEED_OFFSET) if args.seed is None else args.seed
     n = args.n
-    assert args.batch % gc.PLAIN_CHUNK == 0, "--batch must be a multiple of PLAIN_CHUNK (else an arm straddles a chunk boundary)"
+    assert args.batch % opool.PLAIN_CHUNK == 0, "--batch must be a multiple of PLAIN_CHUNK (else an arm straddles a chunk boundary)"
     out = gc.ROOT / "results" / (OUT_DIR[CASE] + args.tag)
     out.mkdir(parents=True, exist_ok=True)
     c, net, zone_all = gc.load_network(CASE)
     ms = [gc.build_model(CASE, "skewt", c, zone_all, nug=v) for v in NUGS]
     cols = np.array([int(np.flatnonzero(c.bus_ids == b)[0]) for b in spec["buses"]])
-    mon, pilot = gc.start_solver(net, c.pd, ms[1], "monitored", seed)
-    pool = gc.make_pool(CASE, args.workers, pilot["lines"])
+    mon, pilot = opool.start_solver(net, c.pd, ms[1], "monitored", seed)
+    pool = opool.make_pool(gc.pool_source(CASE), args.workers, pilot["lines"])
     if pool is None:
-        gc._W.update(net=net, face=DualFace(net), pd=c.pd, mon=mon, init=None)
+        opool._W.update(net=net, face=DualFace(net), pd=c.pd, mon=mon, init=None)
     t0 = time.perf_counter()
     parts = []  # per batch: lmp (A, m, L), shed (A, m), up, dn (A, m); x and z are dropped after each batch
     sts_all = dict(t=[], lp=0, resolves=0, lines=0, basis=0, t_warm=0.0)
@@ -77,7 +81,7 @@ def main(args):
             z = batch_normals(seed, j, m_b, len(ms[0]["sd"]))
             X = np.concatenate([arm_errors(z, m) for m in ms])
             del z
-            lmp, shed, st, lb = gc.solve_chunks(pool, (X[i:i + gc.PLAIN_CHUNK] for i in range(0, len(X), gc.PLAIN_CHUNK)),
+            lmp, shed, st, lb = opool.solve_chunks(pool, (X[i:i + opool.PLAIN_CHUNK] for i in range(0, len(X), opool.PLAIN_CHUNK)),
                                                 ms[0]["loaded"], cols, cols[0])
             del X
             parts.append((lmp.reshape(len(NUGS), m_b, -1), shed.reshape(len(NUGS), m_b), lb["up"].reshape(len(NUGS), m_b),
@@ -91,7 +95,7 @@ def main(args):
             pool.terminate()
     wall = time.perf_counter() - t0
     sts_all["t"] = np.array(sts_all["t"])
-    sts = gc.solve_times(sts_all, len(NUGS) * n)
+    sts = opool.solve_times(sts_all, len(NUGS) * n)
     lmp, shed, up, dn = (np.concatenate([p_[i] for p_ in parts], axis=1) for i in range(4))
     nS = len(NUGS) * n
     lmp, shed, lb = lmp.reshape(nS, -1), shed.reshape(nS), dict(up=up.reshape(nS), dn=dn.reshape(nS))
@@ -100,7 +104,7 @@ def main(args):
     b0 = spec["buses"][0]
     names = ([f"E[λ{b}]" for b in spec["buses"]] + [f"P(λ{b}>{t:.2f})" for b, t in zip(spec["buses"], thr)]
              + ["P(shed)", f"E[λ_up {b0}]", f"E[λ_dn {b0}]", f"E[λ_up−λ_dn {b0}]"])
-    F = gc.statistic_matrix(lmp, shed, lb["up"], lb["dn"], thr).reshape(A, n, -1)
+    F = lnest.statistic_matrix(lmp, shed, lb["up"], lb["dn"], thr).reshape(A, n, -1)
     means, rows = paired_table(F)
     cols_t = ["lmp_%d" % b for b in spec["buses"]] + ["exc_%d" % b for b in spec["buses"]] + ["shed", "lmp_up", "lmp_dn", "lmp_ud"]
     df = pd.DataFrame(F.reshape(A * n, -1), columns=cols_t)
@@ -117,7 +121,7 @@ def main(args):
          "## Arm means ± se", "", "| statistic | " + " | ".join(f"nug {v}" for v in NUGS) + " |", "|---|" + "---|" * A]
     se = F.std(1, ddof=1) / np.sqrt(n)
     for s, nm in enumerate(names):
-        L.append(f"| {nm} | " + " | ".join(gc.fmt(means[a, s], se[a, s]) for a in range(A)) + " |")
+        L.append(f"| {nm} | " + " | ".join(nest.fmt(means[a, s], se[a, s]) for a in range(A)) + " |")
     L += ["", "## Paired differences f(nug_b) − f(nug_a) as labelled in each column (not always high − low) ± paired se (unpaired se; ratio paired/unpaired)", "",
           "| statistic | " + " | ".join(f"f({NUGS[b]})−f({NUGS[a]})" for a, b, *_ in rows) + " |", "|---|" + "---|" * len(rows)]
     for s, nm in enumerate(names):

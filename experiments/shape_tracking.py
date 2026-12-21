@@ -54,6 +54,7 @@ Writes results/<DATASET>_shape_tracking/:
                      d2_vs_longrun_se (paired)
   boot.parquet       param, noise_method, estimator, target, rep (0 = point): zones and total Delta^2, rbar
   noise.parquet      param, noise_method, series, lag, noise autocovariance (point)
+  year.parquet       param, estimator, target, series, year, mse, n, noise: per test season-year tracking MSE (primary noise method)
   onestep.parquet    param, zone, year: one-step value, refit, se of the refit
   synthetic.parquet  replicate, seed, param, estimator, target: exact and recovered Delta^2 (zones pooled), its
                      bootstrap se, recovered and exact rbar
@@ -72,7 +73,7 @@ import numpy as np
 import pandas as pd
 import scipy.signal
 
-from experiments.tracking_common import fmt, make_report
+from experiments.tracking_common import fmt, make_report, year_rows
 from experiments import bias_tracking as nbt
 from experiments import spread_tracking as nst
 from experiments.dataset import HIGHLIGHT, NAME, PARAMS_DIR, TOTAL, ZONES, load_errors
@@ -304,10 +305,13 @@ def run(days, Y, n_boot, rng, truth=None, test_years=nbt.TEST_YEARS, noise="loca
     for (nm, tg), (CP, NP, W) in sums.items():
         _, mse, noi, cov = nbt.delta2(sel[:1], CP, NP, W, nt[tg])
         parts[(nm, tg)] = (np.diagonal(mse[0]), np.diagonal(noi[0]), np.diagonal(cov[0]))
+    nty = nst.light_noise_terms(gam_of(np.eye(Yn)), ("i", "ii"))
+    d2y = {k: np.diagonal(nbt.delta2(np.eye(Yn), CP, NP, W, nty[k[1]])[0], axis1=1, axis2=2) for k, (CP, NP, W) in sums.items()}
     exact = nst.light_exact(days, Y, truth, est, sel, test_years=test_years) if truth is not None else None
     if exact is not None and reduce:
         exact = {k: diag(v) for k, v in exact.items()}
-    return dict(d2=d2, pooled=pool, sel=sel, gam=gam[0], parts=parts, exact=exact, est=est, ok=ok, fold=fold)
+    return dict(d2=d2, pooled=pool, sel=sel, gam=gam[0], parts=parts, exact=exact, est=est, ok=ok, fold=fold,
+                sums={k: v[:2] for k, v in sums.items()}, d2y=d2y)
 
 
 # ---------------------------------------------------------------- synthetic check
@@ -422,7 +426,7 @@ def main():
 
     lead = ["all-years", "long-run", "curve", "trail 365", "ewma 180", "ewma 365", "curve+ewma 365"]
     methods = [("local", L_LOCAL), ("local", 121), ("local", 241), ("quadratic", None)]
-    rows, boot, noise_rows, gam0 = [], [], [], {}
+    rows, boot, noise_rows, gam0, years = [], [], [], {}, []
     for pi, p in enumerate(PARAMS):
         for mi, (meth, L) in enumerate(methods):
             name = f"local {L}" if meth == "local" else "quadratic"
@@ -433,12 +437,16 @@ def main():
             boot += bb
             if mi == 0:
                 gam0[p] = r["gam"]
+                nt0 = nst.light_noise_terms(r["gam"][None], ("i", "ii"))
+                years += [year_rows(*r["sums"][(nm, tg)], np.diagonal(nt0[tg][0][0]), NAMES, nbt.TEST_YEARS, r["d2y"][(nm, tg)], param=p, estimator=nm, target=tg)
+                          for nm, tg in r["sums"]]
             for s, nmz in enumerate(NAMES):
                 noise_rows.append(pd.DataFrame(dict(param=p, noise_method=name, series=nmz, lag=np.arange(nbt.M_NOISE + 1),
                                                     noise=r["gam"][s, s, :nbt.M_NOISE + 1])))
         print(f"{p} done {time.perf_counter() - t_start:.1f} s", flush=True)
     delta = pd.DataFrame(rows)
     delta.to_parquet(OUT / "delta.parquet")
+    pd.concat(years).to_parquet(OUT / "year.parquet")
     pd.concat(boot).to_parquet(OUT / "boot.parquet")
     pd.concat(noise_rows).to_parquet(OUT / "noise.parquet")
     ones = onestep_check(days, Y)
@@ -538,7 +546,7 @@ def main():
             cb = f"**{cb}**" if best[TOTAL] == nm else cb
             c, e = q(p, nm, "zones", "i"), q(p, nm, TOTAL, "i")
             report(f"| {nm} | {ca} | {cb} | {a.d2_vs_longrun:+.5f} ± {a.d2_vs_longrun_se:.5f} | "
-                   f"{fmt(a.rbar, a.rbar_se, 2)} | {fmt(c.delta, c.se_delta)} | {fmt(e.delta, e.se_delta)} | "
+                   f"{fmt(a.rbar, a.rbar_se, d=2)} | {fmt(c.delta, c.se_delta)} | {fmt(e.delta, e.se_delta)} | "
                    f"{c.d2_vs_longrun:+.5f} ± {c.d2_vs_longrun_se:.5f} | {a.mse:.5f} | {a.noise:.5f} | {a['cov']:.6f} |")
         report()
         b = q(p, best["zones"], "zones")
@@ -550,7 +558,7 @@ def main():
                f"{ay.delta:.4f} ({ay.d2_vs_longrun:+.5f} ± {ay.d2_vs_longrun_se:.5f} against the long-run value). "
                f"Target (i): best {bi.estimator}, Delta {bi.delta:.4f} ± {bi.se_delta:.4f} "
                f"({bi.d2_vs_longrun:+.5f} ± {bi.d2_vs_longrun_se:.5f} against the long-run value). Between-zone "
-               f"correlation of the errors (ii): {fmt(b.rbar, b.rbar_se, 2)}.")
+               f"correlation of the errors (ii): {fmt(b.rbar, b.rbar_se, d=2)}.")
         report()
         report("Year-to-year references (skew_steps.parquet, pooled over zones): one-year change sd sigma_D, the sd of "
                "cell values across years sigma_yr, and the se of one cell.")

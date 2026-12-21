@@ -23,6 +23,9 @@ from experiments import battery_threshold as bt
 from experiments import grid_cases as gc
 from experiments import outer_direction as od
 from lmpsens import outer_is as oi
+from experiments import nested as nest
+from lmpsens import opfpool as opool
+from lmpsens import zone_theta as zth
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SEED = 20263000
@@ -37,7 +40,7 @@ def setup(case="ny"):
     """(m, rc, spec, c, net): model and reference changes of nested_main with the same corr_pairs setting."""
     spec = gc.CASES[case]
     c, net, zone_all = gc.load_network(case)
-    m, rc, _, _ = gc.band_setup(case, "skewt", c, zone_all)
+    m, rc, _, _ = nest.band_setup(case, "skewt", c, zone_all)
     from experiments import cross_group_effect
     mr = cross_group_effect.measured_r(spec["dataset"])
     rc["corr_pairs"] = {}
@@ -57,13 +60,13 @@ def theta_params(th, m):
 def latent_gradient(m, rc, eps=0.5, seed=SEED):
     """(5, D) derivatives of the PARAMS wrt each latent normal (central difference of zone_theta at z = +/- eps e_k), and the R^2 of
     the linear map A z on 300 N(0, I) draws per parameter ((300, 5): 1 - residual / total variance; below 1 where clipping bites)."""
-    D = gc.latent_dim(m, GROUPS)
+    D = zth.latent_dim(m, GROUPS)
     z = np.concatenate([eps * np.eye(D), -eps * np.eye(D)])
-    P = theta_params(gc.zone_theta(np.random.default_rng([seed, 14, 0]), m, rc, GROUPS, 2 * D, latent=z), m)
+    P = theta_params(zth.zone_theta(np.random.default_rng([seed, 14, 0]), m, rc, GROUPS, 2 * D, latent=z), m)
     A = ((P[:D] - P[D:]) / (2 * eps)).T
     zr = np.random.default_rng([seed, 14, 1]).standard_normal((300, D))
-    Pr = theta_params(gc.zone_theta(np.random.default_rng([seed, 14, 2]), m, rc, GROUPS, 300, latent=zr), m)
-    P0 = theta_params(gc.zone_theta(np.random.default_rng([seed, 14, 3]), m, rc, GROUPS, 1, latent=np.zeros((1, D))), m)[0]
+    Pr = theta_params(zth.zone_theta(np.random.default_rng([seed, 14, 2]), m, rc, GROUPS, 300, latent=zr), m)
+    P0 = theta_params(zth.zone_theta(np.random.default_rng([seed, 14, 3]), m, rc, GROUPS, 1, latent=np.zeros((1, D))), m)[0]
     r2 = 1 - ((Pr - P0 - zr @ A.T) ** 2).sum(0) / ((Pr - Pr.mean(0)) ** 2).sum(0)
     return A, r2
 
@@ -153,7 +156,7 @@ def run_method(pool, m, rc, ctx, z, mid, R, nb=200, on_part=None, label=None):
     draw i seed [SEED, 12, mid, i]); V = revenue_curve at c0, se from nb multinomial resamples of the R inner samples.
     V and se are reduced after each group of draws (the multinomial stream runs in draw order, so the values equal a single pass);
     on_part(V[:k], se[:k], P[:k], solves) is called after each group (partial saving), label prints one progress line per group."""
-    th = gc.zone_theta(np.random.default_rng([SEED, 10, mid]), m, rc, GROUPS, len(z), latent=z)
+    th = zth.zone_theta(np.random.default_rng([SEED, 10, mid]), m, rc, GROUPS, len(z), latent=z)
     P = theta_params(th, m)
     keep, one = [], np.ones(R)
     rng = np.random.default_rng([SEED, 13, mid])
@@ -163,6 +166,7 @@ def run_method(pool, m, rc, ctx, z, mid, R, nb=200, on_part=None, label=None):
     def reduce(got):
         for _, lmp_g, _, _ in keep[state["g"]:]:  # lmp_g (g, R) bus 1486, $/MWh
             for lmp in lmp_g:
+                lmp = np.minimum(lmp, ctx.get("voll", np.inf))  # VOLL cap of the statistics (NY: bt.NY_VOLL)
                 i = state["k"]
                 cnt = rng.multinomial(R, np.full(R, 1 / R), size=nb).astype(float)
                 V[i] = bt.revenue_curve(lmp, one, np.array([ctx["c0"]]))[0]
@@ -172,7 +176,7 @@ def run_method(pool, m, rc, ctx, z, mid, R, nb=200, on_part=None, label=None):
         if on_part is not None:
             on_part(V[:state["k"]], se[:state["k"]], P[:state["k"]], got[2])
 
-    _, _, solves = gc.nested_inner(pool, m, th, GROUPS, [SEED, 12, mid], R, ctx["thr"], m["loaded"], ctx["cols"], max(2 * ctx["workers"], 1), keep=keep,
+    _, _, solves = nest.nested_inner(pool, m, th, GROUPS, [SEED, 12, mid], R, ctx["thr"], m["loaded"], ctx["cols"], max(2 * ctx["workers"], 1), keep=keep,
                                    on_group=reduce, label=label)
     keep.clear()
     return V, se, solves, P, int(th["rho_clip"].sum())
@@ -185,8 +189,40 @@ def boot_table(v, se, logw, rng, nboot):
     return est, f(oi.boot_targets(v, se, logw, rng, nboot, LEVEL, QLEV)).std(0, ddof=1)
 
 
+def plain_capped(args):
+    """Plain reference of main() with min(LMP, VOLL) in V (same seeds: z [SEED,11,0], theta [SEED,10,0], inner [SEED,12,0], bootstrap [SEED,13,0]; c0 of the
+    stored runs); writes draws_plain_capped.parquet and plain_capped.md in outer_is/ (or outer_is_small/); draws.parquet is untouched."""
+    out = ROOT / "results" / "ny_nested" / ("outer_is_small" if args.small else "outer_is")
+    out.mkdir(parents=True, exist_ok=True)
+    m, rc, spec, c, net = setup()
+    D = zth.latent_dim(m, GROUPS)
+    c0 = float(od.load_run("nested_all_T_corr3")[1])
+    zp = np.random.default_rng([SEED, 11, 0]).standard_normal((args.nref, D))
+    cols = np.array([int(np.flatnonzero(c.bus_ids == b)[0]) for b in spec["buses"]])
+    mon, pilot = opool.start_solver(net, c.pd, m, "monitored", spec["seed"])
+    pool = opool.make_pool(gc.pool_source("ny"), args.workers, pilot["lines"])
+    ctx = dict(thr=np.array([40.0, 40.0]), cols=cols, workers=args.workers, c0=c0, voll=bt.NY_VOLL)
+    t0 = time.perf_counter()
+    try:
+        def part(V, se, P, solves):
+            pd.DataFrame(dict(draw=np.arange(len(V)), V=V, V_se=se)).to_parquet(out / "draws_plain_capped_partial.parquet", index=False)
+            print(f"{len(V)} draws, {solves} solves, {time.perf_counter() - t0:.0f} s", flush=True)
+        V, se, solves, P, nclip = run_method(pool, m, rc, ctx, zp, 0, args.R, on_part=part)
+    finally:
+        pool.terminate()
+    pd.DataFrame(dict(draw=np.arange(len(V)), method="plain", logw=0.0, V=V, V_se=se, **{p_: P[:, j] for j, p_ in enumerate(od.PARAMS)})).to_parquet(
+        out / "draws_plain_capped.parquet", index=False)
+    est, sd = boot_table(V, se, np.zeros(len(V)), np.random.default_rng([SEED, 17]), args.nboot)
+    L = [f"# Plain reference, capped at VOLL = {bt.NY_VOLL:g} $/MWh (statistics use min(LMP, VOLL); recomputed 2026-12-09)", "",
+         f"{len(V)} plain draws, R = {args.R}, {solves} solves, {time.perf_counter() - t0:.0f} s, seeds as the plain run of outer_is.py (SEED {SEED}), c0 = {c0:.2f} $/MWh, bootstrap seed [{SEED}, 17].", "",
+         "| " + " | ".join(NAMES) + " |", "|" + "---|" * 4, "| " + " | ".join(f"{e:.4g} +- {s:.2g}" for e, s in zip(est, sd)) + " |"]
+    (out / "plain_capped.md").write_text("\n".join(L) + "\n")
+    print("\n".join(L[-3:]))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--plain-capped", action="store_true", help="only the plain reference with the VOLL cap (writes plain_capped.md)")
     ap.add_argument("--small", action="store_true", help="40 / 20 / 20 draws at R = 50 (timing and memory), writes to outer_is_small")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--R", type=int, default=250)
@@ -197,13 +233,17 @@ def main():
     ap.add_argument("--delta", type=float, default=1.0)
     ap.add_argument("--kappa-mix", type=float, default=1.5)
     args = ap.parse_args()
+    if args.plain_capped:
+        if args.small:
+            args.nref, args.R, args.nboot = 40, 50, 200
+        return plain_capped(args)
     if args.small:
         args.nref, args.nmix, args.ninf, args.R, args.nboot = 40, 20, 20, 50, 200
     t_all = time.perf_counter()
     out = ROOT / "results" / "ny_nested" / ("outer_is_small" if args.small else "outer_is")
     out.mkdir(parents=True, exist_ok=True)
     m, rc, spec, c, net = setup()
-    D = gc.latent_dim(m, GROUPS)
+    D = zth.latent_dim(m, GROUPS)
     L = ["# Importance sampling of the outer draws (NY nested, battery payoff V at bus 1486)", "",
          f"V = R(c0), $/day per MWh (1 MWh, N = {bt.N_HOURS} hours, base {bt.BASE:g} $/MWh, c0 the theta0 best threshold). Latent dimension D = {D} "
          f"(11 zones x bias, spread, tail, skew, plus rho; nug uniform, left at its prior; NY has no rejection step, clip_shape is part of the map). "
@@ -214,7 +254,7 @@ def main():
     assert np.isclose(c0s[0], c0s[1])
     c0 = float(c0s[0])
     # replication check: the default path of zone_theta on the original seed gives the stored parameters of run 1
-    th_chk = gc.zone_theta(np.random.default_rng([spec["seed"], 11, gc.VARIANT_IDS.index("all")]), m, rc, GROUPS, len(runs[0]))
+    th_chk = zth.zone_theta(np.random.default_rng([spec["seed"], 11, nest.VARIANT_IDS.index("all")]), m, rc, GROUPS, len(runs[0]))
     dev = np.abs(theta_params(th_chk, m) - runs[0][od.PARAMS].to_numpy()).max()
     L += [f"Replication check: zone_theta default path (seed [{spec['seed']}, 11, 4]) vs the stored parameters of nested_all_T_corr3: max |difference| {dev:.2g}.", ""]
     A, r2lin = latent_gradient(m, rc)
@@ -280,8 +320,8 @@ def main():
 
     # step 4: OPF runs
     cols = np.array([int(np.flatnonzero(c.bus_ids == b)[0]) for b in spec["buses"]])
-    mon, pilot = gc.start_solver(net, c.pd, m, "monitored", spec["seed"])
-    pool = gc.make_pool("ny", args.workers, pilot["lines"])
+    mon, pilot = opool.start_solver(net, c.pd, m, "monitored", spec["seed"])
+    pool = opool.make_pool(gc.pool_source("ny"), args.workers, pilot["lines"])
     ctx = dict(thr=np.array([40.0, 40.0]), cols=cols, workers=args.workers, c0=c0)
     T, res, rows, solves = {}, {}, [], {}
     try:

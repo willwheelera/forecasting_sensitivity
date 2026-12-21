@@ -24,6 +24,7 @@ import pandas as pd
 
 from experiments import case118_is as ci
 from experiments import case118_nested as cn
+from lmpsens import copula as cop
 
 OUT = Path(__file__).resolve().parents[1] / "results" / "case118_is_bias"
 SEED = 20261700  # pool t / skew-t SEED + 1 / 2 (chunk i: SEED + 1 + fi, spawned per chunk); bootstrap SEED + 10 + fi
@@ -50,10 +51,10 @@ def main():
     ap.add_argument("--chunk", type=int, default=100_000)
     ap.add_argument("--weights", choices=ci.WEIGHTS, default="grid",
                     help="sample_mixture path for the heavier draws and weights (grid since 2026-11-17; table before)")
-    ap.add_argument("--quantile", choices=cn.QUANTILE_NAMES, default=cn.QUANTILE_DEFAULT,
+    ap.add_argument("--quantile", choices=cn.QUANTILE_NAMES, default=cop.QUANTILE_DEFAULT,
                     help="method for the Jones-Faddy quantiles T_i(z) (lmpsens.quantile; grid-v1 for earlier runs)")
     args = ap.parse_args()
-    cn.set_quantile(args.quantile)
+    cop.set_quantile(args.quantile)
     OUT.mkdir(parents=True, exist_ok=True)
     case, table, _, _ = cn.setup()
     models = {f: ci.family_model(f) for f in ("t", "skewt")}
@@ -82,7 +83,7 @@ def main():
                    ci.exact_tail(thr_ax / sd[cols_ax], 0.0, 1.0, nu[cols_ax], g[cols_ax]).sum())]
         P = ci.comp_probs(modes, members, np.zeros(k), np.ones(k), sd, R, nu, g)
         pi = ci.mixture_pi(P, gamma)
-        tab = cn.shape_table(nu, g)
+        tab = cop.shape_table(nu, g)
         rngs = np.random.default_rng(SEED + 1 + fi).spawn(-(-args.N // args.chunk))
         hits = {e[0]: ([], []) for e in events}
         sw, t0 = 0.0, time.perf_counter()
@@ -121,7 +122,7 @@ def main():
 def write_summary(args, res, info, sinfo):
     L = ["# Bias and skew of the production importance sampler on single-bus tails (118-bus, θ0)\n",
          f"Production mixture of experiments/case118_is (α, c, γ = {ci.PROD_SETTING}), drawn by the production call "
-         f"(sample_mixture, weights '{args.weights}', quantile method '{cn.QUANTILE.name}'). Pool of N = {args.N:,} samples per "
+         f"(sample_mixture, weights '{args.weights}', quantile method '{cop.QUANTILE.name}'). Pool of N = {args.N:,} samples per "
          f"model at θ0, in chunks of {args.chunk:,}; no OPF (scan only, {sinfo['solves']} solves, for the thresholds and "
          f"components). Seeds (np.random.default_rng): pool t / skew-t {SEED + 1} / {SEED + 2} (spawned per chunk), "
          f"bootstrap {SEED + 10} / {SEED + 11}. Exact: the marginal Jones-Faddy tail; 'any' exact = sum of the axis-scan "

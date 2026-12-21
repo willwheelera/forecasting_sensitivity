@@ -1352,7 +1352,6 @@ def run_local(case, target="pooled"):
           f"{F.s_mean.max():.4f}; {secs:.0f} s")
 
 
-
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--case", nargs="+", default=list(CASES))

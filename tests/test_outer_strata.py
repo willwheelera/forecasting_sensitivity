@@ -1,9 +1,13 @@
 import pytest
+import pandas as pd
 from experiments import outer_strata as es
 import numpy as np
 from scipy import stats
 
 from lmpsens import outer_strata as os_
+from experiments import nested as nest
+from lmpsens import inner_is as iis
+from lmpsens import zone_theta as zth
 
 
 def test_neyman_sum_and_prop():
@@ -52,10 +56,9 @@ def test_stratified_z_has_normal_marginal_and_projection():
 def _fake_run(monkeypatch, stop_after=None):
     """experiments.outer_is.run_method with zone_theta / nested_inner / theta_params replaced by cheap seeded stand-ins (draw i's inner
     samples depend only on [seed_inner, i], in groups of 3 draws); stop_after: raise after that many groups. Returns a runner."""
-    from experiments import grid_cases as gc
     from experiments import outer_is as eo
 
-    monkeypatch.setattr(gc, "zone_theta", lambda rng, m, rc, groups, n, latent=None: dict(rho_clip=np.zeros(n, bool), z=latent))
+    monkeypatch.setattr(zth, "zone_theta", lambda rng, m, rc, groups, n, latent=None: dict(rho_clip=np.zeros(n, bool), z=latent))
     monkeypatch.setattr(eo, "theta_params", lambda th, m: np.column_stack([th["z"][:, 0]] * 5))
 
     def fake_inner(pool, m, th, groups, seed_inner, R, thr, loaded, cols, group_size, keep=None, on_group=None, label=None, **kw):
@@ -70,7 +73,7 @@ def _fake_run(monkeypatch, stop_after=None):
                 raise KeyboardInterrupt
         return None, None, solves
 
-    monkeypatch.setattr(gc, "nested_inner", fake_inner)
+    monkeypatch.setattr(nest, "nested_inner", fake_inner)
     return lambda z, on_part=None: eo.run_method(None, dict(loaded=None), None, dict(c0=36.0, thr=None, cols=None, workers=1), z, 7, 30, on_part=on_part)
 
 
@@ -157,7 +160,6 @@ def test_is_draw_stats_halves_against_direct():
 def test_run_is_theta_equals_plain_run_and_checks_even_counts(monkeypatch):
     """run_is draws theta from the same stream as outer_is.run_method (same P for the same z); odd mixture counts are refused."""
     import types
-    from experiments import grid_cases as gc
     from experiments import inner_is_target as tg
     from experiments import outer_is as eo
     seen = []
@@ -165,13 +167,104 @@ def test_run_is_theta_equals_plain_run_and_checks_even_counts(monkeypatch):
     def zone_theta(rng, m, rc, groups, n, latent=None):
         seen.append(rng.random())
         return dict(rho_clip=np.zeros(n, int))
-    monkeypatch.setattr(gc, "zone_theta", zone_theta)
+    monkeypatch.setattr(zth, "zone_theta", zone_theta)
     monkeypatch.setattr(eo, "theta_params", lambda th, m: np.zeros((len(th["rho_clip"]), 5)))
     monkeypatch.setattr(tg, "target_x", lambda m, th, i, rng, R, props, alpha: (np.zeros((R, 1)), np.ones(R), np.repeat([0, 1, 2], [R // 5, 7 * R // 10 // 1, R - R // 5 - 7 * R // 10])))
-    monkeypatch.setattr(gc, "solve_lam", lambda pool, m, cols, x: (np.full((len(x), 1), 50.0), None))
+    monkeypatch.setattr(iis, "solve_lam", lambda pool, m, cols, x: (np.full((len(x), 1), 50.0), None))
     z = np.zeros((2, 3))
     es.run_is(None, None, None, dict(workers=1, cols=None, c0=35.0), z, 41, np.array([100]), np.zeros(2, int), None, 0.2)
     eo.run_method  # the plain path draws theta from the identical stream
     assert seen[0] == np.random.default_rng([es.SEED, 10, 41]).random()
     with pytest.raises(AssertionError):
         es.run_is(None, None, None, dict(workers=1, cols=None, c0=35.0), z, 41, np.array([30]), np.zeros(2, int), None, 0.2)
+
+
+def test_neyman_cost_aware():
+    """Equal W and S with per-draw cost 1 and 4: n_h proportional to W S / sqrt(c) (Cochran 5.5) gives a 2:1 split."""
+    k = os_.neyman(np.array([.5, .5]), np.array([1., 1.]), 300, cost=np.array([1., 4.]))
+    assert k.sum() == 300 and k[0] == 200 and k[1] == 100
+
+
+def _synthetic_per(rng, B=4000):
+    """Plain nested per-draw table on a linear toy: latent z (B, 3), params X = z A^T (A (5, 3)), two statistics linear in X plus
+    inner noise of variance s2 / R."""
+    from experiments import outer_direction as od
+    A = rng.standard_normal((len(od.PARAMS), 3))
+    z = rng.standard_normal((B, 3))
+    X = z @ A.T
+    c = rng.standard_normal(len(od.PARAMS))
+    rows = []
+    for q, k in (("a", 1.0), ("b", 3.0)):
+        mu = k * X @ c
+        rows.append(pd.DataFrame(dict(draw=np.arange(B), q=q, Qbar=mu + rng.standard_normal(B) * 0.1, s2=np.full(B, 1.0), R=100.0,
+                                      **{p: X[:, i] for i, p in enumerate(od.PARAMS)})))
+    return pd.concat(rows), z, A, c
+
+
+def test_combined_direction_recovers_linear_direction():
+    """seed 3: statistics k X c (k = 1, 3) of params X = z A^T: the combined direction is A^T c / |A^T c| (to 1e-3 in cosine)."""
+    per, z, A, c = _synthetic_per(np.random.default_rng(3))
+    u, beta = es.combined_direction(per, A, ["a", "b"])
+    g = A.T @ c
+    assert abs(u @ g / np.linalg.norm(g)) == pytest.approx(1.0, abs=1e-3)
+
+
+def test_combined_direction_drops_unresolved_statistic():
+    """seed 3: a pure-noise statistic with var(Qbar) < mean(s2 / R) (net variance < 0, the NY strata-smoke NaN) is dropped with a
+    warning, leaving u exactly as from the resolved statistics; with no resolved statistic, ValueError. zbar_shift rejects a NaN dz."""
+    from lmpsens import zone_theta as zth
+    per, z, A, c = _synthetic_per(np.random.default_rng(3))
+    d = per[per.q == "a"].assign(q="noise", Qbar=np.random.default_rng(6).standard_normal(len(z)) * 0.1, s2=4.0)
+    per2 = pd.concat([per, d])
+    u0, b0 = es.combined_direction(per, A, ["a", "b"])
+    with pytest.warns(UserWarning, match="noise"):
+        u, beta = es.combined_direction(per2, A, ["a", "noise", "b"])
+    np.testing.assert_array_equal(u, u0)
+    np.testing.assert_array_equal(beta, b0)
+    with pytest.raises(ValueError, match="positive net variance"):
+        es.combined_direction(per2, A, ["noise"])
+    with pytest.raises(ValueError, match="finite"):
+        zth.zbar_shift(None, np.nan)
+
+
+def test_nested_strata_table_matches_stratified_mean():
+    """seed 4: nested_strata_table's mean is the stratum-weighted mean sum_h W_h mean_h on strata of s = u.z, and its bootstrap se is
+    close to the analytic sqrt(sum_h W_h^2 var_h / n_h)."""
+    rng = np.random.default_rng(4)
+    per, z, A, c = _synthetic_per(rng)
+    u, _ = es.combined_direction(per, A, ["a", "b"])
+    cuts, W, nh, S = es.strata_design(per, z, u, 4, 400, np.array([1, 1, 1, 1]), ["a", "b"])
+    h = os_.strata_of(z @ u, stats.norm.ppf(cuts))
+    per = per.assign(stratum=np.tile(h, 2))
+    tab = es.nested_strata_table(per, W, np.random.default_rng(5), nboot=2000).set_index("q")
+    for q in ("a", "b"):
+        v = per[per.q == q].Qbar.to_numpy()
+        means = np.array([v[h == j].mean() for j in range(4)])
+        se = np.sqrt(sum(W[j] ** 2 * v[h == j].var(ddof=1) / (h == j).sum() for j in range(4)))
+        assert tab.loc[q, "mean"] == pytest.approx(W @ means, rel=1e-9, abs=1e-9)
+        assert tab.loc[q, "mean_se"] == pytest.approx(se, rel=0.15)
+
+
+def test_keep_shares_simex_recovers_truth():
+    from experiments import outer_strata as eo
+    rng = np.random.default_rng(5)
+    n = 20000
+    vt = 40 + 15 * rng.standard_normal(n)
+    se = np.full(n, 8.0)
+    v = vt + se * rng.standard_normal(n)
+    r = eo.keep_shares(v, se, np.full(n, 1 / n), np.array([50.0]))[0]
+    truth = (vt > 50).mean()
+    assert abs(r[4] - truth) < abs(r[0] - truth) and abs(r[4] - truth) < 0.02
+    assert abs(r[1] + r[2] + r[3] - r[1] - r[2] - r[3]) < 1e-12 and r[1] + r[2] <= 1
+
+
+def test_inner_long_table_variable_n():
+    # two groups with different inner counts (strata R_h), draw ids interleaved
+    keep = [(np.array([0, 2]), np.arange(6.).reshape(2, 3), np.ones((2, 3)), np.zeros((2, 3))),
+            (np.array([1]), 10 + np.arange(2.).reshape(1, 2), 2 * np.ones((1, 2)), np.ones((1, 2)))]
+    t = os_.inner_long_table(keep)
+    assert t["draw"].tolist() == [0, 0, 0, 1, 1, 2, 2, 2]
+    assert t["sample"].tolist() == [0, 1, 2, 0, 1, 0, 1, 2]
+    assert t["lmp"].tolist() == [0, 1, 2, 10, 11, 3, 4, 5]
+    assert t["shed_mw"].tolist() == [1, 1, 1, 2, 2, 1, 1, 1] and t["logw"].tolist() == [0, 0, 0, 1, 1, 0, 0, 0]
+

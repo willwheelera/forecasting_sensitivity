@@ -21,3 +21,12 @@ def test_variance_ratio_analytic():
     exact = p * (1 - p) / ((p / q) ** 2 * q * (1 - q))
     r, se = ir.variance_ratio(zp, zi, B=200)
     assert abs(r - exact) < 3 * se and se / r < 0.1
+
+
+def test_variance_ratio_self_analytic():
+    rng = np.random.default_rng(1)
+    p, q = 0.01, 0.2
+    zi = (p / q) * (rng.random(200_000) < q)
+    exact = p * (1 - p) / ((p / q) ** 2 * q * (1 - q))
+    r, se = ir.variance_ratio_self(zi, B=200)
+    assert abs(r - exact) < 3 * se and se / r < 0.1

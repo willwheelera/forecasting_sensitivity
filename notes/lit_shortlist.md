@@ -9,6 +9,8 @@ Verdict is the claim check from `references/summaries/<key>.md` (read 2026-11-23
 
 | key | identifier | reason | verdict | free copy | in references.bib |
 |---|---|---|---|---|---|
+| zouaoui2003 | doi:10.1080/07408170304413 (read WSC 2001 version, doi:10.1109/wsc.2001.977300) | nested estimator and inner-variance subtraction are theirs; quote on fixed parameters understating uncertainty | read | free (WSC) | yes |
+| xu2020 | doi:10.1109/wsc48552.2020.9384050 | data vs simulation budget, frames n*; assumes fixed θ* | read | free (WSC) | yes |
 | ordoudis2016 | doi:10.1109/ENERGYCON.2016.7513962 | mean mismatch raises cost and harms cost recovery more than variance or correlation mismatch; only those three tested, on wind | partly | paywalled | no |
 | lowery2012 | doi:10.1109/TSTE.2012.2210150 | UC cost vs error variance, skew, kurtosis; variance matters most; mean not varied, skew and kurtosis not shown negligible | partly | paywalled (UCD repository copy exists) | no |
 | bienstock2014 | doi:10.1137/130910312 | out-of-sample under non-Gaussian laws; mean errors hurt more than sd errors | read earlier | arXiv:1209.5779 | yes |
@@ -56,7 +58,7 @@ Verdict is the claim check from `references/summaries/<key>.md` (read 2026-11-23
 | guo2019b | doi:10.1109/TPWRS.2018.2878380 | Gaussian CC vs Wasserstein DRO out of sample | — | arXiv:1804.06384 | no |
 | dvorkin2020b | doi:10.1109/PMAPS47429.2020.9183423 | prices when participants hold different forecast laws | — | arXiv:2005.11749 | no |
 | mcgarrigle2015 | doi:10.1016/j.renene.2015.02.023 | wind-error size (MAE 2–10%) vs cost, curtailment and OCGT dispatch; reports no prices (cites Higgins et al. 2014 for those, unread); mean forced to zero bias | not (prices) | paywalled | no |
-| wang2011 | doi:10.1016/j.apenergy.2011.04.011 | UC cost under different uncertainty representations | — | paywalled | no |
+| wang2011 | doi:10.1016/j.apenergy.2011.04.011 | UC cost under different uncertainty representations | — | paywalled; no access (user, 2026-12-16) | no |
 | brock2025 | arXiv:2501.03543 | KL-ball DR CC-OPF; journal version not verified | — | arXiv:2501.03543 | no |
 | chertkov2011 | doi:10.1109/TSG.2010.2090912 | most-likely failure point; matches shedding geometry | — | arXiv:1006.0671 | no |
 | owen2019 | doi:10.1214/18-EJS1527 | IS for union-of-halfspaces failure probabilities | — | arXiv:1710.06965 | no |

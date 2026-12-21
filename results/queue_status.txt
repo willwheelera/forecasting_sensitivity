@@ -1,0 +1,7 @@
+subset NY: exit 0, 1448 s, log results/ny_nested/strata_A_ml_subset200.log
+subset TX: exit 0, 1561 s, log results/texas2k_nested/strata_A_ml_subset200.log
+jk10 NY: exit 0, 4340 s, log results/ny_nested/strata_A_ml_jk10.log
+jk10 TX: exit 0, 6577 s, log results/texas2k_nested/strata_A_ml_jk10.log
+isratio texas2k: exit 0, 411 s, log results/texas2k_is_zone/ml.log
+isratio ny: exit 0, 130 s, log results/ny_is_zone/ml.log
+cross_group strata: skipped (done)

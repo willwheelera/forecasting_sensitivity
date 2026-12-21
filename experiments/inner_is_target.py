@@ -27,6 +27,9 @@ from experiments import grid_cases as gc
 from experiments import inner_is_sizing as iz
 from experiments import outer_is as eo
 from experiments import outer_sizing as osz
+from lmpsens import copula as cop
+from lmpsens import inner_is as iis
+from lmpsens import opfpool as opool
 
 SEED_T = 20263100
 FSHED, THR_SHED, TIME_DRAW = 0.7, 1000.0, 93
@@ -39,10 +42,10 @@ def target_x(m, th, d, rng, R, props, alpha):
     mi, mod, tab = iz.draw_model(m, th, d)
     n0 = int(round(alpha * R))
     ns = int(round(FSHED * (R - n0)))
-    places = [(p_["U"],) + gc.mix_place(p_, mi, mod) for p_ in props]
-    z, strat, lw = gc.shared_sample_z(rng, n0, [ns, R - n0 - ns], np.linalg.cholesky(mi["R"]), places, [p_["omega"] for p_ in props],
+    places = [(p_["U"],) + iis.mix_place(p_, mi, mod) for p_ in props]
+    z, strat, lw = iis.shared_sample_z(rng, n0, [ns, R - n0 - ns], np.linalg.cholesky(mi["R"]), places, [p_["omega"] for p_ in props],
                                       props[0]["nu"])
-    return gc.x_from_z(z, mod[0], mod[1], mi["sd"], tab), np.exp(lw), strat
+    return iis.x_from_z(z, mod[0], mod[1], mi["sd"], tab, *cop.marg(mi)), np.exp(lw), strat
 
 
 def setting_x(m, th, d, rng, R, kind, alpha, prop_a, props_b):
@@ -80,21 +83,21 @@ def main():
     m, rc, spec, c, net = eo.setup()
     th, _ = iz.thetas(m, rc)
     cols = np.array([int(np.flatnonzero(c.bus_ids == 1486)[0])])
-    mon, pilot = gc.start_solver(net, c.pd, m, "monitored", spec["seed"])
+    mon, pilot = opool.start_solver(net, c.pd, m, "monitored", spec["seed"])
     settings = [("a", iz.ALPHA)] + [("b", a) for a in args.alphas]
     name = lambda k, a: "a" if k == "a" else f"b_{a:g}"  # noqa: E731
     path = OUT / f"{args.tag}.parquet"
     rows = [pd.read_parquet(path)] if path.exists() else []
     done = set() if not rows else set(zip(rows[0].draw, rows[0].setting))
 
-    pool = gc.make_pool("ny", args.workers, pilot["lines"])
+    pool = opool.make_pool(gc.pool_source("ny"), args.workers, pilot["lines"])
     try:
         t0 = time.perf_counter()
-        prop_a = gc.mix_bus_proposal(pool, m, mon.P, pilot["lines"], cols, np.array([c0]), iz.SEED, iz.ALPHA)
+        prop_a = iis.mix_bus_proposal(pool, m, mon.P, pilot["lines"], cols, np.array([c0]), iz.SEED, iz.ALPHA)
         t1 = time.perf_counter()
-        scan0 = gc.cmax_scan(pool, m, mon.P, pilot["lines"], cols)  # deterministic: the same cmax solves as inside prop_a (not counted again)
-        p_shed = gc.mix_proposal(pool, m, mon.P, pilot["lines"], cols, np.array([THR_SHED]), SEED_T, iz.ALPHA, sc=gc.MIXB_SC, bus=0,
-                                 scan_iters=gc.MIXB_ITERS, scan0=scan0)
+        scan0 = iis.cmax_scan(pool, m, mon.P, pilot["lines"], cols)  # deterministic: the same cmax solves as inside prop_a (not counted again)
+        p_shed = iis.mix_proposal(pool, m, mon.P, pilot["lines"], cols, np.array([THR_SHED]), SEED_T, iz.ALPHA, sc=iis.MIXB_SC, bus=0,
+                                 scan_iters=iis.MIXB_ITERS, scan0=scan0)
         t2 = time.perf_counter()
     finally:
         pool.terminate()
@@ -111,7 +114,7 @@ def main():
         if not mine:
             continue
         tp = time.perf_counter()
-        pool = gc.make_pool("ny", args.workers, pilot["lines"])  # fresh per draw: solving extreme points slows the workers down
+        pool = opool.make_pool(gc.pool_source("ny"), args.workers, pilot["lines"])  # fresh per draw: solving extreme points slows the workers down
         tp = time.perf_counter() - tp
         try:
             for d_, k, a in mine:
@@ -122,11 +125,11 @@ def main():
                     sid = int(round(100 * a))
                     seeds = ([iz.SEED, 60, d, r_] if k == "a" else [SEED_T, 70, sid, d, r_] for r_ in range(args.reps))
                     xs, ws, ss = zip(*[setting_x(m, th, d, np.random.default_rng(s_), args.R, k, a, prop_a, props_b) for s_ in seeds])
-                    lam = gc.solve_lam(pool, m, cols, np.concatenate(xs))[0][:, 0].reshape(args.reps, len(xs[0]))
+                    lam = iis.solve_lam(pool, m, cols, np.concatenate(xs))[0][:, 0].reshape(args.reps, len(xs[0]))
                     r = pd.DataFrame(dict(draw=d, rep=np.arange(args.reps), R=args.R, N=len(xs[0]), **iz.is_estimates(lam, np.array(ws), ss[0], c0)))
                 r["setting"] = name(k, a)
                 rows.append(r)
-                gc.write_atomic(pd.concat(rows, ignore_index=True), path)
+                opool.write_atomic(pd.concat(rows, ignore_index=True), path)
                 i = todo.index((d_, k, a)) + 1
                 el = time.perf_counter() - t0
                 print(f"{i}/{len(todo)} draw {d} {name(k, a)}: V {r.V.mean():.1f} sd {r.V.std(ddof=1):.2f} (V_ref {meta.loc[d].V_ref:.1f}); "
@@ -134,14 +137,14 @@ def main():
         finally:
             pool.terminate()
 
-    gc._pool_init("ny", None, pilot["lines"])
+    opool._pool_init(gc.pool_source("ny"), None, pilot["lines"])
     tm = {}
     for i, (k, a) in enumerate(settings):
         rng = np.random.default_rng([SEED_T, 72, i])
         ts = time.perf_counter()
         x = np.concatenate([setting_x(m, th, TIME_DRAW, rng, args.R, k, a, prop_a, props_b)[0] for _ in range(iz.NT // args.R)])
         tg = time.perf_counter()
-        gc.solve_lam(None, m, cols, x)
+        iis.solve_lam(None, m, cols, x)
         tm[name(k, a)] = 1e3 * (tg - ts) / len(x), 1e3 * (time.perf_counter() - tg) / len(x)
 
     df = pd.concat(rows, ignore_index=True)

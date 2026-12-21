@@ -1154,3 +1154,98 @@ def grouped_intervals(ax, groups, lo, hi, point, colors, width=0.22, lw=6, ms=5)
     ax.set_xticks(np.arange(G), groups)
     ax.set_xlim(-0.6, G - 0.4)
     ax.grid(False, axis="x")
+
+
+def samples_floor(ax, n, q0, se0, nested, se_nested, total_sd, labels, colors=(C1, C2), lower=None, upper=None):
+    """Uncertainty of a statistic against the number of samples n (n,), log x. Blue: estimate at the fitted parameters q0
+    with shaded ± se0 (n,), and dashed lines at q0 ± total_sd (n,) (sd with parameter uncertainty, sqrt(s_theta^2 + sigma0^2/n)),
+    clipped at the lower bound `lower`. Orange: the parameter-averaged (nested) mean with shaded ± se_nested (n,), clipped at `lower` and `upper`.
+    labels: legend labels for the blue shading, blue dashed lines and orange shading, in that order."""
+    ax.fill_between(n, q0 - se0, q0 + se0, color=colors[0], alpha=0.3, lw=0, label=labels[0])
+    ax.axhline(q0, color=colors[0], lw=1.0)
+    lo = q0 - total_sd if lower is None else np.maximum(q0 - total_sd, lower)
+    ax.plot(n, q0 + total_sd, color=colors[0], lw=0.8, ls="--", label=labels[1])
+    ax.plot(n, lo, color=colors[0], lw=0.8, ls="--")
+    lo_o = nested - se_nested if lower is None else np.maximum(nested - se_nested, lower)
+    hi_o = nested + se_nested if upper is None else np.minimum(nested + se_nested, upper)
+    ax.fill_between(n, lo_o, hi_o, color=colors[1], alpha=0.25, lw=0, label=labels[2])
+    ax.axhline(nested, color=colors[1], lw=1.0)
+    ax.set_xscale("log")
+    ax.grid(color=GRID, lw=0.5)
+
+
+def relative_intervals(ax, x, lo, hi, mean, color=C1, color_mean=C2, ref=1.0):
+    """Per-case range (lo, hi) as a vertical bar and the mean as a marker, all (n,) arrays relative to the reference value
+    (ref, drawn as a dashed line and as the point at 1); log y expected."""
+    ax.axhline(ref, color=INK2, lw=0.6, ls="--", zorder=1)
+    ax.vlines(x, lo, hi, color=color, lw=2.4, zorder=2)
+    ax.plot(x, mean, "D", color=color_mean, ms=3.2, zorder=3)
+    ax.plot(x, np.full(len(x), ref), "o", color=INK, ms=3.2, zorder=4)
+
+
+def grouped_ticks(ax, x, group_of, tick_labels, group_gap_labels=True):
+    """x tick labels per case and one centred group label below each run of equal group_of (same length as x)."""
+    ax.set_xticks(x); ax.set_xticklabels(tick_labels, rotation=90, fontsize=6)
+    g = np.asarray(group_of)
+    for name in dict.fromkeys(g):
+        xs = np.asarray(x)[g == name]
+        ax.annotate(name, (xs.mean(), 0), xycoords=("data", "axes fraction"), xytext=(0, -26),
+                    textcoords="offset points", ha="center", va="top", fontsize=7, annotation_clip=False)
+
+
+def identity_scatter(ax, x, y, xerr=None, yerr=None, colors=None, filled=None, markers=None, ms=4):
+    """Log-log scatter of y against x with the line y = x. colors/markers/filled are per point (filled bool: open if False)."""
+    n = len(x)
+    colors = colors if colors is not None else [C1] * n
+    markers = markers if markers is not None else ["o"] * n
+    filled = filled if filled is not None else [True] * n
+    lo = min(np.min(x), np.min(y)) / 1.5; hi = max(np.max(x), np.max(y)) * 1.5
+    ax.plot([lo, hi], [lo, hi], color=INK2, lw=0.7, ls="--", zorder=1)
+    for i in range(n):
+        ax.errorbar(x[i], y[i], xerr=None if xerr is None else xerr[i], yerr=None if yerr is None else yerr[i],
+                    fmt=markers[i], color=colors[i], mfc=colors[i] if filled[i] else "white", ms=ms, lw=0.8, capsize=1.2, zorder=3)
+    ax.set(xscale="log", yscale="log", xlim=(lo, hi), ylim=(lo, hi))
+
+
+def tracking_year_panel(ax, r, color):
+    """One grid's noise-corrected per-year Delta_y = sign(d2) sqrt(|d2|) (points and line), its pooled Delta (dashed) and
+    a +-1 se band on ax. r: rows sorted by year with columns year, delta2_year, delta, delta_se."""
+    d = np.sign(r.delta2_year) * np.sqrt(np.abs(r.delta2_year))
+    ax.axhline(0, color="#9a9a96", lw=0.6, zorder=1)
+    ax.axhspan(r.delta.iloc[0] - r.delta_se.iloc[0], r.delta.iloc[0] + r.delta_se.iloc[0], color=color, alpha=0.15, lw=0)
+    ax.axhline(r.delta.iloc[0], color=color, lw=1.2, ls="--")
+    ax.plot(r.year, d, "o-", color=color, lw=1.2, ms=3)
+    return d
+
+
+def bars_and_points(ax, bars, points, lw=6, ms=4.5):
+    """One panel comparing intervals with point estimates. bars: list of (x, lo, hi, mid, color): vertical bar from lo to hi with a black tick at mid.
+    points: list of (x, y, marker, color): a marker at y. Axis labels, limits and legend are set by the caller."""
+    for x, lo, hi, mid, c in bars:
+        ax.plot([x, x], [lo, hi], color=c, lw=lw, solid_capstyle="butt", zorder=2)
+        ax.plot([x], [mid], marker="_", color=INK, ms=lw * 1.4, mew=1.6, zorder=4)
+    for x, y, m, c in points:
+        ax.plot([x], [y], marker=m, color=c, ms=ms, ls="", zorder=3, mec=INK, mew=0.6)
+    ax.grid(False, axis="x")
+
+
+def exceedance_curves(ax, x, q0, mean, lo, hi, color=C1, color_mean=C2, floor=None):
+    """Exceedance probabilities P(lambda > x) against price x (n,), log x: the value at the fitted parameters q0 (line), the nested mean (line)
+    and the nested 5-95% band between lo and hi (all (n,)). With floor, values below it are clipped to it (for a log y axis)."""
+    f = (lambda v: np.maximum(v, floor)) if floor is not None else (lambda v: v)
+    ax.fill_between(x, f(lo), f(hi), color=color_mean, alpha=0.25, lw=0, step="post")
+    ax.step(x, f(mean), where="post", color=color_mean, lw=1.0)
+    ax.step(x, f(q0), where="post", color=color, lw=1.0)
+    ax.set_xscale("log")
+    ax.xaxis.set_minor_formatter(mticker.NullFormatter())
+    ax.grid(color=GRID, lw=0.5)
+
+
+def site_map(ax, xy, marks, group=None):
+    """Map of sites: xy (n, 2) x (longitude) and y (latitude) of every bus as small grey dots (n,); group optional (n,) integer
+    labels shade the dots by group. marks: list of (x, y, marker, color, size) drawn large with a black edge. Equal aspect at the mid latitude."""
+    ax.plot(xy[:, 0], xy[:, 1], ".", color="#b9b8b3", ms=1.6, mew=0, zorder=1, rasterized=True)
+    for x, y, m, c, s in marks:
+        ax.plot([x], [y], marker=m, color=c, ms=s, mec=INK, mew=0.9, ls="", zorder=3)
+    ax.set_aspect(1 / np.cos(np.radians(np.median(xy[:, 1]))))
+    ax.grid(color=GRID, lw=0.5)

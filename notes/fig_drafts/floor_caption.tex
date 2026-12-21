@@ -1,0 +1,10 @@
+\caption{\textbf{Point: the error estimated from samples at the fitted parameters alone understates the uncertainty.}
+Four statistics of the New York price at bus 1486 (Texas bus 7293 for the Texas grid) against the number of samples $n$ (OPF solves):
+$E[\lambda]$, $P(\lambda>c)$, $E[(\lambda-c)^+]$ and $T(\lambda>c)$, with $c=32.49$\,\$/MWh (Texas: $c=235.42$\,\$/MWh).
+Prices are capped at the value of lost load.
+Blue: the estimate at the fitted parameters $\theta_0$ from $n$ plain samples, $\pm1$ se.
+Orange line and band: the parameter-averaged mean $\pm\sqrt{s_\theta^2+\sigma_0^2/n}$, where $s_\theta$ is the sd over parameter draws (nested sd) and $\sigma_0^2$ is the plain per-sample variance at $\theta_0$.
+Dashed: the se of the parameter-averaged mean for the nested run's design (stratified outer draws, importance-sampled inner samples), scaled to $n$ solves with the same design.
+All bands and lines are standard deviations or standard errors, not intervals; the nested 5--95\% intervals are in the table.
+The band is clipped at the lower bound of each statistic.
+\emph{Draft} from the run \texttt{strata\_A\_ml}.}

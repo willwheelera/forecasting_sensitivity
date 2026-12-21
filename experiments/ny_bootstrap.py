@@ -23,10 +23,14 @@ Output: results/ny_bootstrap/{samples,replicates}.parquet, summary.md. --tail ad
 summed error, data vs the skew-t base model; writes tail.parquet and appends a section to summary.md).
 """
 import argparse
+import datetime
 import os
 import sys
 import time
 from pathlib import Path
+from lmpsens import copula as cop
+from lmpsens import nested as lnest
+from lmpsens import opfpool as opool
 
 # experiments.dataset reads DATASET at import: --case texas2k selects the ERCOT errors (data/ercot_errors_inuse.parquet)
 if "--case" in sys.argv and sys.argv[sys.argv.index("--case") + 1] == "texas2k":
@@ -35,11 +39,11 @@ if "--case" in sys.argv and sys.argv[sys.argv.index("--case") + 1] == "texas2k":
 import numpy as np
 import pandas as pd
 
-from experiments import case118_nested as cn
 from experiments import dataset as ds
 from experiments import grid_cases as gc
 from experiments import period as pr
 from lmpsens import bootstrap as bs
+from lmpsens import transform
 from lmpsens.dcopf import DualFace
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -77,7 +81,7 @@ def nested_reference(tag, buses, case="ny"):
     bias, spread, rho (B2 clipped at 0; no correlated pair among them, so B_corr = B_ind; Bext = rho + the signed sum of bias, spread, tail, skew plus the cross terms of the correlated pairs, clipped after the sum, + nug), and the per-group B; thresholds = 0.9 quantiles of its samples (as nested_main)."""
     d = pd.read_parquet(ROOT / "results" / f"{case}_nested" / tag / "delta.parquet")
     s = pd.read_parquet(ROOT / "results" / f"{case}_nested" / tag / "samples.parquet")
-    thr = np.array([np.quantile(s[f"lmp_{b}"].to_numpy(), 0.9) for b in buses])
+    thr = gc.centre_c(s, buses, SHED_COST[case])  # capped 0.9 quantiles, the same rule and c as family_paired
     names = list(dict.fromkeys(d.q))
     base = ["bias", "spread", "rho"]
     gr = set(d.group)
@@ -87,7 +91,7 @@ def nested_reference(tag, buses, case="ny"):
     from experiments import cross_group_effect
     four = raw[[g for g in ("bias", "spread", "tail", "skew") if g in gr]].sum(axis=1)  # signed sum of the nested groups (nested_stats convention)
     if cross_group_effect.draw_r(case) and "tail" in gr:  # correlated pairs of the nested draws: cross terms of bias, spread, tail
-        four = four + np.nan_to_num(cross_group_effect.cross_b2(case, names, groups=("bias", "spread", "tail")))
+        four = four + np.nan_to_num(cross_group_effect.cross_b2(case, names, groups=("bias", "spread", "tail"), tag=tag))
     ext = b2[["rho"]].sum(axis=1) + four.clip(lower=0) + nug
     q0 = d[d.group == "bias"].set_index("q").loc[names]
     return names, thr, pd.DataFrame({"Q0": q0.Q0, "se": q0.se_Q, "Btot": np.sqrt(b2[base].sum(axis=1)),
@@ -101,11 +105,11 @@ TAIL_SEED, TAIL_N, TAIL_BATCH = 20262200, 1_000_000, 10_000
 def model_zone_sums(m, rng, n, batch=TAIL_BATCH):
     """Zone sums (n, Z) MW of n draws of the skew-t base model at theta0 (cn.copula_sample, bus level, batched; the
     stream of rng.standard_normal((n, k)) is the same whether drawn at once or in row batches)."""
-    tab = cn.shape_table(m["nu"], m["g"])
+    tab = cop.shape_table(m["nu"], m["g"])
     W = (m["zone"][:, None] == np.arange(m["Z"])).astype(float)
     k = len(m["sd"])
-    return np.concatenate([cn.copula_sample(rng.standard_normal((min(batch, n - lo), k)), m["b"], 1.0, m["sd"], m["R"],
-                                            tab)[0] @ W for lo in range(0, n, batch)])
+    return np.concatenate([cop.copula_sample(rng.standard_normal((min(batch, n - lo), k)), m["b"], 1.0, m["sd"], m["R"],
+                                            tab, *cop.marg(m))[0] @ W for lo in range(0, n, batch)])
 
 
 def moments(t):
@@ -144,7 +148,7 @@ def tail_check(args, out, m, tgt, shed, days, day_year, c):
     # nested samples: same seed and draw order as grid_cases.nested_main (n = rows of its samples.parquet)
     ns = pd.read_parquet(ROOT / "results" / "ny_nested" / args.nested / "samples.parquet")
     nz = model_zone_sums(m, np.random.default_rng(gc.CASES["ny"]["seed"]), len(ns))
-    nt, nshed = nz.sum(1), ns.shed_mw.to_numpy() > gc.SHED_TOL
+    nt, nshed = nz.sum(1), ns.shed_mw.to_numpy() > opool.SHED_TOL
     rows = []
     add = lambda table, source, key, value, se_y=np.nan, se_d=np.nan: rows.append(
         dict(table=table, source=source, key=str(key), value=float(value), se_year=se_y, se_day=se_d))
@@ -319,7 +323,7 @@ def step2_run(args, out, c, net, m, meta, tgt, days, day_year, names, thr, ref, 
     and appends a Step 2 section to summary.md. S1 = dict of step-1 (E, interval, plain, se_year) for the comparison."""
     N, Z, K = len(meta), m["Z"], args.K
     z = standardise_cells(tgt, meta)
-    rc = gc.reference_changes(gc.CASES["ny"]["dataset"])
+    rc = gc.reference_changes(gc.CASES["ny"]["dataset"], "ny")
     C = gc.zone_corr("ny", m["zones"])
     db, dls = parameter_error_draws(np.random.default_rng(STEP2_SEED), K, rc, C, Z)
     db, dls = np.vstack([np.zeros(Z), db]), np.vstack([np.zeros(Z), dls])
@@ -340,13 +344,13 @@ def step2_run(args, out, c, net, m, meta, tgt, days, day_year, names, thr, ref, 
         t0 = time.perf_counter()
         tk = step2_targets(z, sd0, b0, db[k], dls[k])
         x = tk @ A.T + resid
-        outs = [gc.solve_samples(net, c.pd, m["loaded"], x[lo:lo + gc.PLAIN_CHUNK], cols, cols[0], face, mon)
-                for lo in range(0, N, gc.PLAIN_CHUNK)]
+        outs = [opool.solve_samples(net, c.pd, m["loaded"], x[lo:lo + opool.PLAIN_CHUNK], cols, cols[0], face, mon, faces=face is not None)
+                for lo in range(0, N, opool.PLAIN_CHUNK)]
         lmp = np.concatenate([o[0] for o in outs])
         shed = np.concatenate([o[1] for o in outs])
         up, dn = (np.concatenate([o[3][q] for o in outs]) for q in ("up", "dn"))
         solves += sum(o[2]["lp"] for o in outs)
-        F = gc.statistic_matrix(lmp, shed, up, dn, thr)
+        F = lnest.statistic_matrix(lmp, shed, up, dn, thr)
         Fd = np.zeros((D, F.shape[1]))
         np.add.at(Fd, days, F)
         Fd /= cnt[:, None]
@@ -429,52 +433,58 @@ def main(args):
     if case != "ny" and (args.tail or args.step2):
         raise NotImplementedError("--tail and --step2 are NY-specific")
     t0 = time.perf_counter()
-    c, net, zone_all = gc.load_network(case)
+    scarcity, fast_start = getattr(args, "scarcity", "") or None, getattr(args, "fast_start_mw", None) or None
+    c, net, zone_all = gc.load_network(case, scarcity, fast_start)
     m = gc.build_model(case, "gauss", c, zone_all)
-    meta, err, act, cell = load_cell_errors(m["zones"])
-    Lz = np.bincount(m["zone"], m["load"], minlength=m["Z"])
-    tgt = scale_to_case(err, cell if args.denom == "cell" else act, Lz)
-    N = len(meta)
-    days = pd.factorize(meta.day)[0]
-    D = days.max() + 1
-    T["data"] = time.perf_counter() - t0
-    if args.limit:
-        keep = np.arange(N) < args.limit
-        meta, tgt, days, err, act, cell = meta[keep], tgt[keep], days[keep], None, None, None
-        N, D = len(meta), days.max() + 1
-    t0 = time.perf_counter()
-    x = bs.spread_zone_totals(np.random.default_rng(SEED), m["sd"], m["R"], m["zone"], tgt)
-    T["spread"] = time.perf_counter() - t0
-    zs = np.stack([x[:, m["zone"] == z].sum(1) for z in range(m["Z"])], 1)
-    assert np.abs(zs - tgt).max() < 1e-6
-
     buses = gc.CASES[case]["buses"]
     cols = np.array([int(np.flatnonzero(c.bus_ids == b)[0]) for b in buses])
-    mon, pilot = gc.start_solver(net, c.pd, m, "monitored", SEED)
-    face = DualFace(net)
-    t0 = time.perf_counter()
-    outs = [gc.solve_samples(net, c.pd, m["loaded"], x[lo:lo + gc.PLAIN_CHUNK], cols, cols[0], face, mon)
-            for lo in range(0, N, gc.PLAIN_CHUNK)]
-    T["solve"] = time.perf_counter() - t0
-    lmp = np.concatenate([o[0] for o in outs])
-    shed = np.concatenate([o[1] for o in outs])
-    spill = np.concatenate([o[2]["spill"] for o in outs])
-    up, dn = (np.concatenate([o[3][k] for o in outs]) for k in ("up", "dn"))
-    lp = sum(o[2]["lp"] for o in outs)
-    print(f"{case} direct sampling: {N} hours, {lp} LP solves, {T['solve']:.0f} s", flush=True)
-
-    out = ROOT / "results" / ("ny_bootstrap" if case == "ny" else f"{case}_bootstrap")
-    out.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame({**meta.reset_index(drop=True).to_dict("series"), **{f"lmp_{b}": lmp[:, j] for j, b in enumerate(buses)},
-                  f"lmp_up_{buses[0]}": up, f"lmp_dn_{buses[0]}": dn, "shed_mw": shed, "spill_mw": spill}
-                 ).to_parquet(out / "samples.parquet", index=False)
+    out = ROOT / "results" / gc.tagged("ny_bootstrap" if case == "ny" else f"{case}_bootstrap", scarcity, fast_start)
+    if args.recap:  # no solves: statistics of the saved samples.parquet (raw solver LMPs) under the cap
+        meta, lmp, shed, spill, up, dn, lp, T, pilot = load_saved(out, buses)
+        N = len(meta)
+        days = pd.factorize(meta.day)[0]
+        D = days.max() + 1
+    else:
+        meta, err, act, cell = load_cell_errors(m["zones"])
+        Lz = np.bincount(m["zone"], m["load"], minlength=m["Z"])
+        tgt = scale_to_case(err, cell if args.denom == "cell" else act, Lz)
+        N = len(meta)
+        days = pd.factorize(meta.day)[0]
+        D = days.max() + 1
+        T["data"] = time.perf_counter() - t0
+        if args.limit:
+            keep = np.arange(N) < args.limit
+            meta, tgt, days, err, act, cell = meta[keep], tgt[keep], days[keep], None, None, None
+            N, D = len(meta), days.max() + 1
+        t0 = time.perf_counter()
+        x = bs.spread_zone_totals(np.random.default_rng(SEED), m["sd"], m["R"], m["zone"], tgt)
+        T["spread"] = time.perf_counter() - t0
+        zs = np.stack([x[:, m["zone"] == z].sum(1) for z in range(m["Z"])], 1)
+        assert np.abs(zs - tgt).max() < 1e-6
+        mon, pilot = opool.start_solver(net, c.pd, m, "monitored", SEED)
+        face = None if scarcity else DualFace(net)  # the dual-face LPs assume the plain model: with scarcity up = dn = the solver LMP
+        t0 = time.perf_counter()
+        outs = [opool.solve_samples(net, c.pd, m["loaded"], x[lo:lo + opool.PLAIN_CHUNK], cols, cols[0], face, mon, faces=not scarcity)
+                for lo in range(0, N, opool.PLAIN_CHUNK)]
+        T["solve"] = time.perf_counter() - t0
+        lmp = np.concatenate([o[0] for o in outs])
+        shed = np.concatenate([o[1] for o in outs])
+        spill = np.concatenate([o[2]["spill"] for o in outs])
+        up, dn = (np.concatenate([o[3][k] for o in outs]) for k in ("up", "dn"))
+        lp = sum(o[2]["lp"] for o in outs)
+        print(f"{case} direct sampling: {N} hours, {lp} LP solves, {T['solve']:.0f} s", flush=True)
+        out.mkdir(parents=True, exist_ok=True)
+        pd.DataFrame({**meta.reset_index(drop=True).to_dict("series"), **{f"lmp_{b}": lmp[:, j] for j, b in enumerate(buses)},
+                      f"lmp_up_{buses[0]}": up, f"lmp_dn_{buses[0]}": dn, "shed_mw": shed, "spill_mw": spill}
+                     ).to_parquet(out / "samples.parquet", index=False)  # raw solver LMPs; the cap is applied below
 
     names, thr, ref, n_nested, others = nested_reference(args.nested, buses, case)
-    F = gc.statistic_matrix(lmp, shed, up, dn, thr, excess=True)  # (N, 2L + 4): last L = (lmp - thr)^+, $/MWh
+    F = lnest.capped_statistics(lmp, shed, up, dn, thr, args.voll, excess=True)  # (N, 2L + 4): prices min(lmp, VOLL); last L = (lmp - thr)^+, $/MWh
     L_ = len(buses)
     n_base = F.shape[1] - L_
     # older nested runs have only the 8 base rows: add the excess names and leave their parametric entries NaN
-    names = names[:n_base] + [f"E[(λ{b}−{t:.2f})+]" for b, t in zip(buses, thr)]
+    names = statistic_names(buses, thr)
+    assert len(names) == F.shape[1]
     ref = ref.reindex(names)
     day_year = pd.Series(meta.year.to_numpy()).groupby(days).first().to_numpy()
     cnt = np.bincount(days)
@@ -498,13 +508,13 @@ def main(args):
     write_summary(out, args, dict(
         meta=meta, m=m, names=names, thr=thr, plain=plain, se_day=se_day, se_year=se_year, E=E, band=q(E),
         pband=q(Ep), ref=ref, n_nested=n_nested, N=N, D=D, lp=lp, T=T, pilot=pilot, spill=spill, shed=shed,
-        buses=buses, others=others, tail=tail))
+        buses=buses, others=others, tail=tail, recap=args.recap))
     if args.tail:
         # the skew-t base model (m above is the Gaussian spreading model, g = 0), as in the nested run
-        tail_check(args, out, gc.build_model(case, "skewt", c, zone_all), tgt, shed > gc.SHED_TOL, days, day_year, c)
+        tail_check(args, out, gc.build_model(case, "skewt", c, zone_all), tgt, shed > opool.SHED_TOL, days, day_year, c)
     if args.step2:
         step2_run(args, out, c, net, m, meta, tgt, days, day_year, names[:n_base], thr, ref.iloc[:n_base], buses, cols, mon, face, pilot,
-                  dict(E=E[:, :n_base], band=q(E)[:, :, :n_base]))
+                  dict(E=E[:, :n_base], band=q(E)[:, :n_base]))
 
 
 def tail_mean_stats(Xd, Pd, thr, Wd, Wp, buses):
@@ -525,6 +535,28 @@ def tail_mean_stats(Xd, Pd, thr, Wd, Wp, buses):
 SHED_COST = {"ny": 2000, "texas2k": 5000}
 
 
+def statistic_names(buses, thr):
+    """Names of the columns of gc.capped_statistics(..., excess=True), as in the nested delta.parquet: E[lam_b] per bus,
+    P(lam_b > c), P(shed), lam_up / lam_dn / difference at the first bus, excess per bus."""
+    return ([f"E[λ{b}]" for b in buses] + [f"P(λ{b}>{t:.2f})" for b, t in zip(buses, thr)] + ["P(shed)"]
+            + [f"E[λ_up {buses[0]}]", f"E[λ_dn {buses[0]}]", f"E[λ_up−λ_dn {buses[0]}]"]
+            + [f"E[(λ{b}−{t:.2f})+]" for b, t in zip(buses, thr)])
+
+
+def load_saved(out, buses):
+    """(meta, lmp (N, L), shed (N,), spill (N,), up (N,), dn (N,), lp, T, pilot) from out/samples.parquet (raw solver LMPs, $/MWh)
+    and the LP count, timings and pilot seed of the existing summary.md."""
+    import re
+    d = pd.read_parquet(out / "samples.parquet")
+    txt = (out / "summary.md").read_text()
+    mt = re.search(r"LP solves of the bootstrap: (\d+) \((\d+) s, .*?data ([\d.]+) s, spreading ([\d.]+) s", txt)
+    pil = re.search(r"seed (\d+) pilot", txt)
+    T = dict(solve=float(mt.group(2)), data=float(mt.group(3)), spread=float(mt.group(4)))
+    meta = d[[k for k in d.columns if not k.startswith(("lmp", "shed", "spill"))]]
+    return (meta, d[[f"lmp_{b}" for b in buses]].to_numpy(), d.shed_mw.to_numpy(), d.spill_mw.to_numpy(),
+            d[f"lmp_up_{buses[0]}"].to_numpy(), d[f"lmp_dn_{buses[0]}"].to_numpy(), int(mt.group(1)), T, dict(seed=int(pil.group(1))))
+
+
 def write_summary(out, args, r):
     """summary.md of main; r: dict of the run's arrays and counters (see main)."""
     meta, m, names, ref, N, D, lp, T = (r[k] for k in ("meta", "m", "names", "ref", "N", "D", "lp", "T"))
@@ -536,10 +568,13 @@ def write_summary(out, args, r):
          f"Bus draw: Gaussian base-model covariance (nug {m['nug']}) conditioned on the zone sums; seed {SEED}. "
          f"Bootstrap: B = {args.B} replicates, seeds {SEED + 1} (two-level), {SEED + 2} (predictive). "
          f"Costs: shed {SHED_COST[args.case]} $/MWh, spill 30 $/MWh. Solver: MonitoredOPF (seed {r['pilot']['seed']} pilot).", "",
+         f"Prices: every statistic uses the capped price min(lmp, VOLL = {args.voll:g} $/MWh) (lmpsens.dcopf.capped_lmp, grid_cases.capped_statistics); "
+         f"samples.parquet holds the raw solver LMP. Parametric reference: results/{args.case}_nested/{args.nested} (capped). "
+         + (f"Recomputed from the saved samples on {datetime.date.today()} (--recap, 0 new solves; the solve counts and times below are of the original run)." if r.get("recap") else ""), "",
          f"OPF solves: {N} (bootstrap, one per historical hour) vs {r['n_nested']} (parametric theta0 samples, "
          f"results/{args.case}_nested/{args.nested}). LP solves of the bootstrap: {lp} ({T['solve']:.0f} s, "
          f"{1e3 * T['solve'] / N:.2f} ms per hour; data {T['data']:.1f} s, spreading {T['spread']:.1f} s); reweighting is free. "
-         f"Sample shed > 0 in {int((r['shed'] > gc.SHED_TOL).sum())} hours, spill > 0 in {int((r['spill'] > 1e-6).sum())}.", "",
+         f"Sample shed > 0 in {int((r['shed'] > opool.SHED_TOL).sum())} hours, spill > 0 in {int((r['spill'] > 1e-6).sum())}.", "",
          "What the intervals mean. The parametric B uses the tracking Deltas: how far next period's parameters move from the "
          "ones fitted now (delta method on the theta0 samples). The two-level bootstrap is the sampling uncertainty of the "
          f"{len(ys)}-year pooled mean (year weights, then day weights within year). They answer different questions, so "
@@ -565,6 +600,17 @@ def write_summary(out, args, r):
     L += ["", "Thresholds ($/MWh, 0.9 quantile of the nested samples): " + ", ".join(f"{b}: {t:.2f}" for b, t in zip(r['buses'], r['thr'])) +
           ". E[lambda] in $/MWh, P unitless. Mean of E_w over replicates is the year-balanced mean "
           "(equal to the plain mean only for equal days per year)."]
+    L += ["", "## Shifted-log and logit intervals of the data sampling statistics", "",
+          "Plain mean Q0 with the two-level bootstrap sd B of each statistic: log interval floor 0 for E and the excess (lmpsens.transform.log_interval, "
+          "sd of log Q = B / Q0), logit interval for P (lmpsens.transform.logit_interval); 5-95%, $/MWh or probability. Beside them the bootstrap "
+          "5-95% interval (the percentile interval, which needs no transform) and the linear Q0 -/+ 1.645 B.", "",
+          "| quantity | Q0 | B (bootstrap sd) | linear | shifted log / logit | bootstrap percentile |", "|---|---|---|---|---|---|"]
+    for i, q in enumerate(names):
+        if "λ_up" in q or "λ_dn" in q or r["plain"][i] <= 0:
+            continue
+        Q0, B = r["plain"][i], r["E"][:, i].std(ddof=1)
+        lo, hi = (transform.logit_interval([Q0], [B]) if q.startswith("P(") else transform.log_interval([Q0], [B], 0.0))
+        L.append(f"| {q} | {Q0:.4g} | {B:.3g} | [{Q0 - Z90 * B:.4g}, {Q0 + Z90 * B:.4g}] | [{lo[0]:.4g}, {hi[0]:.4g}] | [{r['band'][0][i]:.4g}, {r['band'][1][i]:.4g}] |")
     tl = r["tail"]
     L += ["", "## Tail mean (data-sampling bar)", "",
           "Excess E[(lambda - c)+] ($/MWh), P(lambda > c) and T = c + E[(lambda - c)+] / P(lambda > c) ($/MWh) with c the "
@@ -581,20 +627,29 @@ def write_summary(out, args, r):
                      f"{np.nanstd(vp, ddof=1):.3g} [{plo:.4g}, {phi:.4g}] |")
         nu, npred = (int(np.isnan(tl[k][f"T_{b}"]).sum()) for k in ("rep", "rep_pred"))
         L.append(f"| {b} | T undefined (P = 0) | | {nu} of {len(tl['rep'][f'T_{b}'])} | | | {npred} |")
-    (out / "summary.md").write_text("\n".join(L) + "\n")
+    f = out / "summary.md"
+    keep = ""
+    if r.get("recap") and f.exists() and "\n## Tail check" in f.read_text():  # sections written by other steps (--tail check, plain-sampling check)
+        t = f.read_text()
+        keep = "\n" + t[t.index("\n## Tail check") + 1:]
+    f.write_text("\n".join(L) + "\n" + keep)
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--B", type=int, default=2000)
     ap.add_argument("--case", choices=("ny", "texas2k"), default="ny")
+    gc.add_price_model_args(ap)
     ap.add_argument("--nested", default=None, help="results/<case>_nested/<tag> of the parametric reference "
-                    "(default: ny nested_all_T_corr3, texas2k nested_all_T2; both s1619 fits with the excess rows)")
+                    "(default: grid_cases.CENTRE_TAG, capped at VOLL)")
     ap.add_argument("--denom", choices=("cell", "hour"), default="cell")
     ap.add_argument("--tail", action="store_true", help="also run the OPF-free tail check of the summed error")
     ap.add_argument("--step2", action="store_true", help="also run step 2 (standardised days + parameter-error draws)")
     ap.add_argument("--K", type=int, default=20, help="step 2: perturbed outer draws (plus the shape-only draw 0)")
+    ap.add_argument("--recap", action="store_true", help="no solves: recompute the statistics and summary.md from the saved samples.parquet under the cap")
+    ap.add_argument("--voll", type=float, default=None, help="price cap min(lmp, VOLL) $/MWh of every statistic (default: the case's shed cost)")
     ap.add_argument("--limit", type=int, default=0, help="first N hours only (small run)")
     a = ap.parse_args()
-    a.nested = a.nested or dict(ny="nested_all_T_corr3", texas2k="nested_all_T2")[a.case]
+    a.nested = a.nested or gc.centre_tag(a.scarcity or None, a.fast_start_mw or None)
+    a.voll = SHED_COST[a.case] if a.voll is None else a.voll
     main(a)

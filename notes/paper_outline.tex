@@ -9,6 +9,15 @@
 \usepackage{microtype}
 \usepackage[font=small]{caption}
 \usepackage{enumitem}
+\setlistdepth{6}
+
+\renewlist{itemize}{itemize}{6}
+\setlist[itemize,1]{label=\textbullet}
+\setlist[itemize,2]{label=\textendash}
+\setlist[itemize,3]{label=\textasteriskcentered}
+\setlist[itemize,4]{label=\textperiodcentered}
+\setlist[itemize,5]{label=\textbullet}
+\setlist[itemize,6]{label=\textendash}
 \setlist{itemsep=1pt,topsep=3pt}
 \usepackage[hidelinks]{hyperref}
 
@@ -26,7 +35,7 @@
 
 \title{Distribution uncertainty in LMP statistics: paper outline}
 \author{}
-\date{Working draft, 2026-12-09}
+\date{Working draft, 2026-12-17}
 
 \begin{document}
 \maketitle
@@ -44,10 +53,25 @@
 \item Errors are raw ISO forecast errors (actual minus ISO forecast) in MW. Prices are in \$/MWh.
 \end{itemize}
 
-\paragraph{Working thesis.}
-Uncertainty in the error distribution changes price statistics by amounts comparable to the statistics themselves.
+\paragraph{Main points.}
+\begin{enumerate}
+\item The price predictions operators plan with depend strongly on the error distribution, even when it is fitted to many years of ISO forecast records.
+With ISO-style scarcity pricing (a reserve curve, a reserve price that rises in steps as spare capacity falls), the expected evening price has an sd across parameter draws (plausible error distributions) of 29\% of its value on New York (bus 1486) and 7 to 35\% on Texas depending on the bus (35\% at bus 7049, 7.3\% at bus 7293); the numbers are in the Contribution item of the Introduction.
+  \begin{itemize}
+  \item The evening price is flat with rare spikes, so the expected price and the probability of a spike are set by the top few percent of hours.
+  The uncertain quantity is how often those hours occur.
+  This matches the view that generator and storage revenue comes mostly from a few high-price hours.
+In ERCOT, price spikes made up 46\% of the average real-time price in 2023 \missing{cite Potomac 2023 ERCOT SOTM, p46}; battery revenue then fell in 2024 because spikes were less frequent \missing{cite Potomac 2024 SOTM, p64}, and spikes fell another 40\% in 2025 as battery capacity grew \missing{cite Potomac 2025 SOTM, p6}.
+  \item The same uncertainty raises the variance of the hourly price over time by only a few percent, so a study that reports only the spread of hourly prices would miss it.
+  \item The plausible error distributions behind this sd come from parameters estimated from ISO forecast records, not from an assumed scale sweep.
+  \end{itemize}
+\item Past a moderate number of Monte Carlo samples, the Monte Carlo error bar of a price statistic no longer describes its real uncertainty, because the sd across parameter draws is larger.
+The crossover count $n^*$ is the Monte Carlo sample count at which the Monte Carlo se equals that sd.
+For the expected price and the spike probability, $n^*$ is about 9 to 28 on Texas and about 48 to 59 on New York (reserve-curve runs, \path{results/nstar_texas2k_strata_A_ml_inner_tracker_scarcity_iso_fs6000/} and \path{results/nstar_ny_strata_A_ml_inner_tracker_scarcity_iso/}).
+\item Battery examples show how this uncertainty reaches operating decisions.
+\end{enumerate}
 
- Sampling distributions is commonly studied in the context of electricity markets and grid planning.
+ Sampling distributions are commonly studied in the context of electricity markets and grid planning.
 Questions this paper answers:
 \begin{itemize}
   \item How important is distribution uncertainty (impact on estimates) for making decisions in electricity markets?
@@ -81,9 +105,9 @@ section & pages \\
 \midrule
 1 Introduction & 1.0 \\
 2 Method & 2.5 \\
-3 The New York and Texas grids & 0.75 \\
-4 Intervals on price statistics & 3.5 \\
-5 Battery decision and conclusion & 1.25 \\
+3 Grids and price formation & 1.25 \\
+4 Results & 3.0 \\
+5 Battery examples and 6 Conclusion & 1.25 \\
 References & 1.0 \\
 \midrule
 total & 10.0 \\
@@ -96,6 +120,7 @@ The paper has no appendix. Items left out are listed at the end of this file.
 \label{sec:figs}
 The question of the paper is how accounting for distribution uncertainty changes the conclusions drawn from price statistics.
 Each figure below makes one point toward that question; their order in the paper is not settled.
+Figures~\ref{fig:prop_floor}, \ref{fig:prop_floor_ny}, \ref{fig:prop_floor_tx}, \ref{fig:prop_floor_tx7293} and Table~\ref{tab:prop_nstar} now belong to the $n^*$ subsection of Section~\ref{sec:results}, and the battery figures to Section~\ref{sec:battery}.
 Each caption ends with the figure's status: \emph{exists}, \emph{pre-cap} (to be redrawn from capped runs) or \emph{draft} (drawn quickly for this list).
 The grid maps, the 5-bus parameter steps and the histogram against the normal were dropped.
 The comparison of the interval methods moves to a table.
@@ -121,10 +146,10 @@ The regions depend only on the network and not on the error model, so any price 
 \caption{\textbf{Point: the error distribution changes from year to year.}
 Load forecast error density (actual load minus ISO forecast) fitted each year from 2021 to 2025 for summer months.
 Left: NYISO, zone NYC. Right: ERCOT, zone COAST.
-Bias and spread are fitted to hours 16 to 19, tails and skew to the whole summer day.
+Bias and scale are fitted to hours 16 to 19, tails and skew to the whole summer day.
 The black curve, labelled all years, is the fit behind $\theta_0$.
 It pools NYISO 2005--2025 and ERCOT 2017--2025.
-Bias and spread are means over the years, and the shape comes from the pooled fit.
+Bias and scale are means over the years, and the shape comes from the pooled fit.
 Each bus takes the tail and skew parameters of its zone's fit, and its sd is a fraction of the zone sd.
 \emph{Draft.}}
 % NYC 2021 tail index 106 is drawn as 60. Possibly not worth its own figure.
@@ -144,60 +169,79 @@ The sd over the draws does not shrink with $n$.
 The dotted line is $n^*\approx127$, the sample size at which the blue se and the orange sd are equal.
 For larger $n$, the blue interval is narrower than the orange one.
 An estimate that reports only the blue interval as its uncertainty then understates the uncertainty.
-\emph{Draft} from the capped, stratified New York run with 3100 parameter draws; the value at the fitted parameters is $39.78\pm0.63$\,\$/MWh.}
+\emph{Draft} from the capped, stratified New York run with 3100 parameter draws, a run without a reserve curve, to be regenerated; the value at the fitted parameters is $39.78\pm0.63$\,\$/MWh.}
 \label{fig:prop_floor}
 \end{figure}
 
 \begin{figure}[ht]
 \centering
-\includegraphics{../results/ny_nested/strata_A_ml/floor_bus1486.pdf}
+\includegraphics{../results/ny_nested/strata_A_ml_inner_tracker_scarcity_iso/floor_bus1486.pdf}
 \caption{\textbf{Point: the se from samples at the fitted parameters understates the uncertainty.}
-Four statistics of the New York price at bus 1486 against the number of samples $n$, each sample one OPF solve:
-$\E[\lambda]$, $P(\lambda>c)$, $\E[(\lambda-c)_+]$ and $T=\E[\lambda\mid\lambda>c]$, with $c=32.49$\,\$/MWh.
-Prices are capped at the value of lost load, 2000\,\$/MWh.
-Blue line and shading: the estimate at the fitted parameters $\theta_0$ from $n$ samples, $\pm1$ se.
-Let $s_\theta$ be the sd of the statistic over parameter draws and $\sigma_0^2$ the per-sample variance at $\theta_0$.
-Blue dashed lines: the sd with parameter uncertainty, $\pm\sqrt{s_\theta^2+\sigma_0^2/n}$ around the $\theta_0$ estimate, clipped at the lower bound of each statistic.
-Orange line and shading: the parameter-averaged mean $\pm1$ se with one sample per parameter draw, $\sqrt{(\E_\theta[\sigma^2(\theta)]+s_\theta^2)/n}$, clipped at the bounds of each statistic.
-The per-sample variance $\E_\theta[\sigma^2(\theta)]+s_\theta^2$ does not depend on how the uncertainty is split between the distribution's parameters and sampling.
-These figures use $\sigma_0^2$ in place of $\E_\theta[\sigma^2(\theta)]$.
-\emph{Draft} from the run \texttt{strata\_A\_ml}.}
+Four statistics of the New York price at bus 1486 against the number of samples $n$, each sample one OPF solve, with the blue and orange lines defined in the bullets beside the figure.}
 \label{fig:prop_floor_ny}
+\end{figure}
+
+\begin{itemize}
+\item \textbf{Statistics.}
+  The four statistics are $\E[\lambda]$, $P(\lambda>c)$, $\E[(\lambda-c)_+]$ and $T=\E[\lambda\mid\lambda>c]$, with $c=32.52$\,\$/MWh.
+  Prices are bounded by the reserve curve and capped at the value of lost load, 2000\,\$/MWh.
+\item \textbf{Blue.}
+  The solid line and shading are the estimate at the fitted parameters $\theta_0$ from $n$ samples, $\pm1$ se.
+  Let $s_\theta$ be the sd of the statistic over parameter draws and $\sigma_0^2$ the per-sample variance at $\theta_0$.
+  The dashed lines are the sd with parameter uncertainty, $\pm\sqrt{s_\theta^2+\sigma_0^2/n}$ around the $\theta_0$ estimate, clipped at the lower bound of each statistic.
+\item \textbf{Orange.}
+  The line and shading are the parameter-averaged mean $\pm1$ se with one sample per parameter draw, $\sqrt{(\E_\theta[\sigma^2(\theta)]+s_\theta^2)/n}$, clipped at the bounds of each statistic.
+  The per-sample variance $\E_\theta[\sigma^2(\theta)]+s_\theta^2$ does not depend on how the uncertainty is split between the distribution's parameters and sampling.
+  These figures use $\sigma_0^2$ in place of $\E_\theta[\sigma^2(\theta)]$.
+\end{itemize}
+
+\begin{figure}[ht]
+\centering
+\includegraphics{../results/texas2k_nested/strata_A_ml_inner_tracker_scarcity_iso_fs6000/floor_bus7049.pdf}
+\caption{\textbf{Point: in Texas too, the se from samples at the fitted parameters understates the uncertainty.}
+Same quantities as Figure~\ref{fig:prop_floor_ny}, for Texas bus 7049 with $c=35.71$\,\$/MWh and prices bounded by the reserve curve and capped at 5000\,\$/MWh.}
+\label{fig:prop_floor_tx}
 \end{figure}
 
 \begin{figure}[ht]
 \centering
-\includegraphics{../results/texas2k_nested/strata_A_ml/floor_bus7293.pdf}
-\caption{\textbf{Point: in Texas too, the se from samples at the fitted parameters understates the uncertainty.}
-Same quantities as Figure~\ref{fig:prop_floor_ny}, for Texas bus 7293 with $c=235.42$\,\$/MWh and prices capped at 5000\,\$/MWh.
-\emph{Draft} from the run \texttt{strata\_A\_ml}.}
-\label{fig:prop_floor_tx}
+\includegraphics{../results/texas2k_nested/strata_A_ml_inner_tracker_scarcity_iso_fs6000/floor_bus7293.pdf}
+\caption{Same quantities as Figure~\ref{fig:prop_floor_tx}, for Texas bus 7293 (the second Texas example) with $c=231.18$\,\$/MWh.}
+\label{fig:prop_floor_tx7293}
 \end{figure}
+
+\begin{itemize}
+\item \textbf{Missing interval.}
+  The orange interval of $T$ is not drawn because its estimated per-draw sampling variance averages to a negative value.
+\end{itemize}
 
 \begin{table}[ht]
 \centering
-\caption{\textbf{Point: the parameter uncertainty exceeds the sampling error beyond 6 to 160 samples, depending on the statistic, bus and grid.}
-Each cell is $n^*\pm1$ se, the number of samples at which the $\pm1$ se sampling interval at the fitted parameters equals the $\pm1$ sd spread over parameter draws.
+\caption{\textbf{Point: the parameter uncertainty exceeds the sampling error beyond about 25 to 60 samples for the mean price, and beyond more samples for the tail statistics.}
+Each cell is $n^*$ with its 5 to 95\% interval, the number of samples at which the $\pm1$ se sampling interval at the fitted parameters equals the $\pm1$ sd spread over parameter draws.
 Beyond $n^*$, the parameter uncertainty is the larger.
 Let $\mathrm{sd}_1$ be the sd of one sample at the fitted parameters (from $10^5$ samples) and $\sigma_\text{nested}$ the nested sd over parameter draws with the inner sampling noise removed.
 Then $n^*=\mathrm{sd}_1^2/\sigma_\text{nested}^2$.
-Columns give $n^*$ for the mean price $\E[\lambda]$, the exceedance probability $P(\lambda>c)$ at the threshold $c$ (\$/MWh) and the mean excess $\E[(\lambda-c)_+]$ at that bus. $P(\text{shed})$ is one value per grid.
-Texas prices are capped at 5000\,\$/MWh (\texttt{texas2k\_nested/mixbus\_T\_B2000}).
-New York prices are capped at 2000\,\$/MWh (\texttt{ny\_nested/nested\_all\_T\_corr3}, 100 draws).
-\emph{Draft.}}
+Columns give $n^*$ for the mean price $\E[\lambda]$, the exceedance probability $P(\lambda>c)$ at the threshold $c$ (\$/MWh), the mean excess $\E[(\lambda-c)_+]$ and the tail mean $T=\E[\lambda\mid\lambda>c]$ at that bus. $P(\text{shed})$ is one value per grid.
+Prices follow the reserve curve and are capped at VOLL (2000\,\$/MWh on New York, 5000\,\$/MWh on Texas, the latter with 6 GW of fast-start units).
+Sources: \texttt{\detokenize{results/nstar_ny_strata_A_ml_inner_tracker_scarcity_iso/nstar_ny.md}} and \texttt{\detokenize{results/nstar_texas2k_strata_A_ml_inner_tracker_scarcity_iso_fs6000/nstar_texas2k.md}} (2000 outer draws each).}
 \label{tab:prop_nstar}
-\begin{tabular}{llcrrrr}
+\footnotesize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{llcccccc}
 \toprule
- & & & \multicolumn{4}{c}{$n^*$ for} \\
-grid & bus & $c$ (\$/MWh) & $\E[\lambda]$ & $P(\lambda>c)$ & $\E[(\lambda-c)_+]$ & $P(\text{shed})$ \\
+ & & & \multicolumn{5}{c}{$n^*$ for} \\
+grid & bus & $c$ & $\E[\lambda]$ & $P(\lambda>c)$ & $\E[(\lambda-c)_+]$ & $T$ & $P(\text{shed})$ \\
 \midrule
-New York & 1486 & 32.49 & 110 $\pm$ 35 & 35.2 $\pm$ 9.2 & 109 $\pm$ 35 & 160 $\pm$ 53 \\
- & 1493 & 31.50 & 111 $\pm$ 35 & 22.9 $\pm$ 4.6 & 111 $\pm$ 35 &  \\
+New York & 1486 & 32.52 & 59.1 [55.3, 63.1] & 57.1 [54.2, 60.1] & 59 [55.5, 63.2] & 238 [223, 257] & 485 [363, 626] \\
+ & 1493 & 31.50 & 58.9 [55.4, 63.1] & 52.9 [50.3, 55.7] & 58.9 [55.4, 63.1] & 279 [259, 302] & \\
+ & 651 & 33.49 & 59.2 [55.5, 63.2] & 57.4 [54.5, 60.4] & 59.1 [55.5, 63.3] & 238 [221, 255] & \\
+ & 818 & 24.57 & 57.8 [54.7, 61.2] & 48.3 [45.9, 50.8] & 58.8 [55.8, 62.3] & 344 [321, 372] & \\
 \midrule
-Texas & 7293 & 234.97 & 6.67 $\pm$ 0.49 & 15.06 $\pm$ 0.59 & 6.73 $\pm$ 0.50 & 6.85 $\pm$ 0.50 \\
- & 7049 & 38.29 & 5.89 $\pm$ 0.48 & 5.83 $\pm$ 0.24 & 5.94 $\pm$ 0.49 &  \\
- & 7337 & 64.01 & 6.75 $\pm$ 0.52 & 6.89 $\pm$ 0.30 & 6.73 $\pm$ 0.51 &  \\
- & 6320 & 42.68 & 6.43 $\pm$ 0.49 & 6.24 $\pm$ 0.27 & 6.47 $\pm$ 0.49 &  \\
+Texas & 7049 & 35.71 & 25.6 [17.3, 36.2] & 8.98 [8.46, 9.58] & 25.8 [18.1, 37.5] & 214 [150, 293] & \\
+ & 7293 & 231.18 & 26.8 [19.5, 35.7] & 25.4 [23.7, 27.4] & 23.2 [16, 31.9] & 62.4 [42.5, 89.4] & 60.6 [36.9, 89.2] \\
+ & 7337 & 60.77 & 28.1 [18.8, 39.5] & 24.8 [23.6, 26.2] & 27.2 [18.1, 38.5] & 112 [74.9, 157] & \\
+ & 6320 & 41.60 & 25 [17.7, 34] & 24.5 [23.3, 26] & 25.8 [17.4, 34.6] & 91 [62.7, 122] & \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -208,9 +252,10 @@ Texas & 7293 & 234.97 & 6.67 $\pm$ 0.49 & 15.06 $\pm$ 0.59 & 6.73 $\pm$ 0.50 & 6
 \caption{\textbf{Point: the bias of the forecast drives most of the uncertainty.}
 $B^2$ is the squared local sensitivity.
 Each bar splits $B^2$ for one statistic at one bus into the parts from each parameter group.
-A group is one parameter type (bias, spread, and so on) over all zones.
+A group is one parameter type (bias, scale, and so on) over all zones.
 The nugget is the part of each bus's error variance that is not correlated with other buses.
-Bias accounts for 57 to 83\% for every statistic and bus except one.
+Bias accounts for 57 to 84\% for every statistic and bus except one.
+For the exceedance probability at Texas bus 7049, the nugget accounts for 15.3\% and bias for 66.2\%.
 The exception is the exceedance probability at Texas bus 7293, where the nugget accounts for 55\%.
 \emph{Draft}; New York prices are capped at 2000\,\$/MWh.}
 \label{fig:prop_budget}
@@ -220,6 +265,7 @@ The exception is the exceedance probability at Texas bus 7293, where the nugget 
 \centering
 \includegraphics{draft_battery2.pdf}
 \caption{\textbf{Point: accounting for distribution uncertainty changes a battery decision.}
+This is the commit-or-keep decision, now listed under ``Left out of the paper''; it is to be redrawn for example 1 of Section~\ref{sec:battery}.
 An operator holds 1\,MWh of stored energy and can either sell it now for a fixed payment $K$ (\$/MWh) or keep it for the New York evening peak at bus 1486.
 Keeping earns $V$.
 The battery sells in the first of hours 16 to 19 whose price exceeds $c_0=34.99$\,\$/MWh, and if no hour does, it sells at the end of the window at $b=32$\,\$/MWh.
@@ -243,205 +289,312 @@ For $K$ between 40 and 45\,\$/MWh, the uncertainty in $V$ is much larger than th
 \label{sec:intro}
 
 \begin{itemize}
+  \item How confident can a battery operator be in tomorrow evening's price statistics (the expected price, the probability of a spike, and the spread)?
+  The ISO's forecast error distribution drifts, and its parameters are uncertain even with a long record.
+  The distribution effect is the change in a price statistic caused by uncertainty in the parameters of the error distribution.
+  This paper measures the distribution effect and proposes no new technique.
+  Price statistics feed risk management and storage decisions, such as bidding and whether to hold energy for a peak.
+  The paper also tests how the scarcity pricing rule changes the distribution effect.
+  The primary treatment is an ISO-style reserve curve, where the price rises in steps as reserves fall.
+  A price cap and the value of lost load (VOLL) as the highest price serve as bounds around it.
   \item In electricity markets, participants, planners, and researchers frequently model uncertainty as a probability distribution. (citations of where uncertainty distributions are modeled/sampled)
+  The error distribution is an input to every participant and operator tool listed here.
+  This paper asks how uncertain that input is, and what that does to a participant's price risk.
     \begin{itemize}
-    \item \textbf{Chance-constrained OPF}
+    \item \textbf{Gaussian errors assumed so that chance constraints have a closed form}
       \begin{itemize}
-      \item \cite{bienstock2014}: independent Gaussian wind injections in chance constrained OPF
-      \item \cite{lubin2016}: Gaussian errors with mean and variance in budget sets
-      \item \cite{muhlpfordt2019}: polynomial chaos AC OPF; Gaussian quantile used for non Gaussian outputs
-      \item \cite{sundar2019}: Gaussian wind deviations, tested out of sample on other families
-      \item \cite{hou2020}: chance constraint safety parameter tuned on sampled violation frequency
-      \item \cite{yiChanceConstrainedDCOptimal2026}: Gaussian mixtures fitted to aggregate and line errors
+      \item \cite{bienstock2014}: {\footnotesize Gaussian wind injections turn the line chance constraint into a deterministic cone constraint (Lemma~2.4, eq.~2.24).}
+      \item \cite{lubin2016}: {\footnotesize Gaussian errors turn $P(\xi^T x\le b)\ge 1-\epsilon$ into $\mu^T x+\Phi^{-1}(1-\epsilon)\sqrt{x^T\Sigma x}\le b$ (eqs.~25--26).}
+      \item \cite{hou2020}: {\footnotesize Gaussian errors give the closed form constraint with $\Phi^{-1}(1-\epsilon)$ (eq.~5), generalised to a factor $s$ for other families (eq.~9, p.~3).}
+      \item \cite{fang2019}: {\footnotesize Gaussian errors give closed form chance constraints, mean $\pm K_\epsilon\sigma$, from which prices follow (eqs.~11--12, 16--17).}
+      \item \cite{mieth2020distribution}: {\footnotesize Gaussian net demand errors (mean 0, covariance $\Sigma$) give closed form constraints with the quantile $\Phi^{-1}(1-\epsilon)$ (Sec.~II-A, II-C, eq.~6).}
       \end{itemize}
-    \item \textbf{Distributionally robust OPF and reviews}
+    \item \textbf{Error distributions fitted to data, or with variance growing over the horizon}
       \begin{itemize}
-      \item \cite{li2019}: no parametric family; moment and unimodality ambiguity set
-      \item \cite{roaldSecurityConstrainedOptimal2015}: distributionally robust chance constraints in security constrained OPF (title only)
-      \item \cite{mieth2018}: Gaussian net load errors with variance estimated from 100 samples
-      \item \cite{xie2023}: scenarios from the posterior predictive rather than the plug in Gaussian
-      \item \cite{roald2023}: review of optimization under uncertainty and ambiguity sets
+      \item \cite{mieth2018}: {\footnotesize independent Gaussian net load errors with variance from the sample mean of squared errors (eq.~19).}
+      \item \cite{yiChanceConstrainedDCOptimal2026}: {\footnotesize Gaussian mixture errors fitted by EM, with the number of components chosen by BIC (Table~III, p.~8).}
+      \item \cite{ji2017}: {\footnotesize Gaussian load forecast whose variance grows with lead time as a random walk or AR(1) (eqs.~8--15, pp.~835--836).}
       \end{itemize}
-    \item \textbf{Pricing and reserves under uncertainty}
+    \item \textbf{Reserves set from percentiles of an error distribution}
       \begin{itemize}
-      \item \cite{fang2019}: only mean and covariance of wind and load errors enter the LMP
-      \item \cite{mieth2020risk}: risk and variance aware pricing (title only)
-      \item \cite{mieth2020distribution}: distribution pricing under uncertainty (title only)
-      \item \cite{dowell2016}: review of heuristic and probabilistic reserve rules
-      \item \cite{liangWeatherDrivenFlexibilityReserve2022}: NYISO reserve study that calls load errors negligible next to wind
-      \end{itemize}
-    \item \textbf{Sampling and short-term prediction of grid variables}
-      \begin{itemize}
-      \item \cite{owen2019}: Gaussian injections, one mixture component per failure event
-      \item \cite{zhou2010}: sensitivity analysis for short term prediction of system variables (title only)
-      \item \cite{zhou2011}: short term congestion forecasting in wholesale markets (title only)
-      \end{itemize}
-    \item \textbf{Probabilistic price forecasting reviews}
-      \begin{itemize}
-      \item \cite{weron2014}: review of electricity price forecasting
-      \item \cite{nowotarski2018}: review of probabilistic price forecasting
-      \item \cite{lago2021}: price forecasting benchmarks (LEAR, DNN)
-      \item \cite{oconnor2026}: review of probabilistic price forecasting, including conformal prediction
-      \item \cite{dudek2026}: review of probabilistic price forecasting methods and metrics (title only)
-      \end{itemize}
-    \item \textbf{Probabilistic price forecasting methods}
-      \begin{itemize}
-      \item \cite{marcjasz2023}: distributional neural networks for price forecasts
-      \item \cite{kath2021}: conformal prediction intervals for day ahead and intraday prices
-      \item \cite{oconnor2025}: conformal prediction for day ahead and balancing prices (title only)
-      \item \cite{zaffran2022}: adaptive conformal prediction for time series (AgACI) (title only)
+      \item \cite{dowell2016}: {\footnotesize ERCOT sets reserves at the 98.8th percentile of the error distribution, ENTSO-E to cover 99.9\% of hours (Sec.~II, III).}
+      \item \cite{costilla-enriquezSourceAgnosticSizingFlexibility2026}: {\footnotesize On synthetic NYISO data, a Gaussian benchmark and nonparametric conditional error distributions both meet the 90\% reserve coverage target (Fig.~8).
+      Against the empirical distribution, the Gaussian underestimates the expected net load error beyond the reserve, $(\mathrm{CVaR}_\alpha-q_\alpha)(1-\alpha)$, in 19 of 24 cases (11 zones and the system total, each for upward and downward reserve), mostly by about 25--60\% (Fig.~9).}
       \end{itemize}
     \end{itemize}
-  \item Work in power systems has developed efficient price-sampling methods by caching region information. (citations for linear or quadratic-price regions that use caching for efficient sampling)
+  \item Storage operators and market analysts already rely on price forecasts and on network price models.
     \begin{itemize}
-    \item \textbf{Price regions and probabilistic LMP}
+    \item \textbf{Battery profit depends on the price forecast method, and accuracy scores rank methods differently from profit}
       \begin{itemize}
-      \item \cite{bo2009}: probabilistic LMP from load uncertainty through price regions
-      \item \cite{li2009}: next critical load level by a ratio test along one load direction
-      \item \cite{li2007a}: deterministic price steps as load grows along one pattern
-      \item \cite{ji2015}: probabilistic real time LMP by multiparametric programming
-      \item \cite{ji2017}: critical region from the OPF basis, the same construction as ours
+      \item \cite{oconnor2025}: {\footnotesize simulated battery trading profit in the Irish balancing market, averaged over two trading strategies, is 9,873 with quantile regression intervals against 4,952 with split conformal prediction intervals (units not given; Table~6, p.~11).}
+      \item \cite{dudek2026}: {\footnotesize better CRPS or interval score ``does not automatically imply higher trading profit or lower operational risk'' (Sec.~7.5, pp.~22--23).}
+      \item \cite{maciejowska2026}: {\footnotesize across 192 day-ahead price point forecasts, battery profit has rank (Spearman) correlation $-0.20$ with RMSE but $-0.89$ with the mean error in forecasting the daily price spread (MPD) (Table~5, p.~15).}
+      \item \cite{oconnor2026}: {\footnotesize a review reporting that in Irish balancing market battery studies, conformal prediction hybrids beat quantile regression in both coverage and profit (Sec.~4.2.2, p.~29), and calling for studies that link forecast quality to storage arbitrage profit (pp.~31--32).}
+      \item \cite{hong2016_GEF_competition}: {\footnotesize the authors judge probabilistic price forecasting less mature than load or wind forecasting and attribute this to congestion and outages, which statistical models miss; 14 price track teams beat the benchmark (pp.~905, 910--911).}
       \end{itemize}
-    \item \textbf{Multiparametric LP and active sets}
+    \item \textbf{Price uncertainty from network models}
       \begin{itemize}
-      \item \cite{borrelli2003}: geometric multiparametric LP, stepping across facets
-      \item \cite{gal1972}: multiparametric LP by pivots
-      \item \cite{jones2007}: degeneracy in multiparametric LP
-      \item \cite{ng2018a}: each optimal basis of DC OPF gives an affine policy valid in its region
-      \item \cite{misra2022a}: streaming record of active sets; regions holding real mass stay few
-      \end{itemize}
-    \item \textbf{Price and emission structure within regions}
-      \begin{itemize}
-      \item \cite{khanpourCongestionStructureExceedance2026}: congestion structure and exceedance bounds for marginal emissions
-      \item \cite{nilges2025}: deterministic validity ranges of marginal emission factors
-      \item \cite{heLocationalMarginalPrice2024}: LMP maps inside critical regions
-      \item \cite{nesti2021}: piecewise affine map from renewable injections to LMPs, and price spikes
-      \end{itemize}
-    \item \textbf{Bounds on leaving a region}
-      \begin{itemize}
-      \item \cite{calafiore2006}: bounds on leaving a polytope, used to stop the region search
-      \item \cite{vandenberghe2007}: Chebyshev bounds on leaving a polytope, used to stop the region search
-      \end{itemize}
-    \item \textbf{OPF surrogates}
-      \begin{itemize}
-      \item \cite{fioretto2020}: OPF surrogate that speeds up Monte Carlo but predicts dispatch, not duals
-      \item \cite{zhang2025}: graph neural network surrogate for operational risk
+      \item \cite{zhou2011}: {\footnotesize NYISO congestion forecast from the probability that load lands in each region; for every fifth hour of 31 January 2007, the actual set of binding line constraints was the forecast pattern with the highest probability (Table~III, p.~2192).}
+      \item \cite{wheelerCongestionPriceUncertainty2026}: {\footnotesize congestion price distributions from sampled interconnection queues; solving only the most probable queue configurations gives prices without error bars that can mislead, e.g.\ if the top configurations hold 30\% of the probability and are all congested, the remaining 70\% with no congestion is missed (Example~3).}
       \end{itemize}
     \end{itemize}
-  \item How many Monte Carlo samples are worth calculating?
+  \item Power systems work has shown that uncertainty in the distribution itself changes reliability, flow, dispatch and storage results.
     \begin{itemize}
-    \item \cite{sun2011}: optimal inner sample size for nested estimates of a conditional variance
-    \item \cite{feng2019}: when more simulation stops helping, relative to input uncertainty
-    \item \cite{song2014}: budget split between outer parameter draws and inner replications
-    \item \missing{thin; nothing yet on sample counts chosen by the value of the decision}
-    \end{itemize}
-  \item Work in statistics and (?) has investigated how uncertainty in the \emph{distribution itself} affects quantities and error estimates. (citations of statistics/math-based papers that develop/relate to our sampling and analysis methods)
-    \begin{itemize}
-    \item \textbf{Input uncertainty}
+    \item \textbf{A short data record gives wide intervals on adequacy indices}
       \begin{itemize}
-      \item \cite{narayan2011}: distributional sensitivity, change of a quantity with the input distribution
-      \item \cite{song2014}: tutorial on input uncertainty, splitting variance into input and simulation parts
-      \item \cite{cheng1997}: origin of the delta method interval for input uncertainty
-      \item \cite{cheng2004}: confidence intervals with parameter and simulation variance split
-      \item \cite{zouaoui2003}: accounting for parameter uncertainty in simulation input models
-      \item \cite{lam2016}: input uncertainty and robust analysis tutorial
+      \item \cite{dent2013}: {\footnotesize bootstrap of seven years of demand and wind data (200 resamples); the 95\% interval for the loss of load expectation (LOLE) at 5 GW of wind is 0.44 to 0.62 hours per seven years, a factor 1.4, and at 30 GW it is 0.016 to 0.068, a factor 4.2 (p.~5).}
+      \item \cite{zachary2014}: {\footnotesize block bootstrap (1000 samples, one week blocks) of the same kind of record; the ratio of the upper to the lower end of the 95\% interval for LOLE is 4.6 at 30 GW of wind (Fig.~2, p.~10).}
+      \item \cite{wilson2019}: {\footnotesize a generalised Pareto fit to the upper tail of demand net of wind gives long-run LoLE 5.08 hours per season with 95\% interval (1.92, 9.37), against 5.27 and (1.97, 9.79) for the empirical distribution (Table~II, p.~7); the authors call their intervals ``arguably a little too narrow'' (p.~4).}
       \end{itemize}
-    \item \textbf{Score and likelihood-ratio estimators}
+    \item \textbf{Parameter uncertainty is propagated to reliability indices and load flow}
       \begin{itemize}
-      \item \cite{glynn1990}: likelihood ratio (score) gradient estimator
-      \item \cite{mohamedMonteCarloGradient2020}: survey of score, pathwise and measure valued gradients
-      \item \cite{fu1997}: conditional Monte Carlo (smoothed perturbation analysis)
-      \item \cite{peng2018}: generalized likelihood ratio for discontinuous sample performances
-      \item \cite{ren2024}: push out Leibniz form of the generalized likelihood ratio
-      \item \cite{hong2010}: boundary representation of probability sensitivities
+      \item \cite{li2012}: {\footnotesize experts set possibility distributions on some inputs, with an outer Monte Carlo loop over the probabilistic inputs and an inner interval loop over the others; at 15\% renewable penetration the unavailability is 0.0408 (belief), 0.0537 (plausibility) and 0.0480 (probabilistic only) (Table~4, p.~25).}
+      \item \cite{awadallah2013}: {\footnotesize nested sampling (50 outer parameter draws, 10,000 inner iterations) with the transformer outage rate assumed uniform within $\pm20\%$; the mean probability of load curtailment is 0.0047 with the rate fixed and 0.0069 with the rate uncertain, and its sd rises from 0.0008 to 0.0021 (Table~II, p.~4).}
+      \item \cite{amiri2021}: {\footnotesize intervals on the parameters of load and renewable distributions, with the inner Monte Carlo of a double loop (100 parameter draws, up to 10,000 inner samples) replaced by a point estimation rule for the moments; on the 118-bus case the range of an output mean ``includes both negative and positive values'' (pp.~3--5).}
       \end{itemize}
-    \item \textbf{Derivatives over moving sets}
+    \item \textbf{Wrong error models or parameters change chance constrained and dispatch results}
       \begin{itemize}
-      \item \cite{uryasev1994}: derivative of a probability over a set with moving facets
-      \item \cite{kibzun1998}: differentiability of probability functions
-      \item \cite{marti1995}: differentiation of probability functions
-      \item \cite{flanders1973}: differentiation under the integral sign with a moving domain
+      \item \cite{bienstock2014}: {\footnotesize realised violation $\epsilon+O(V)+O(M)$ under parameter error (eqs.~2.39--2.48); target 0.0227 becomes 0.0457 under Weibull $k=1.2$ (Fig.~3.8 table, p.~31).}
+      \item \cite{sundar2019}: {\footnotesize Gaussian chance constrained unit commitment with a 10\% line violation target, tested on 1000 samples from families with the same mean and sd: maximum line violation from 0.0732\% (logistic) to 0.2531\% (Weibull $k=1.2$); the Gaussian itself is not reported (Table~III, Sec.~IV-D).}
+      \item \cite{muhlpfordt2019}: {\footnotesize with the same two moments, changing the family moves out of sample satisfaction of an 85\% chance constraint from about 0.847 to about 0.81 (uniform) and about 0.83 (Beta(3,3)) (Fig.~4).
+      Scaling the sd by 0.5 to 1.5 moves it from about 0.97 to about 0.75 (Fig.~3), so here the parameter error matters about 3--5 times more than the family.
+      The paper's statement that the family matters more refers to power flow accuracy (Sec.~V-C).}
+      \item \cite{xie2023}: {\footnotesize posterior predictive $N(\bar x,(1+1/m)\varphi^2)$ saves 8.22--20.59\% over the plug-in at $m=1$, under 3\% at $m=10$ (Table~9).}
+      \item \cite{ordoudis2016}: {\footnotesize overestimating the mean of wind generation by 40\% raises system cost by 2.5--11.7\% across three dispatch models, underestimating it by 1.7--3.2\% (Fig.~1, p.~4).}
+      \item \cite{roaldSecurityConstrainedOptimal2015}: {\footnotesize five reformulations of a security constrained chance constraint that differ only in the assumed distribution; with target violation $\epsilon=0.1$, the empirical violation is below 0.11 for the normal, above 0.15 for Student-$t$ and 0.0025 for the mean and covariance only version (Fig.~3a, pp.~5--6).}
+      \item \cite{li2019}: {\footnotesize in a chance constrained DC OPF with wind errors, the minimum joint reliability is 99.46\% with the mean and covariance only set and 82.60\% for a unimodal set with the lowest mode estimate (Table~IV, partial pool; the column assignment is our reading of the extracted table).}
+      \item \cite{fang2019}: {\footnotesize the tightening factor $K_\epsilon$ changes the uncertainty components of prices; reserve revenue rises from \$1,095.5 under the Gaussian to \$4,139.7 under the distributionally robust setting, 277.9\% (Table~VI).}
+      \item Brock et al.\ 2025: {\footnotesize chance constraints enforced for all distributions within relative entropy $r$ of the empirical distribution of $S$ error samples; the true violation exceeds $\epsilon$ by at most $\exp[-rS+o(S)]$, so more samples tighten the bound (Thm.~1, eq.~5, p.~4).} (not in Zotero)
       \end{itemize}
-    \item \textbf{Gaussian polytope probabilities and gradients}
+    \item \textbf{Storage profit depends on the price distribution}
       \begin{itemize}
-      \item \cite{henrion2012}: gradient of a Gaussian polytope probability
-      \item \cite{vanackooij2014}: gradients of probabilistic constraints, Gaussian and Gaussian like
-      \item \cite{vanackooij2017}: subgradients of probability functions under Gaussian errors
-      \item \cite{genz1992}: multivariate normal probabilities over polytopes
-      \item \cite{genz1998}: stochastic spherical radial rules for infinite regions
-      \item \cite{genz1999}: spherical radial integration in high dimension with Gaussian weight
+      \item \cite{wu2025}: {\footnotesize NYC price arbitrage with chance constraints: expected daily profit of a 2.5 MW / 10 MWh battery \$67.56 with normal prices against \$165.48 with lognormal prices, at conservativeness budget $\Gamma=0.6$ (scale 0 to 1, larger is more conservative) (p.~3; Table~I, p.~4).}
+      \item \cite{hirsch2026}: {\footnotesize battery profit and VaR calibration change with the price forecast distribution (Student-$t$ marginals with three copula structures against bootstrap and Gaussian residuals); under CVaR objectives the bootstrap benchmark earns the most, and bootstrap and Gaussian residuals with similar CRPS exceed nominal VaR by 11--23\% and 5--15\% (Secs.~6.2--6.3, Table~5, pp.~19--22).}
+      \item Weron and Maciejowska 2026: {\footnotesize methods for building probabilistic forecasts of German and Spanish day-ahead prices (2021--24) are compared through the battery profit distributions they produce.
+      At an operating cost of 40 EUR/MWh the best method earns 2.5--5.5\% more than the baseline point forecast.
+      The method that treats hours as independent is among the least profitable of the compared methods (Tables~4--5, p.~20).} (not in Zotero)
       \end{itemize}
-    \item \textbf{Discontinuous integrands}
+    \item \textbf{Distribution uncertainty is tied to a short or missing record}
       \begin{itemize}
-      \item \cite{li2018}: edge sampling for discontinuous integrands in rendering
-      \item \cite{loubet2019}: reparameterizing discontinuous integrands in rendering
-      \item \cite{bangaru2020}: warped area sampling for discontinuous integrands
-      \item \cite{zhang2020}: path space differentiable rendering (boundary terms)
-      \item \cite{jakeman2011}: finding discontinuities from samples alone
+      \item \cite{roald2023}: {\footnotesize robust formulations are used when there is not sufficient data to estimate the distribution.}
+      \item \cite{song2014}: {\footnotesize with effectively unlimited data there is no input uncertainty.}
+      \item \cite{xie2020}: {\footnotesize stochastic unit commitment methods assume the input model can be accurately estimated from historical data.}
+      \item The three papers above in this group treat a fit to enough data as correct.
+      Our records are long (New York errors 2005 to 2026, Texas errors 2017 to 2026), but the distribution drifts, so more years do not remove the parameter uncertainty (Section~\ref{sec:drift}).
       \end{itemize}
-    \item \textbf{Importance sampling}
+    \item \textbf{What the papers in this group cover and what they leave out}
       \begin{itemize}
-      \item \cite{hesterberg1995}: defensive mixture importance sampling and its weight bound
-      \item \cite{owen2019}: importance sampling a union of rare events, one component per event
-      \item \cite{vehtari2024}: Pareto smoothed importance sampling diagnostic beside ESS
+      \item Covered: each paper above in this group propagates uncertainty in a distribution or its parameters to an output.
+      Their estimators are the bootstrap, nested sampling and resampling of parameters.
+      Our methods, nested Monte Carlo over parameter draws and a local sensitivity estimate, are of the same kind.
+      The estimators of the papers above in this group only evaluate the output, so they also work for prices that are piecewise constant in load (our inference, from \texttt{notes/methods\_piecewise\_check.md}).
+      \item Not covered by the argument that evaluating the output suffices: methods that use derivatives in the load.
+      The point estimation rule and Cornish--Fisher series of Amiri et al.\ and the polynomial chaos expansion of M\"uhlpfordt et al.\ are expected to be inaccurate for piecewise constant outputs (our inference).
+      \item Left out: according to \texttt{notes/related\_work\_comparison.md}, none of the papers above in this group sets the distribution effect against Monte Carlo sampling error, and none carries it through an OPF to the distribution of realised LMPs.
       \end{itemize}
-    \end{itemize}
-  \item We estimate load distributions and uncertainties from forecast data in NYISO and ERCOT. (cite data analysis methods for fitting parameters)
-    \begin{itemize}
-    \item \textbf{Distribution families, priors and tail scoring}
+    \item \textbf{Scarcity pricing}
       \begin{itemize}
-      \item \cite{jones2003}: the skew $t$ family our error models use
-      \item \cite{rigby2005}: models for location, scale and shape (title only)
-      \item \cite{gelman2006}: priors for variance parameters in hierarchical models (title only)
-      \item \cite{diks2011}: scoring rules for density forecasts in the tails (title only)
-      \end{itemize}
-    \item \textbf{Load forecast errors by region and aggregation}
-      \begin{itemize}
-      \item \cite{hodge2013}: load forecast error distributions, including NYISO
-      \item \cite{costilla-enriquezSourceAgnosticSizingFlexibility2026}: synthetic NYISO based data with zonal correlations
-      \item \cite{triebe2025}: bus errors share sign within a zone but keep a bus specific part
-      \item \cite{lambert2023}: local loads are much noisier than aggregates
-      \item \cite{sevlian2018}: scaling law of forecast error with aggregation level (title only; no article access)
-      \end{itemize}
-    \item \textbf{Tracking bias and time-varying parameters}
-      \begin{itemize}
-      \item \cite{cui2012}: constant gain bias correction of forecasts
-      \item \cite{dellemonache2011}: Kalman filter bias correction
-      \item \cite{mobius2025}: better load forecasts in energy system models, with price effects
-      \item \cite{devilmarest2022}: state space models that track mean and spread of load
-      \item \cite{xie2025}: bias calibration of ML load forecasts in PJM
-      \item \cite{creal2013}: score driven time varying parameters (title only)
-      \end{itemize}
-    \item \textbf{Probabilistic load forecasting}
-      \begin{itemize}
-      \item \cite{gneiting2014}: probabilistic forecasting (title only)
-      \item \cite{hong2016_tutorial_review}: tutorial review of probabilistic load forecasting (title only; no article access)
-      \item \cite{hong2016_GEF_competition}: GEFCom2014 probabilistic energy forecasting (title only)
-      \item \cite{dordonnat2016}: GEFCom2014 probabilistic load forecasting entry (title only; no article access)
-      \end{itemize}
-    \item \textbf{Load forecasting methods}
-      \begin{itemize}
-      \item \cite{taylor2007}: evaluation of short term load forecasting methods (title only)
-      \item \cite{fan2012}: semiparametric additive load forecasting (title only)
-      \item \cite{bentaieb2016}: quantile regression for smart meter load uncertainty (title only)
-      \item \cite{hyndman2011}: combining forecasts across a hierarchy (title only)
+      \item Mehrtash, Hobbs and Ela (2023, \emph{Renewable and Sustainable Energy Reviews} 183:113465) \missing{add to Zotero: doi:10.1016/j.rser.2023.113465} review scarcity pricing.
+  {\footnotesize ERCOT computes the scarcity adder after dispatch, as the loss-of-load probability times (VOLL of \$5000 minus the offer), and adds it to the price; the price reaches VOLL when reserves fall below 3000 MW (pp.~9--11).
+  NYISO clears stepwise reserve demand curves together with energy (Table~IV, p.~21).
+  In a generic 40 GW example, the curve parameters (first-step penalty, step sizes, flexiramp) move scarcity prices more than the choice of framework does (pp.~26--29).}
+\item Frew et al.\ (2021, \emph{Energy Policy} 156:112443) \missing{add to Zotero: doi:10.1016/j.enpol.2021.112443}: {\footnotesize in an ERCOT-like production cost model, raising the reserve scarcity value from \$1000 to \$4000/MW adds \$12 to \$15/MWh to the average energy price (Tables~2 and 6); at Mid VRE the base average is \$49.1/MWh and \$64.3/MWh with \$4000/MW (Table~6, p.~20).}
+\item Real-time prices are set by these administrative reserve curves, and the curve's parameters (step prices and quantities) move average prices a lot, so they matter for our reserve curve too.
       \end{itemize}
     \end{itemize}
-  \item We show how these ideas apply to electricity markets.
+  \item Forecast errors in NYISO and ERCOT are non-Gaussian, skewed and drifting, so their distribution parameters are uncertain.
+  We estimate load distributions and uncertainties from forecast data in NYISO and ERCOT. (cite data analysis methods for fitting parameters)
     \begin{itemize}
-    \item \cite{krishnamurthy2018}: storage arbitrage under day ahead and real time price uncertainty
-    \item \cite{sang2022}: decision focused price prediction for storage
-    \item \cite{sage2024}: forecasts combined with reinforcement learning storage control
-    \item \cite{wheelerCongestionPriceUncertainty2026a}: congestion price uncertainty by Monte Carlo sampling (title only)
+    \item \textbf{Load forecast errors are not Gaussian, and NYISO zone errors from different sources are nearly uncorrelated}
+      \begin{itemize}
+      \item \cite{hodge2013}: {\footnotesize NYISO day-ahead errors: mean $-447.26$ MW, sd 665.21 MW, excess kurtosis 3.80 (tails heavier than the Gaussian, whose excess kurtosis is 0); Shapiro--Wilk rejects normality (Fig.~11).}
+      \item \cite{fan2012}: {\footnotesize normality of demand forecast errors rejected by Anderson--Darling and chi-square tests (p.~135).}
+      \item \cite{bentaieb2016}: {\footnotesize normal fits poorly for single meters but well for sums of 1000 meters (pp.~2453--2454).}
+      \item \cite{costilla-enriquezSourceAgnosticSizingFlexibility2026}: {\footnotesize NYISO zone load, wind and solar errors nearly uncorrelated, maximum correlation magnitude 0.09 (Table~I, p.~6).}
+      \end{itemize}
+    \item \textbf{Skewed and heavy tailed families fit forecast errors better than the Gaussian, most clearly in the tails}
+      \begin{itemize}
+      \item \cite{jones2003}: {\footnotesize skew-$t$ density (eq.~1, p.~159) and its CDF via the incomplete beta function (p.~161).}
+      \item \cite{rigby2005}: {\footnotesize every distribution parameter, not just the mean, modelled by regression and fitted by penalised likelihood (likelihood with a smoothness penalty) (eqs.~1, 5, pp.~509--510).}
+      \item \cite{zhang2013}: {\footnotesize CDF fit RMSE (eq.~4) 0.001--0.028 for a versatile distribution against 0.028--0.071 for the Gaussian over 25 wind forecast bins, about 10 times smaller in a typical bin; the versatile CDF is fitted to the empirical CDF, which favours it (Table~II).}
+      \item \cite{bruninx2014}: {\footnotesize L\'evy alpha stable fits to Belgian wind errors give tail index 1.012 to 2 (average 1.638) over 40 bins; at high design reliability only the stable fit meets it (Table~I, p.~1001).}
+      \end{itemize}
+    \item \textbf{Bias and slowly varying parameters}
+      \begin{itemize}
+      \item \cite{mobius2025}: {\footnotesize German TSO error biased by $+881$ MWh per hour on average, varying by hour and weekday; correction cuts RMSE from 2225 to 1747 MWh per hour (Tables~2, 4, 5).}
+      \item \cite{cui2012}: {\footnotesize bias tracked by $B(t)=(1-w)B(t-1)+wb(t)$ with $w=2\%$ per daily update (eq.~2).}
+      \item \cite{dellemonache2011}: {\footnotesize bias as a random walk observed with noise, tracked by a Kalman filter (eqs.~1--2).}
+      \item \cite{devilmarest2022}: {\footnotesize Kalman filter on regression coefficients: fast adaptation (large state noise) won after the Covid shock, state noise fitted on stable data won in stable periods (Sec.~V-B).}
+      \item \cite{xie2025}: {\footnotesize correcting bias from the last three months of errors cuts whole-PJM day-ahead RMSE by 3.97\% and DOM zone RMSE by 17\% (Table~2, Fig.~5).}
+      \item \cite{creal2013}: {\footnotesize score-driven models move each parameter by the scaled derivative of the log likelihood of the latest observation (eqs.~2--3); with Student-$t$ errors a large error raises the variance less than in $t$-GARCH (eq.~8).}
+      \end{itemize}
     \end{itemize}
-  \item Unsorted:
+  \item Outer and inner samples should be split according to how the error of an estimate divides into a part from the data and a part from sampling.
     \begin{itemize}
-    \item \cite{bakerLocationalMarginalPrices2024}
-    \item \cite{cheverez-gonzalez2009}
-    \item \cite{barrows2020}
-    \item \cite{stott2009}
-    \item \cite{uw_perform_ny}
-    \item \cite{oconnor2026a}
+    \item \textbf{The error splits into an input part and a simulation part, and only the second falls with more samples}
+      \begin{itemize}
+      \item \cite{song2014}: {\footnotesize $\mathrm{Var}[\bar Y(\hat F)]=\mathrm{Var}[\eta(\hat F)]+\frac1n E[\mathrm{Var}(\epsilon\mid\hat F)]$; raising $n$ alone cannot remove the first term (eq.~1, p.~165).}
+      \item \cite{feng2019}: {\footnotesize the same split, with Monte Carlo noise falling as $1/R$ and the input part fixed (Sec.~2, p.~3695).}
+      \item \cite{cheng2004}: {\footnotesize variance $V_p+V_s$, where only the simulation part $V_s$ falls with the number of runs (eqs.~9--10, p.~347).}
+      \item \cite{sun2011}: {\footnotesize for nested simulation with a fixed budget, the optimal inner sample size is $n^*=1+\sqrt{2E[V^2]/(\sigma_M^4(\kappa_M-1))}$, where $V$ is the inner sampling variance, $\sigma_M^2$ the variance of the inner mean across outer draws and $\kappa_M$ its kurtosis, so $n^*$ grows with the ratio of inner noise to outer variance (eq.~12, p.~1001).}
+      \item \cite{xie2020}: {\footnotesize the total variance $\sigma_T^2$ of the estimate is a part $\sigma_M^2$ from finite simulation, through a Gaussian process surrogate (metamodel) fitted to the simulation output, plus a part $\sigma_I^2$ from estimated input parameters (eq.~12, p.~14); when the input share $\sigma_I/\sigma_T$ is near 1, more simulation does not help and more data is needed (p.~14).}
+      \end{itemize}
+    \item \textbf{The sampling part of the error falls as $1/\sqrt{n}$ in a price study}
+      \begin{itemize}
+      \item \cite{wheelerCongestionPriceUncertainty2026}: {\footnotesize price standard errors halve per fourfold sample count, from 10 to 10,240 samples, reaching 1--3\% of prices; each further halving costs four times the samples (Sec.~III.B).}
+      \end{itemize}
+    \item \textbf{Rules for splitting a budget between more data and more simulation exist for optimization and selection, not for estimating a statistic}
+      \begin{itemize}
+      \item \cite{ungredda2022}: {\footnotesize in simulation optimization, each step chooses between a simulation run and a new data point by value of information, the expected reduction in the final loss from that step; in the tests the adaptive rule reaches the same opportunity cost (loss of the chosen design against the true best) as the best fixed data count, shown numerically with no proof (Figs.~7--8, pp.~12--13).}
+      \item \cite{kim2026}: {\footnotesize a budget of effort split between collecting input data and running simulation replications, for ranking and selection (picking the design with the best mean performance from a finite set).
+  The split that maximizes the asymptotic rate at which the probability of a wrong pick falls solves a linear program (eq.~6, p.~9; Prop.~2, p.~10).
+  More simulation alone cannot raise the rate above the rate set by data alone.}
+      \item \cite{lam2022}: {\footnotesize for bagging in stochastic optimization fitted to data (solving on many bootstrap resamples, data sets drawn with replacement from the $n$ observations, and averaging), the number of resamples $B$ must grow faster than $n$, $B/n\to\infty$, so that Monte Carlo error in the variance estimate is negligible (Thm.~10, p.~23; remark, p.~24).}
+      \end{itemize}
+    \item Rules that set the Monte Carlo sample count from the size of the data error.
+      \begin{itemize}
+      \item Lam and Qian (2018, arXiv:1811.04500) \missing{add to Zotero: arXiv:1811.04500}: {\footnotesize for smooth mean-type statistics with nonparametric inputs, the simulation noise $\tau^2/R$ and the data error $\sigma^2/n$ balance at $R\sim\tau^2/\sigma_\text{nested}^2$ (Thm.~1, Cor.~1).
+  Here $R$ is the number of inner replications, $\tau^2$ the variance of one sample, and $\sigma_\text{nested}$ the sd over parameter draws.
+  This $R$ has the same order as our $n^*$ (Table~\ref{tab:prop_nstar}), the sample count at which the Monte Carlo se equals the sd over parameter draws, but Lam and Qian give no constant.}
+      \item Liu, Blanchet, Ying and Lu (2024, arXiv:2404.19145) \missing{add to Zotero: arXiv:2404.19145}: {\footnotesize state only as a remark (p.~1) that the replications should make the simulation error smaller than the data error.}
+      \item Our $n^*$ is the same idea, applied to parametric inputs and tail statistics.
+      No paper gives the rule for tail statistics.
+      \end{itemize}
+    \end{itemize}
+  \item Uncertainty in the input distribution adds variance to a statistic and, because prices are nonlinear in load, can bias it. (citations of statistics/math-based papers that develop/relate to our sampling and analysis methods)
+    \begin{itemize}
+    \item \textbf{Input uncertainty: variance and sensitivity}
+      \begin{itemize}
+      \item \cite{song2014}: {\footnotesize input variance is the gradient times the parameter covariance times the gradient, $\sigma_I^2\approx\nabla\eta^T\mathrm{Var}[\hat\theta]\nabla\eta$ (delta method, eq.~2, p.~166).}
+      \item \cite{cheng2004}: {\footnotesize the same delta method, $V_p=g^TVg$ with $g=\partial\eta/\partial\theta$ and $V$ the parameter covariance (eqs.~9--11, pp.~347--348).}
+      \item \cite{feng2019}: {\footnotesize one set of $R$ simulations reweighted by likelihood ratios for each of $B$ bootstrapped parameter sets, instead of $BR$ nested runs (Algorithm~2); mixture weights have conditional variance no larger than single proposal weights (Lemma~3).}
+      \item \cite{narayan2011}: {\footnotesize distributional sensitivity, the change in an expectation divided by the distance between the two input distributions (Def.~2.3, eq.~2.4, p.~145).}
+      \end{itemize}
+    \item \textbf{Misspecification changes decisions in a way more data does not remove}
+      \begin{itemize}
+      \item \cite{elmachtoub2025}: {\footnotesize three decision rules are compared: fit the model and then optimise, choose the parameters by the empirical cost, and optimise the sample average.
+      Regret is the true cost of the chosen decision minus the optimal cost.
+      When the model family contains the true distribution, fitting and then optimising has the smallest regret of the three, of order $1/n$ (Thm.~2, p.~16).
+      Under misspecification the order reverses, and the regret of fitting and then optimising tends to a positive constant (Thm.~3, p.~20).}
+      \item \cite{lan2025}: {\footnotesize the true distribution is the model density reweighted by $1+t\,u(z)$, a tilt with $u$ of mean zero and size $t$ of order $n^{-\alpha}$.
+      The size of the tilt is compared with the statistical error of order $n^{-1/2}$ (Defs.~1--2, pp.~5--6).
+      The tilt shifts the expected decision by a bias, which is zero when $u$ lies in the span of the model score (Thm.~1, p.~7; Thm.~5, p.~8).}
+      \end{itemize}
+    \item \textbf{A test of whether a difference exceeds sampling error, and the sample size it needs}
+      \begin{itemize}
+      \item \cite{guigues2018}: {\footnotesize the test asks whether the risk of two distributions differs by more than the sampling error of its estimate; the nonasymptotic test needs $N$ up to 110,000 samples in one case (Table~5, p.~28) and $5\times10^6$ in the hardest (Table~7, p.~29).}
+      \end{itemize}
+    \end{itemize}
+  \item Price statistics under parameter uncertainty are computed with three tools, price regions, derivatives of expectations, and importance sampling.
+    \begin{itemize}
+    \item \textbf{Price regions and cached solves} (citations for linear or quadratic-price regions that use caching for efficient sampling)
+      \begin{itemize}
+    \item \textbf{Prices are step functions of total load, with steps at critical load levels}
+      \begin{itemize}
+      \item \cite{li2007a}: {\footnotesize on the PJM five-bus case the LMP jumps at 600 and 711.81 MW of system load (Sec.~II, pp.~1639--1640).}
+      \item \cite{li2009}: {\footnotesize the next critical load level from one solve, as a ratio of slack to its rate of change (eqs.~29, 32).}
+      \item \cite{bo2009}: {\footnotesize probabilistic LMP under load uncertainty, with LMP steps at critical load levels (abstract only).}
+      \end{itemize}
+    \item \textbf{Prices are affine in load within polyhedral regions of load space}
+      \begin{itemize}
+      \item \cite{borrelli2003}: {\footnotesize each critical region is a polyhedron (Thm.~2.1, p.~519) with an affine value function (eq.~8, p.~523).}
+      \item \cite{ji2017}: {\footnotesize price regions are polyhedra (Thm.~3, eq.~18, p.~837), and importance sampling is done region by region (eq.~16).}
+      \item \cite{zhou2010}: {\footnotesize within each set of binding constraints, prices and flows are affine in load; nine such sets cover 365 days of the 5-bus AMES case.}
+      \item \cite{zhou2011}: {\footnotesize load space is covered by convex polytopes, one per set of binding constraints (Prop.~1, p.~2187), estimated as convex hulls of historical loads (pp.~2190--2191).}
+      \end{itemize}
+    \item \textbf{Reusing active sets across samples}
+      \begin{itemize}
+      \item \cite{ng2018}: {\footnotesize the basis policy $\rho_A(\omega)=B^{-1}[\dots]$ is reused for every $\omega$ in its region (eq.~5, p.~3).}
+      \item \cite{misra2022}: {\footnotesize bound on the probability mass of active sets not yet seen, from the rate at which new ones are found (Thm.~1, eq.~10, p.~8).}
+      \item \cite{khanpourCongestionStructureExceedance2026}: {\footnotesize prices in a fixed active set have rank $r\le q+1$, so $r$ solves recover all of them (Lemma~1, Cor.~1); on the 300-bus case 24 solves recover all 300 prices, against 600 by finite differences (p.~4).}
+      \end{itemize}
+      \end{itemize}
+    \item \textbf{Derivatives of expectations in the distribution parameters}
+      \begin{itemize}
+    \item \textbf{Derivatives of an expectation in the distribution parameters: score function terms and boundary terms where the integrand jumps}
+      \begin{itemize}
+      \item \cite{glynn1990}: {\footnotesize likelihood ratio derivative, the integrand times $\partial_\theta\log f$ (eqs.~3.6--3.7).}
+      \item \cite{mohamedMonteCarloGradient2020}: {\footnotesize score function estimator (integrand times the gradient of the log density, eq.~13d, p.~11) and measure-valued derivative (a difference of expectations under two distributions) for a Gaussian mean (eqs.~38--39, p.~27).}
+      \item \cite{peng2018}: {\footnotesize derivative of $E[\phi(g(X;\theta))]$ for discontinuous $\phi$ as one weighted expectation (Thm.~2, p.~493).}
+      \item \cite{ren2024}: {\footnotesize derivative of an integral over a domain that moves with $\theta$: an integral over the domain plus a flux through its boundary (Thm.~2, eq.~7, p.~517).}
+      \item \cite{hong2010}: {\footnotesize derivative of a probability as a density times a conditional expectation (eq.~2, p.~359).}
+      \end{itemize}
+    \item \textbf{Probability that a Gaussian falls in a moving polytope, and its gradient}
+      \begin{itemize}
+      \item \cite{uryasev1994}: {\footnotesize gradient of a probability as a volume term minus surface terms over the facets (Thm.~3.1, eq.~54, p.~216).}
+      \item \cite{flanders1973}: {\footnotesize Leibniz rule for a moving domain, boundary flux $\int F\,\mathbf v\cdot d\boldsymbol\sigma$ (eq.~4.1, p.~620).}
+      \item \cite{henrion2012}: {\footnotesize $\partial P(A\xi\le z)/\partial z_j$ as a density times an $(s-1)$-dimensional Gaussian probability (Thm.~3.3, p.~479).}
+      \item \cite{vanackooij2017}: {\footnotesize gradient of a polytope probability by sampling directions from the mean, summed over the facet each ray hits first (Thm.~5.1, Cor.~5.2).}
+      \end{itemize}
+      \end{itemize}
+    \item \textbf{Sampling and integration with importance weights}
+      \begin{itemize}
+    \item \textbf{Randomised rules for Gaussian integrals}
+      \begin{itemize}
+      \item \cite{genz1998}: {\footnotesize randomised spherical radial rules (directions times radii) are unbiased for Gaussian integrals (Prop.~1, p.~5).}
+      \end{itemize}
+    \item \textbf{Mixture proposals keep importance weights bounded, and the weight tail shows when an estimate fails}
+      \begin{itemize}
+      \item \cite{hesterberg1995}: {\footnotesize a defensive mixture $\lambda f+(1-\lambda)g_0$ of the target density $f$ and a proposal $g_0$ bounds the weights by $1/\lambda$ (eqs.~6.1--6.2, p.~188), so the self-normalized estimate (weights divided by their sum) has asymptotic variance at most $1/\lambda$ times that of plain Monte Carlo (p.~189).}
+      \item \cite{owen2019}: {\footnotesize for the probability that at least one line limit is exceeded under Gaussian random power injections (bus generation minus load), a mixture with one component per limit has variance at most $\mu(\bar\mu-\mu)/n$, with $\bar\mu$ the union bound, so the relative error stays bounded as $\mu\to0$ (Thm.~1, eq.~7, p.~235); on the 2383-bus Polish case it estimates $3.7\times10^{-23}$ with relative standard error 0.0024 (Table~2, p.~246).}
+      \item \cite{vehtari2024}: {\footnotesize $\hat k$, the fitted Pareto tail shape of the importance weights, diagnoses reliability: with $S$ the number of draws, estimates are reliable when $\hat k$ is below $\min(1-1/\log_{10}S,\,0.7)$, e.g.\ 0.67 at $S=1000$ and 0.7 from $S=2000$ (Sec.~3.1, eq.~13).}
+      \end{itemize}
+      \end{itemize}
+    \end{itemize}
+  \item \textbf{Where this paper sits and what it adds}
+    \begin{itemize}
+    \item This paper applies the input-uncertainty idea of the simulation literature to probabilistic LMP studies, which still assume or sweep the error scale.
+    \item Shared with prior work.
+    Power system studies already carry the uncertainty of a fitted input model through a simulation \cite{dent2013,zachary2014,li2012,amiri2021,morgan2016,awadallah2013}.
+    Our nested estimator is the input-uncertainty estimator of \cite{zouaoui2003}.
+    \item Current practice in probabilistic LMP studies.
+    Probabilistic LMP studies assume the scale of the load or renewable error and sweep it.
+    \cite{bo2012} takes a standard deviation of 5\% of the forecast load and sweeps 5, 3 and 1\% of the forecast load.
+    \cite{ji2017} sweeps the variance $\sigma^2$.
+    \cite{khanpourCongestionStructureExceedance2026} sweeps the scale from 0.12\% to over 4\% of load.
+    In \cite{bo2012}, changing the scale changes the probability of the deterministic LMP interval considerably.
+    The sweep range is arbitrary.
+    None of these studies compares the effect of the scale on the LMP statistics with Monte Carlo error.
+    Statistical price forecasters set aside uncertainty in the input distribution and rely on calibration on realised prices \cite{oconnor2026} (Sec.~3).
+    \item Questions for this paper.
+      \begin{itemize}
+      \item How large is the distribution effect on LMP statistics at realistic scale (NYISO, ERCOT), compared with Monte Carlo sampling error?
+      \item How does the distribution effect change a market decision?
+      \end{itemize}
+    \item Contribution.
+      \begin{itemize}
+      \item \textbf{Effect.}
+      The price predictions operators plan with depend strongly on the error distribution, even when it is fitted to a long ISO record.
+      These results use ISO-style scarcity pricing (a reserve curve, a reserve price that rises in steps as spare capacity falls).
+      At Texas bus 7049 the expected price at the fitted parameters is 36.8\,\$/MWh.
+      Across parameter draws it has an sd of 13.0\,\$/MWh (35\% of its value; se 0.58, the Monte Carlo se of the sd) and ranges from 33.8 to 65.1\,\$/MWh (5th to 95th percentile).
+      At New York bus 1486 the expected price at the fitted parameters is 58.3\,\$/MWh, with an sd across draws of 16.9\,\$/MWh (29\% of its value; se 0.26) and a range from 41.3 to 95.3\,\$/MWh.
+      \item \textbf{Why calibration on realised prices misses it.}
+      Calibration on realised prices can hardly see the effect, because the uncertain error distribution accounts for only about 1\% of the total hourly price variance.
+      Calibration means checking, over many past hours, that realised prices fall inside the forecast intervals as often as the forecast says, e.g.\ 90\% intervals cover about 90\% of hours \cite{oconnor2026}.
+      The share of total variance is 1.40\% $\pm$ 0.04\% at New York bus 1486 and 0.82\% $\pm$ 0.06\% at Texas bus 7049.
+      This share is the variance across parameter draws of the expected price, divided by the total variance.
+      It fits with a 35\% sd of the expected price because the price itself is spread far more widely than its mean, as rare spikes are large.
+      So one realised price says little about which distribution is right.
+      The average of $n$ realised prices detects an offset of $\sigma_{\text{dist}}$ in the mean at one se only once $n \ge \mathrm{Var}(\lambda)/\sigma_{\text{dist}}^2$.
+      Here $\sigma_{\text{dist}}$ is the sd of the expected price across parameter draws, and $\mathrm{Var}(\lambda)$ is the price variance, taken either at $\theta_0$ or averaged over parameter draws.
+      With the variance at $\theta_0$ the count is 26 hours (Texas bus 7049) and 59 hours (New York bus 1486), the same count as $n^*$ below but for realised prices instead of simulated ones.
+      With the variance averaged over draws it is larger, about 120 and 71 hours.
+      Pooled backtests over many days have fewer comparable hours than this count assumes, because real hours differ in forecast and in drifting parameters (our reasoning, not a result).
+      \missing{possible proposition: detecting a mean offset $\sigma_{\text{dist}}$ from $n$ independent prices at one se needs $n \ge \mathrm{Var}(\lambda)/\sigma_{\text{dist}}^2$}
+      At Texas bus 7049 the spike tail sets the mean.
+      The expected price at the fitted parameters is above the 95th percentile of the price itself (35.9\,\$/MWh).
+      A reserve shortage (positive reserve price) occurs in about 1.9\% of samples on Texas and 8.0\% on New York at the fitted parameters (1893 and 7961 of 100000 samples).
+      How often shortages occur is what the uncertainty in the error distribution moves.
+      \item \textbf{Sample count.}
+      Past $n^*$ Monte Carlo samples, the Monte Carlo error bar of a price statistic no longer describes its real uncertainty, because the sd across plausible error distributions is larger.
+      Here $n^*$ is the Monte Carlo sample count at which the Monte Carlo se equals that sd.
+      For the expected price and the spike probability, $n^*$ is about 9 to 28 on Texas and about 48 to 59 on New York (reserve-curve runs, \path{results/nstar_texas2k_strata_A_ml_inner_tracker_scarcity_iso_fs6000/} and \path{results/nstar_ny_strata_A_ml_inner_tracker_scarcity_iso/}).
+      \item \textbf{Parameter source.}
+      The parameter ranges come from ISO records, and parameters are drawn from their estimated sampling distribution.
+      This replaces a sweep over an assumed scale.
+      \end{itemize}
+    \item Not claimed: the nested estimator, the importance sampling scheme used for the calculation, a general sample size rule (how many error samples are worth collecting), or an analysis of real market prices.
     \end{itemize}
 \end{itemize}
 
@@ -451,284 +604,772 @@ Beyond uncertainty in the load, the model itself has uncertainty.
 A parameterization (model family) is chosen and fit to a finite set of data.
 The parameterization determines event probabilities where data is sparse, such as in the tails.
 One expects the load distribution to vary over time of day, time of year, and possibly over time; however, the narrower one defines the window, the less data is available to resolve the model.
-On the other hand, a single model fit to more data has a larger spread, but better fit statistics.
+On the other hand, a single model fit to more data is wider, and on held-out years it fits worse than one that tracks drift.
 Accounting for distribution uncertainty can change mean and error estimates of quantities important for making decisions.
+Power system studies already carry the uncertainty of a fitted input model through a simulation \cite{dent2013,zachary2014,li2012,amiri2021,morgan2016,awadallah2013}.
+Probabilistic LMP studies still assume or sweep the error scale.
+We estimate the uncertainty of the error distribution's parameters from ISO records and compare its effect on LMP statistics with Monte Carlo error.
 
 \evidence
 \begin{itemize}
-\item \texttt{notes/literature.md}, \texttt{README.md} and the \texttt{lit\_search\_*.md} files.
-\item The search for transformed intervals of 2026-12-03 (titles and abstracts only) found no use of shifted log or logit intervals for price statistics. (This would likely not be in title or abstract)
-\item Closest prior work on the sampler: Owen, Maximov and Chertkov \cite{owen2019} (read through page 20). It uses one mixture component per failure event, as we do. It assumes Gaussian injections and linear constraints, and has no price events, no skewed or heavy tailed errors and no outer loop over parameters.
+\item \texttt{notes/related\_work\_comparison.md} and \texttt{notes/methods\_piecewise\_check.md}, the comparison of related work and the check of its methods against piecewise constant outputs.
+\item \texttt{notes/literature.md}, \texttt{README.md}, the \texttt{lit\_search\_*.md} files, and the paper summaries in \texttt{references/summaries/*.md} (inventory in \texttt{INVENTORY.md}).
+\item The search for transformed intervals of 2026-12-03 (titles and abstracts only) found no use of shifted log or logit intervals for price statistics.
+\item Closest prior work on the sampler: Owen, Maximov and Chertkov \cite{owen2019} (read through page 20). It uses one mixture component per failure event, as we do.
+  It differs from ours in that it assumes Gaussian injections and linear constraints, and has no price events, no skewed or heavy tailed errors and no outer loop over parameters.
 \end{itemize}
 
 \todo
 \begin{itemize}
-\item \missing{literature refresh; the last search dates from October 2026}
-\item \missing{read the papers on transformed intervals in full}
-\item \missing{one sentence saying that our distance model with a nugget is the simplest valid choice, and citing richer bus correlation models}
-\item \missing{the information cutoff of the ISO day-ahead forecasts (D-2, to be checked)}
+\item The search of 2026-12-03 read titles and abstracts only, and a paper that uses a transformed interval would likely not say so there, so search the full texts for it beyond the grep below.
+\item The shifted log interval is a pragmatic choice, justified because the statistic is bounded below, and we have no source for it. A grep of the extracted texts found no paper that transforms an interval for a probability, mean or price statistic (log and logit appear only as link functions in GAMLSS-type models).
+\item Our distance model with a nugget is the simplest valid bus correlation model.
+Schulz, Hanck, Hirsch and Ziel (2026, arXiv:2610.23119) \missing{add to Zotero: arXiv:2610.23119} fit a weather-conditioned D-vine copula to the net demand of five GB regions.
+It beats an unconditional Gaussian copula on all scores, but the energy score gap is about 0.03\% (1.2584 against 1.2580, Table~4, p.~21), so a Gaussian copula is a close baseline.
+So a Gaussian-type dependence, as in our distance model, is enough for the nugget item.
+They do not compare distance decay.
 \end{itemize}
+
+\subsubsection*{Other references, by topic}
+These do not directly support one of the statements above.
+\begin{itemize}
+  \item \textbf{Price regions and multiparametric programming.} May belong in the Method section.
+    \begin{itemize}
+    \item \cite{ji2015}: real-time LMP forecast by multiparametric programming, which may belong with the price region citations once read.
+    \item \cite{gal1972}, \cite{jones2007}: multiparametric LP and lexicographic perturbation for degenerate regions.
+    \item \cite{bo2012}: probabilistic LMP forecasting under AC OPF.
+    \item \cite{li2007}: DC OPF based LMP simulation.
+    \end{itemize}
+  \item \textbf{LMP structure and DC models.} May belong in the Method section or the discussion.
+    \begin{itemize}
+    \item \cite{stott2009}: DC power flow accuracy ``varies enormously'' across systems and loadings (Sec.~X-A).
+    \item \cite{bakerLocationalMarginalPrices2024}, \cite{cheverez-gonzalez2009}: network structure of admissible LMPs.
+    \item \cite{nesti2021}: large LMP fluctuations under random injections.
+    \item \cite{heLocationalMarginalPrice2024}, \cite{nilges2025}: locational marginal emissions and their validity ranges.
+    \end{itemize}
+  \item \textbf{Chance constrained, robust and learned OPF.} May belong in the discussion.
+    \begin{itemize}
+    \item \cite{calafiore2006}, \cite{vandenberghe2007}, \cite{roaldSecurityConstrainedOptimal2015}, \cite{li2019}, \cite{roald2023}: robust and distributionally robust chance constraints and surveys.
+    \item \cite{mieth2020risk}: with a variance penalty, the balancing price depends on the risk parameters (Prop.~2).
+    \item \cite{liangWeatherDrivenFlexibilityReserve2022}: NYISO offshore wind reserve procurement.
+    \item \cite{fioretto2020}, \cite{zhang2025}: learned OPF surrogates for risk estimation.
+    \item \cite{guo2018a}: data based distributionally robust stochastic OPF, Part II.
+    \item Dvorkin 2020, producers estimate error statistics from their own samples (not in Zotero).
+    \item Chertkov et al.\ 2011, most likely grid failures under Gaussian demand (not in Zotero).
+    \item \cite{lowery2012}: cost impact of error moments in unit commitment.
+    \item \cite{gonzalez-castellanos2021}: reserve pricing with asymmetric chance constraints.
+    \item \cite{schellenberg2005}: cumulant based probabilistic OPF.
+    \end{itemize}
+  \item \textbf{Cost of load forecast error in operations.} May belong in the discussion.
+    \begin{itemize}
+    \item \cite{hobbs1999}, \cite{ranaweera1997}, \cite{douglas1998}, \cite{billinton2008}, \cite{mcgarrigle2015}, \cite{wang2016}.
+    \end{itemize}
+  \item \textbf{Simulation sensitivity and input uncertainty, further work.} May belong in the Method section.
+    \begin{itemize}
+    \item \cite{cheng1997}, \cite{zouaoui2003}, \cite{lam2016}: input errors and parameter uncertainty in simulation.
+    \item \cite{kibzun1998}, \cite{marti1995}, \cite{fu1997}: derivatives of probability functions and conditional Monte Carlo.
+    \item \cite{vanackooij2014}: spherical radial gradient for convex nonlinear constraints (Thm.~3.10), which \cite{vanackooij2017} specialises to the linear case.
+    \item \cite{genz1992}, \cite{genz1999}: multivariate normal probabilities and spherical radial rules.
+    \item \cite{jakeman2011}: locating discontinuities on sparse grids.
+    \item \cite{li2018}, \cite{bangaru2020}, \cite{loubet2019}, \cite{zhang2020}: boundary terms in differentiable rendering, the same structure as price discontinuities.
+    \end{itemize}
+  \item \textbf{Forecast evaluation and adaptive intervals.} May belong in the Method section, for fit checks.
+    \begin{itemize}
+    \item \cite{gneiting2014}: forecasts should maximise sharpness subject to calibration, and a scoring rule is proper if the true distribution has the best expected score (Def.~4, p.~133).
+    \item \cite{diks2011}: the weighted log score for tails is improper, while the censored likelihood score is proper (eqs.~4, 9).
+    \item \cite{zaffran2022}, \cite{kath2021}: adaptive and conformal intervals.
+    \item \cite{patton2011}: volatility forecast evaluation with imperfect proxies.
+    \end{itemize}
+  \item \textbf{Estimation windows, pooling and priors.} May belong in the Method or Data section.
+    \begin{itemize}
+    \item \cite{gelman2006}: half-$t$ priors for group variances.
+    \item \cite{sevlian2018}: scaling law for forecast error against aggregation level.
+    \item \cite{hyndman2011}, \cite{triebe2025}, \cite{lambert2023}: hierarchical and bus level load forecasts.
+    \item \cite{pesaran2007} (estimation window under breaks), \cite{stock1998} (time varying parameters), \cite{lang2020} (sliding windows for postprocessing).
+    \item \cite{fay1979}, \cite{chetty2014}: shrinkage of noisy group estimates.
+    \end{itemize}
+  \item \textbf{Load and price forecasting reviews.} May belong in the introduction or discussion.
+    \begin{itemize}
+    \item \cite{weron2014}, \cite{nowotarski2018}, \cite{lago2021}, \cite{hong2016_tutorial_review}, \cite{dordonnat2016}, \cite{taylor2007}, \cite{marcjasz2023}, \cite{oconnor2026}.
+    \end{itemize}
+  \item \textbf{Storage arbitrage.} May belong in the discussion.
+    \begin{itemize}
+    \item \cite{krishnamurthy2018}, \cite{sang2022}, \cite{sage2024}: storage under price uncertainty.
+    \end{itemize}
+  \item \textbf{Test cases and data.} May belong in the Data section.
+    \begin{itemize}
+    \item \cite{barrows2020}, \cite{uw_perform_ny}: RTS 2019 update and PERFORM New York power flow cases.
+    \end{itemize}
+  \item \textbf{Not relevant}: Caputo et al.\ 2023, graph Laplacian eigenvalues (not in Zotero).
+\end{itemize}
+Bibliographic notes. Only the abstract was read for Baker, Calafiore, Fioretto, Gal, He, Jones 2007, Lam, Loubet, Nesti, Roald 2015, Sage, Vandenberghe and Zhang 2020. Neither summary nor abstract was available for ji2015, Cheverez-Gonzalez, Nilges, Zhang 2025, Cheng 1997, Zouaoui, Kibzun, Marti, Fu, Genz 1992, Jakeman, Sevlian, the reviews other than Taylor, Krishnamurthy, Sang, Barrows and PERFORM. \cite{sevlian2018} is likely the published version of Sevlian and Rajagopal 2014. \cite{oconnor2026} has the same title and DOI as \cite{oconnor2026} and is likely a Zotero duplicate. Page numbers for Ungredda et al.\ 2022 and Maciejowska et al.\ 2026 are from the arXiv version.
 
 %==========================================================
 \section{Method}
 \label{sec:method}
 
-\subsection{Price statistics and their dependence on the error model}
+\subsection{Price statistics}
 \label{sec:concepts}
 
 \claim
-Beyond a certain number of samples $n^*$ from a single distribution, the sampling error becomes smaller than the uncertainty due to the parameters.
-The nonlinear nature of the prices can also result in a shift of expectation values when uncertainty is included.
+Five statistics of the price at a bus summarise what probabilistic LMP studies report.
+Parameter uncertainty is measured by the sd of each statistic over parameter draws, and the nonlinearity of prices also shifts the mean of the statistic when parameter uncertainty is included.
 
 \evidence
 \begin{itemize}
-  \item LMPs piecewise constant in load variation; uncertainty space divided into constant-price regions.
+  \item LMPs piecewise constant in the load; uncertainty space divided into constant-price regions.
 \item Five statistics: the mean $\E[\lambda]$, the exceedance probability $P(\lambda>c)$ above a threshold $c$, the excess $\E[(\lambda-c)_+]$, the tail mean $T=\E[\lambda\mid\lambda>c]$, and the shedding probability $P(\text{shed})$.
 \item Notation: $\theta_0$ is the fitted parameter vector, and $Q_0$ is a statistic's value at $\theta_0$.
-\item $n^*=\mathrm{Var}(\text{one sample})/\sigma_{\text{dist}}^2$, where $\sigma_{\text{dist}}$ is the sd of the statistic over the parameter uncertainty.
+\item The Texas base is its operating point.
+  The old base is the published texas2k operating point plus a reserve buffer of 4705 MW, and the fast-start base adds the fast-start units of Section~\ref{sec:faststart}.
+\item $\sigma_{\text{dist}}$ is the sd of the statistic over the parameter uncertainty. The sample count $n^*$ built from it is defined in Section~\ref{sec:nstar}.
 \end{itemize}
 
 \todo
 \begin{itemize}
-\item 
+\item The sd is reported as a fraction of the value at $\theta_0$, the value an operator plans with.
 \end{itemize}
 
-\subsection{Estimators}
-\label{sec:methods}
-
-\claim
-Sensitivity to each parameter is estimated by the ``score function'', which measures the derivative of probability density w.r.t. the distribution.
-This works even though the gradients of LMP w.r.t. load are zero almost everywhere.
-
-Internal note: Importance sampling makes $P(\text{shed})$ and $T$ affordable; we use it as a tool and do not claim it as a contribution.
-
-\evidence
-\begin{itemize}
-\item \textbf{Nested sampling} (the reference). Draw parameters, then sample prices for each draw. The nested sd, our estimate of $\sigma_{\text{dist}}$, removes the inner sampling noise.
-\item \textbf{Local interval} (the cheap estimate). Scores at $\theta_0$ give the linear change of the statistic for a typical one-year change $\Delta$ of each parameter group.
-  The local sensitivity $B$ combines these changes in quadrature over the groups.
-  $B$ is a heuristic sensitivity, not an estimate of $\sigma_{\text{dist}}$, and it assumes no shape for the distribution of the statistic.
-\item \textbf{Bounds}. The local interval is formed as $\pm1.645$ times the local sensitivity on a transformed scale $g(Q)$, then mapped back through $g^{-1}$.
-  The sensitivity on that scale is $g'(Q_0)B$.
-  The transform keeps both end points inside the range of the statistic.
-  It is $g=\log(T-c)$ for $T$, $g=\log Q$ for the excess and $\E[\lambda]$, and $g=\mathrm{logit}\,Q$ for probabilities.
-\item \textbf{Score checks}. The 28 models of \path{results/pjm5_risk} agree with exact values within 3.57 se. The mean score check gives the largest $|t|$ of \precap{3.78} on New York (bias) and 1.93 on Texas (tail weight; \path{results/texas2k_nested/mixbus_T_B2000}).
-\item \textbf{Importance sampling for shedding}. A scan from the forecast load places one mixture component per shedding event, mixed with the nominal law.
-  On the current Texas fit, it gives $P(\text{shed})$ = 0.0146 $\pm$ 6.8e-05 with skew-t errors and 0.0308 $\pm$ 0.00015 with Student-t errors (\path{results/texas2k_is_zone/s1619}, 110000 sampling solves each).
-\item \textbf{Inner importance sampling for $T$}. The same mixture is used inside each parameter draw, with a component aimed at $\lambda>c$.
-  After the scan fix of 12-08, the synthetic check gives noise ratios of 1.09 and 1.04 at $R=1000$ inner samples per draw (from the agent report; \path{results/inner_is_validation/summary.md} is still the pre-fix version).
-  An $O(1/R)$ bias of about 7\% remains at $R=100$, and the Richardson correction removes it.
-\end{itemize}
-
-\todo
-\begin{itemize}
-\item \missing{variance ratio against plain sampling on the current Texas fit; the ratios 232.3 $\pm$ 25.9 (New York) and 13.1 $\pm$ 0.1 (Texas) are from the old fit}
-\item \missing{regenerate \path{results/inner_is_validation/summary.md} after the fix}
-\item \missing{say that the proposal does not cover local shedding at low total load on New York}
-\end{itemize}
-
-\subsection{How far the parameters move}
+\subsection{Parameter uncertainty from ISO records}
 \label{sec:drift}
 
 \claim
-Bias, spread, correlation, tail weight and skew each change from year to year by more than fitting noise.
-The tracking error $\Delta$ of each parameter sets the range over which we vary it.
+Each parameter is drawn around its fit with an sd set by how well a forecaster can track it: the within-summer tracker error $\Delta'$ for the bias, the yearly tracking error $\Delta$ for scale, tail weight and skew, and the zone fit's $\chi^2$ for the nugget, which has no tracking record.
+Every $\Delta$ is several standard errors above zero, so each parameter changes from year to year by more than fitting noise.
+The fits stay inside the model's limits, and draws past a limit are clipped.
+On both grids, the bias draws keep the measured correlation between zones.
+Within a zone, the draws on both grids keep two cross-parameter correlations, $\log s$ with $1/\nu$ and bias with $1/\nu$, and no others.
 
 \evidence
 \begin{itemize}
-\item Table~\ref{tab:delta}, from 21 years of NYISO and 9 years of ERCOT forecasts (\path{results/nyiso_*_tracking}, \path{results/ercot_*_tracking}, \path{nyiso_param_table}, \path{ercot_param_table}).
-\item Figure~\ref{fig:tracking} shows the yearly tracking of the parameters on NYISO.
-\item Zone correlation uses a distance model fitted to summer hours 16 to 19, with reduced $\chi^2$ of 4.53 (New York) and 4.63 (Texas). The ranges of $\rho$ and of the nugget $\eta$ (the share of bus variance not shared with other buses) were set wide enough to cover this misfit.
-\item The nugget has no tracking record. It is drawn uniform over its equal-fit range, $\Delta = 0.2656$ on Texas.
-\item The New York nested draws (\path{results/ny_nested/nested_all_T_corr3}) draw two pairs of parameter errors jointly within each zone.
-The pairs are spread ($\log s$) with tail weight ($1/\nu$), and bias with tail weight.
-Their correlations, $-0.458$ for $\log s$ with $1/\nu$ and $-0.203$ for bias with $1/\nu$, are those between the yearly tracking errors, the same quantity as $\Delta$ in Table~\ref{tab:delta}, so they apply to the draws; see \path{results/nyiso_cross_tracking}.
-They apply within a zone only, with no cross-zone terms.
-\item The Texas nested draws are independent across parameter groups.
-A linear check, not a nested run, supports this with 0 OPF solves.
-The check computes the linear sd $B$ of each statistic over the four groups (bias, $\log s$, $1/\nu$ and the correlation parameter $\rho$, group $g$), once with the groups independent and once with the measured correlations.
-On Texas the ratio $B_{\text{corr}}/B_{\text{ind}}$ is $1.05 \pm 0.04$ for the mean price $\E[\lambda_{7293}]$ (\$/MWh) and $1.04 \pm 0.04$ for $P(\text{shed})$.
-On New York it is $0.79 \pm 0.09$ for the mean price at bus 1486 (\$/MWh) and $0.55 \pm 0.16$ for $P(\text{shed})$.
-See \path{results/cross_group_effect}.
+\item \textbf{Ranges.}
+A tracker is a rule that predicts a parameter's later value from earlier data.
+\begin{itemize}
+\item \textbf{Bias.}
+The bias tracker is the seasonal curve of earlier years plus an exponentially weighted average (half-life 14 days) of the recent departures from that curve.
+It predicts the bias of hour $h$ of day D from raw ISO forecast errors (actual minus ISO forecast) observed up to the end of day D-2, a lag of $25+h$ hours.
+The tracker error $\Delta'$ is the sd, in zone-sd units, of the fitted bias of summer hours 16 to 19 minus the tracker prediction within a summer, scored against the bias on the day itself.
+The draws use the per-zone $\Delta'_z$, and Table~\ref{tab:delta} shows their rms.
+The rms is 0.222 over the 11 New York zones (range 0.142 to 0.394) and 0.373 over the 8 Texas zones (range 0.187 to 0.595), against yearly $\Delta$ of 0.2988 and 0.4885 (\path{results/tracker_range/ny/summary.md}, \path{results/tracker_range/tx/summary.md}).
+The paper's question is day-ahead, so the bias range is the error left to a forecaster who tracks the bias through the summer with this tracker.
+The mean tracker prediction matches the fitted bias within 0.13 zone sd in every zone, so the bias is centred at its fitted value.
+In a draw, the bias of zone $z$ is $b_z = \theta_0 + \Delta'_z L e$, where $e$ is a standard normal vector and $L$ is a Cholesky factor of the measured zone correlation $C$ of the raw ISO forecast errors.
+\item \textbf{Spread, tail weight and skew.}
+The yearly tracking error $\Delta$ of a parameter is the sd over the test years of the tracker prediction minus the later fit, with the fitting noise removed.
+\begin{itemize}
+\item $\Delta^2 = (\text{mean over test years of the squared tracking error}) - (\text{noise variance of the later fit}) + 2\sum_k w(k)\gamma(k)$.
+Here $w(k)$ is the tracker's weight on the data $k$ days back and $\gamma(k)$ is the autocovariance of the later fit's noise at lag $k$.
+The last term removes the covariance between the later fit's noise and the noise of the recent inputs the tracker averages.
+\item The trackers are exponentially weighted averages of earlier values, with half-life 60 days for $\log s$ (taken block by block) and 365 days for $g$.
+For $1/\nu$ (half-life 365 days) and the correlation (90 days), the average is of the departures from a seasonal curve of earlier years.
+All were chosen on the NYISO record and are used on both grids.
+Trackers chosen on the ERCOT record alone give $0.208 \pm 0.026$ for $\log s$ and $0.038 \pm 0.005$ for $g$, each within one standard error of the table values 0.2039 and 0.04164 (\path{results/texas2k_nested/strata_A_ml/summary.md}).
+\item The tracked fit is the fit to the error of the tracked forecast, that is, the raw ISO forecast error corrected by the tracker.
+In a draw, the centre of $\log s$, $1/\nu$ and $g$ is the fit plus the shift (tracked fit minus raw fit), and the sd is $\Delta$ (\path{results/ny_nested/strata_A_ml_tracker/summary.md}).
+On New York the $\log s$ shifts are 0.012 to 0.082 across zones.
+The correlation and the other $\Delta$ stay yearly.
+\item The Texas run under this law is not finished; its law is set in \path{experiments/nested.py} (\texttt{--theta-law tracker}).
+\end{itemize}
+\item \textbf{Nugget.}
+The nugget $\eta$ is the share of bus error variance not shared with other buses.
+The reduced $\chi^2$ of a fit is its $\chi^2$ divided by the degrees of freedom, so a value of 1 means the model misses the data by the amount of noise expected.
+The nugget range is the set of values for which the zone fit's $\chi^2$, divided by its reduced $\chi^2$, rises by at most 1.
+The draw is uniform on $[0.01, 0.3]$ on New York and $[0.01, 0.93]$ on Texas.
+The sd of the uniform draw is 0.0837 on New York and 0.2656 on Texas, $(\text{hi}-\text{lo})/\sqrt{12}$.
+\end{itemize}
+\item \textbf{Size of the yearly change.}
+Table~\ref{tab:delta} gives each $\Delta$ with its bootstrap standard error (\path{results/nyiso_param_table/summary.md}, \path{results/ercot_param_table/summary.md}).
+\begin{itemize}
+\item The ratio $\Delta$ over standard error is between 7.5 and 14.2 on New York and between 6.4 and 22.2 on Texas, computed from the table values.
+\item The New York $\Delta$ rest on 18 test years (2008 to 2025) and the Texas $\Delta$ on 6 (2020 to 2025).
+\item Figure~\ref{fig:tracking} shows the yearly estimates behind each $\Delta$; they vary around $\Delta$ from year to year.
+The bias panel shows the yearly $\Delta$; the bias draws use the smaller within-summer $\Delta'$, which is not drawn.
+\end{itemize}
+\item \textbf{Limits of the model.}
+The skew-$t$ requires $|g| < 2/\nu$ and $1/\nu < 1/2$, the edge beyond which the variance is infinite.
+\begin{itemize}
+\item The joint maximum likelihood zone fits, which fit all parameters of a zone together on summer hours 16 to 19 with all season-years pooled, hit no bound.
+The largest $|g|$ is 20\% of its limit on New York and 36\% on Texas, and the largest $1/\nu$ is well below $1/2$ (\path{results/tailfront_fits}).
+\item The yearly fits of single cells (\path{results/*_params/skew_years.parquet}) do reach an edge.
+A cell is the errors of one zone in one 4-hour block of one season-year.
+The skew edge $|g| = 2/\nu$ is reached in 70 of 924 New York cells and 19 of 288 Texas cells, and the infinite-variance edge in 4 New York cells and no Texas cells.
+The tracking autocorrelation drops these cells, so that $\Delta$ is not driven by fits at an edge.
+\end{itemize}
+\item \textbf{Correlations.}
+\begin{itemize}
+\item The bias errors are correlated across zones on both grids, with $\mathrm{Cov}(b_z, b_{z'}) = \Delta'_z \Delta'_{z'} C_{zz'}$ (\path{results/ny_nested/strata_A_ml/summary.md}, \path{results/texas2k_nested/strata_A_ml/summary.md}).
+\item The bus correlation comes from a distance model fitted to the observed zone-pair correlations in summer hours 16 to 19.
+Its reduced $\chi^2$ is 4.53 on New York and 4.63 on Texas.
+\item The correlation $\rho$ is the correlation between the errors of two zones, entering as its Fisher $z$, the inverse hyperbolic tangent of the correlation.
+A draw changes the zone-mean $z$ by a normal amount with sd $\Delta_z$, the mean over 55 zone pairs on New York and 28 on Texas, and the correlation model shifts to match.
+The yearly sd $\Delta$ of the per-pair Fisher $z$ (the range of $z$ across years) is 0.113 on New York and 0.124 on Texas (Fisher $z$ units).
+The rms misfit of the fitted distance model, after removing sampling noise, is about 0.048 on New York and 0.042 on Texas (correlation units), so $\Delta$ is about twice the misfit.
+A one-sd draw of $\Delta_z$ shifts the mean correlation by 0.062 on New York and 0.028 on Texas (correlation units), against the misfits 0.048 and 0.042.
+This comparison is indicative only, because the misfit residual is not the same quantity as $\Delta$ (\path{results/nyiso_spread_tracking}, \path{results/ercot_spread_tracking}).
+\item Both grids draw two pairs of cross-parameter errors jointly within each zone, and no pair across zones (New York: \path{results/ny_nested/nested_all_T_corr3}).
+The pairs are scale ($\log s$) with tail weight ($1/\nu$), and bias with tail weight.
+Each grid uses its own correlations, measured between the tracking errors against the mean of the daily parameter over the following 30 days (\path{results/nyiso_cross_tracking}, \path{results/ercot_cross_tracking}).
+The correlation of $\log s$ with $1/\nu$ is $-0.458 \pm 0.10$ on New York and $-0.376 \pm 0.13$ on Texas.
+The correlation of bias with $1/\nu$ is $-0.203 \pm 0.09$ on New York and $+0.101 \pm 0.10$ on Texas, so the sign differs between the grids.
+\end{itemize}
+\item \textbf{Long record, remaining uncertainty.}
+The tracked model uses the full record, and the parameter uncertainty remains because the distribution drifts.
+The check below asks whether more years improve the fit and whether tracking the drift does.
+The tracked model takes cell shapes and tails from earlier years and adds a daily update of the level and scale of the error distribution, so its gain comes from that update, not from discarding data.
+\begin{itemize}
+\item The score is the mean log predictive density per zone-hour on held-out years, paired by test year (New York 16 test years, 2010 to 2025; Texas 4) (\path{results/nyiso_forecast_gas/summary.md}, \path{results/ercot_forecast_gas/summary.md}, \path{results/nyiso_forecast_skill/summary.md}, \path{results/ercot_forecast_skill/summary.md}).
+\item Relative to last year's cells, averaging the cells over the last 3 years changes the score by $+0.02 \pm 0.01$ on New York (better in 9 of 16 years) and $-0.03 \pm 0.02$ on Texas.
+\item Relative to last year's cells, the mean of all past years' cells changes it by $-0.01 \pm 0.02$ on New York and $-0.05 \pm 0.02$ on Texas, with last year better by $0.047 \pm 0.017$ on Texas.
+\item Relative to the 3-year cells, adding within-summer tracking gains $+0.09 \pm 0.01$ on New York and $+0.22 \pm 0.03$ on Texas, better in every test year.
+\item A static distribution fitted to all prior years (zero mean, one sd per zone, Student-$t$ tail) loses to the tracker by $0.40 \pm 0.02$ on New York and $0.29 \pm 0.02$ on Texas, in every year.
+The static distribution also lacks cells and bias, so not all of the $0.40$ (New York) and $0.29$ (Texas) is drift.
+\end{itemize}
 \end{itemize}
 
 \begin{table}[ht]
 \centering
-\caption{Yearly change $\Delta$ of each parameter (zone model, summer hours 16 to 19).}
+\caption[Held-out comparison of forecast-error models]{Difference in mean log predictive density per zone-hour (positive favours the first model), with se over test years and the number of test years in which it is better (\path{results/*_forecast_holdout}, \path{*_forecast_pooling}, \path{*_forecast_gas}, \path{*_forecast_skill}). Tracking is the variant that adds a harmonic daily curve and an exponentially weighted moving average with a 14-day half-life.}
+\label{tab:longrecord}
+\begin{tabular}{lcc}
+\hline
+Comparison & New York (16 years) & Texas (4 years) \\
+\hline
+3-year cells vs last-year cells & $+0.022 \pm 0.012$ (9) & $-0.028 \pm 0.016$ (0) \\
+All-years cells vs last-year cells & $-0.011 \pm 0.022$ (7) & $-0.047 \pm 0.017$ (0) \\
+Tracking vs 3-year cells & $+0.086 \pm 0.014$ (16) & $+0.216 \pm 0.030$ (4) \\
+Tracking vs one static distribution & $+0.404 \pm 0.016$ (16) & $+0.286 \pm 0.016$ (4) \\
+\hline
+\end{tabular}
+\end{table}
+
+
+\begin{table}[ht]
+\centering
+\caption{Yearly change $\Delta$ (sd of the yearly tracking error) of each parameter, with bootstrap se in parentheses (zone model, summer hours 16 to 19). The bias row also gives the within-summer tracker error $\Delta'$ (the rms over zones of the per-zone values) used for the bias draws, and units are as in the parameter column.}
 \label{tab:delta}
 \begin{tabular}{lcc}
 \toprule
 parameter & New York & Texas \\
 \midrule
-bias (zone sd units) & 0.2988 & 0.4885 \\
-spread ($\log s$ per zone) & 0.1793 & 0.2039 \\
-correlation (Fisher $z$ per pair) & 0.1126 & 0.1237 \\
-tail weight ($1/\nu$ per zone) & 0.06011 & 0.06965 \\
-skew ($g$ per zone) & 0.02391 & 0.04164 \\
+bias, tracker error $\Delta'$ (zone sd units, rms over zones) & 0.222 & 0.373 \\
+bias, yearly $\Delta$ (zone sd units) & 0.2988 (0.021) & 0.4885 (0.022) \\
+scale ($\log s$ per zone) & 0.1793 (0.014) & 0.2039 (0.025) \\
+correlation (Fisher $z$ per pair) & 0.1126 (0.009) & 0.1237 (0.007) \\
+tail weight ($1/\nu$ per zone) & 0.06011 (0.008) & 0.06965 (0.008) \\
+skew ($g$ per zone) & 0.02391 (0.003) & 0.04164 (0.0065) \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \begin{figure}[ht]
 \centering
-\includegraphics[width=0.7\linewidth]{tracking_year.pdf}
-\caption{Year-to-year tracking of the NYISO error parameters.}
+\includegraphics{tracking_year.pdf}
+\caption{Yearly estimate of each error-model parameter's change $\Delta$ for each grid, with $\Delta$ over all test years (Table~\ref{tab:delta}) dashed and its $\pm 1$ se shaded.
+Each point applies the $\Delta^2$ formula to one test year, and a negative estimate is plotted as $-\sqrt{|\cdot|}$.}
 \label{fig:tracking}
 \end{figure}
 
 \todo
 \begin{itemize}
-\item \missing{redraw \texttt{tracking\_year.pdf} at its final size}
-\item \missing{ERCOT has only 8 year pairs; skew-t fits pinned at maximum skew; 4 NYISO cells at the infinite variance edge}
-\item \missing{summer-peak tail values $1/\nu$ (the earlier 0.101 and 0.160 match no fit in the summaries); keep only if the paper discusses peak hours}
+\item Edge cells are cells whose fitted skew-t shape sits at the edge of the valid parameter space, either where one tail parameter diverges ($2/\nu-|g|\to0$) or where the variance becomes infinite.
+  At an edge the influence of each hour on the fit is undefined (\path{experiments/skew_years.py}).
+  $\Delta_g$ is the yearly range of the skew parameter $g$.
+  Edge cells enter only the autocorrelation time estimate (the pooled autocorrelation and the mean days per cell, \path{experiments/skew_years.py}), which leaves them out.
+  $\Delta_g$ is computed from the daily influence at $\theta_0$ (\path{experiments/shape_tracking.py}), so dropping edge cells does not change it.
 \end{itemize}
 
+\subsection{Propagation}
+\label{sec:methods}
+
+\claim
+The nested estimator is the reference: it draws parameters (outer draws) and then samples prices for each draw (inner samples), with inner importance sampling for the rare statistics $P(\text{shed})$ and $T$.
+This outer and inner design is borrowed from the input-uncertainty literature in simulation \cite{zouaoui2003}; we do not claim it as new.
+The local sensitivity $B$ from the score function is a cheap screen, not an interval.
+
+Internal note: Importance sampling makes $P(\text{shed})$ and $T$ affordable; we use it as a tool and do not claim it as a contribution.
+
+\evidence
+\begin{itemize}
+\item \textbf{Nested sampling} (the reference). Draw parameters, then sample prices for each draw. The nested sd, our estimate of $\sigma_{\text{dist}}$, is the square root of the difference between the variance over parameter draws and the inner sampling variance.
+\item \textbf{Local sensitivity} (the cheap estimate). The score function is the derivative of the probability density with respect to a parameter.
+  It gives the sensitivity to each parameter even though the gradients of LMP with respect to load are zero almost everywhere.
+  Scores at $\theta_0$ give the linear change of the statistic for a typical one-year change $\Delta$ of each parameter group.
+  The local sensitivity $B$ combines these changes in quadrature over the groups.
+  $B$ is a heuristic sensitivity, not an estimate of $\sigma_{\text{dist}}$.
+  $B$ does not assume a shape for the distribution of the statistic.
+  It comes from the samples at $\theta_0$ with no extra solves.
+  $B$ is meant to flag an effect larger than the sampling error.
+  $B$ attributes the effect to the parameter groups (bias, scale, tail, correlation, bus noise).
+  Only nesting gives the size of the effect, meaning the change in the statistic over the parameter uncertainty, and the mean shift.
+\item \textbf{Effect of the correlations on $B$}. This check compares $B$ with and without the cross-parameter correlations, with no OPF solves.
+  It computes $B$ of each statistic over four groups (bias, $\log s$, $1/\nu$ and the skew $g$), once with the measured correlations of the grid ($B_{\text{corr}}$) and once with them set to zero ($B_{\text{ind}}$).
+  It leaves out the correlation parameter $\rho$ and the nugget, which has no tracking record.
+  $B_{\text{corr}}$ uses all five measured pair correlations (bias with $\log s$, bias with $1/\nu$, $\log s$ with $1/\nu$, bias with $g$ and $\log s$ with $g$).
+  The nested draws keep only the pairs $\log s$ with $1/\nu$ and bias with $1/\nu$.
+  On New York the ratio $B_{\text{corr}}/B_{\text{ind}}$ is $0.968 \pm 0.025$ for the mean price at bus 1486, $0.917 \pm 0.041$ for $T$ at bus 1486 and $0.554 \pm 0.168$ for $P(\text{shed})$ (\path{results/cross_group_effect_strata_A_ml_inner_tracker_scarcity_iso}).
+  The measured pair correlations are $r = 0.048$ (bias with $\log s$), $-0.203$ (bias with $1/\nu$) and $-0.458$ ($\log s$ with $1/\nu$).
+  The correlations therefore leave $B$ of the mean price almost unchanged on New York and lower $B$ of $P(\text{shed})$.
+  On Texas the ratio is $1.056 \pm 0.046$ for the mean price at bus 7049 and $1.137 \pm 0.148$ for $T$ at bus 7049, then $1.057 \pm 0.051$ for the mean price at bus 7293 and $1.052 \pm 0.046$ for $T$ at bus 7293, and $1.271 \pm 0.530$ for $P(\text{shed})$ (one value per grid, at bus 7293; \path{results/cross_group_effect_strata_A_ml_inner_tracker_scarcity_iso_fs6000}).
+  The measured pair correlations are $r = 0.209$ (bias with $\log s$) and $-0.376$ ($\log s$ with $1/\nu$).
+  The correlations therefore barely change $B$ of the mean price on Texas, and the $P(\text{shed})$ ratio is within its se of 1.
+\item \textbf{Score checks}. The 28 models of \path{results/pjm5_risk} agree with exact values within 3.57 se. The mean of each score function over the samples at $\theta_0$ should be zero, and the largest absolute z-score (the mean divided by its se) is 3.77 on New York (bias; \path{results/ny_nested/strata_A_ml_inner_tracker_scarcity_iso}) and 1.87 on Texas (tail weight; \path{results/texas2k_nested/strata_A_ml_inner_tracker_scarcity_iso_fs6000}).
+\item \textbf{Importance sampling for shedding}. A scan from the forecast load places one mixture component per shedding event, mixed with the nominal law.
+  The runs use the reserve-curve model with skew-$t$ errors at the fitted parameters and 100000 solves each (\path{results/ny_is_zone/ml_scarcity_iso}, seed 20261908; \path{results/texas2k_is_zone/ml_scarcity_iso_fs6000}, seed 20261958).
+  Table~\ref{tab:isratio} gives their $P(\text{shed})$.
+\item \textbf{Inner importance sampling for $T$}. The same mixture is used inside each parameter draw, with a component aimed at $\lambda>c$.
+  In a synthetic two-bus Gaussian check at a fixed parameter value, the noise ratio is the variance of $T$ over repeated inner samples divided by the mean of the estimated inner noise variance, so 1 means the noise estimate is unbiased.
+  It is 1.092 for bus A and 1.036 for bus B at $R=1000$ inner samples per draw (\path{results/inner_is_validation/summary.md}).
+  At $R=100$ the ratios are 1.53 and 1.34.
+  The plain (delta method) estimate of the inner noise of $T$ understates its variance by about 35\% (bus A) and 25\% (bus B) at $R=100$, and by about 8\% and 3.5\% at $R=1000$ (one minus the inverse of the ratio), consistent with an $O(1/R)$ bias inferred from the two sizes.
+  The production runs therefore use a 10-group jackknife of the tail mean, which removes the $O(1/R)$ ratio bias of $T$ and gives its inner noise variance from the leave-one-group-out estimates (\path{lmpsens/nested.py}, \texttt{jackknife\_tail}).
+\item \textbf{Jackknife against seed variance.}
+  The jackknife noise variance matches the seed variance at the production inner size (\path{results/inner_is_validation/summary.md}).
+  The test is the two-bus Gaussian one, with 8 parameter values and 1000 seeds each.
+  The seed variance of $T$ divided by the mean 10-group jackknife variance is 0.98 $\pm$ 0.02 (bus A) and 1.00 $\pm$ 0.02 (bus B) at $R=1000$.
+  The production inner size is about 950 to 1450.
+  At $R=100$ the ratios are 0.73 $\pm$ 0.03 and 0.75 $\pm$ 0.02, so the jackknife overstates the noise there, which is conservative.
+\item \textbf{Variance ratio against plain sampling.}
+  The ratio per sample is $p(1-p)/(N\,\mathrm{se}^2)$ for the zone-mixture importance sampling with $N=100000$ samples, and it says how many times fewer samples than plain sampling give the same se.
+  It is the square of the factor by which the se is smaller than the plain se.
+  The ratio at equal total solves also counts the scan solves that build the proposal (7535 on New York, 5838 on Texas).
+  Table~\ref{tab:isratio} gives both ratios for the target $P(\text{shed})$ on the reserve-curve runs, and they are above 370 for the skew-$t$ on both grids.
+  The variance ratio is lowest for the Texas Student-$t$, because its proposal is built from a skew-$t$ scan and the Student-$t$ right tail is much heavier (COAST $\nu=2.96$).
+  The numbers are in \path{results/outline_fill_1219/summary.md}, section 14.
+\item \textbf{Student-$t$ error model.}
+  It is a symmetric alternative to the skew-$t$, fitted by maximum likelihood to the same data and standardised to the fit's mean and sd.
+  It gives a higher $P(\text{shed})$ than the skew-$t$, by a factor 3.3 on New York and 27 on Texas.
+  The Student-$t$ has a heavier right tail than the skew-$t$, and shedding comes from the right tail (load is the forecast plus the error).
+  At Texas zone COAST the standardised 0.999 and 0.9999 quantiles are 6.93 and 15.0 for the Student-$t$ and 2.60 and 3.68 for the skew-$t$.
+  The Student-$t$ fits worse, with a lower log-likelihood in every zone (ERCOT COAST $-4450$ against $-4294$ for the skew-$t$), so it is a worse-fitting alternative model, not a robustness interval.
+  On New York a plain Student-$t$ run (150000 solves, 236 shed samples, seed 777) gives $0.00157\pm0.00010$, which agrees with the importance sampling value within 0.4 se.
+  There is no independent plain check on Texas.
+\end{itemize}
+
+\begin{table}[ht]
+\centering
+\caption{$P(\text{shed})$ by error model with the importance sampling variance ratio, per sample and at equal total solves.}
+\label{tab:isratio}
+\begin{tabular}{llccc}
+\toprule
+grid & error model & $P(\text{shed})$ & ratio per sample & ratio at equal solves \\
+\midrule
+New York & skew-$t$ & 0.0004656 $\pm$ 3.4e-06 & 403 & 374 \\
+ & Student-$t$ & 0.001539 $\pm$ 1.2e-05 & 107 & 99 \\
+Texas & skew-$t$ & 0.000162 $\pm$ 1.2e-06 & 1125 & 1063 \\
+ & Student-$t$ & 0.004376 $\pm$ 7.1e-05 & 8.6 & 8.1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 %==========================================================
-\section{The New York and Texas grids}
+\section{Grids and price formation}
 \label{sec:grids}
+
+\subsection{The two grids}
+\label{sec:twogrids}
 
 \claim
 Two synthetic grids with skew-t errors fitted to summer hours 16 to 19 serve as scenarios that demonstrate the method; they are not ISO clearing models.
 
 \evidence
 \begin{itemize}
-\item New York: 1446 loaded buses in 11 zones, VOLL 2000 \$/MWh, forecast LMP 32.32 \$/MWh at bus 1486. Price buses 1486, 1493, 651, 818.
-\item Texas (texas2k): 1165 loaded buses in 8 zones, VOLL 5000 \$/MWh, forecast LMP 183.55 \$/MWh at bus 7293. Price buses 7293, 7049, 7337, 6320. One skew-t shape per zone.
-\item Spill price 30 \$/MWh on both. ERCOT's high system-wide offer cap is 5000 \$/MWh (16 TAC \S 25.509; checked from search snippets only).
-\item Every statistic uses $\min(\lambda,\text{VOLL})$. At a shedding bus every optimal dual is at least VOLL, so the capped price is unique. Raw Texas prices reach 10072 to 11016 \$/MWh.
-\item New York downstate error (NYC plus LONGIL), model then data. 99th percentile 1418 against 1537 MW, 99.9th percentile 2004 against 1968 MW, skewness $-0.3157$ against $-0.5527$ (\path{results/ny_bootstrap}).
+\item New York: 1446 loaded buses in 11 zones, forecast LMP 32.32 \$/MWh at bus 1486. The price buses, the four buses whose prices are reported, are 1486, 1493, 651 and 818.
+\item Texas (texas2k): 1165 loaded buses in 8 zones, forecast LMP 35.20 \$/MWh at bus 7049 and 183.55 \$/MWh at bus 7293. The price buses are 7049, 7293, 7337 and 6320. There is one skew-t shape per zone.
+\item The value of lost load (VOLL) is the price of shed load: 2000 \$/MWh on New York and 5000 \$/MWh on Texas.
+\item The Texas operating point is the published texas2k operating point with the 6 GW fast-start base of Section~\ref{sec:faststart} (run name \texttt{fs6000}); New York has no fast-start units.
+  Every grid result in this outline uses the reserve curve of Section~\ref{sec:reservecurve}.
+\item The skew-$t$ zone fits are joint maximum likelihood fits of all parameters of a zone together.
+  They use summer hours 16 to 19 with all season-years pooled, and the raw ISO forecast errors (actual minus ISO forecast) are standardised within each cell, one zone in one season-year (\path{results/tailfront_fits}).
+  The tail weight $1/\nu$ has median 0.098 over the 11 New York zones (range 0.045 to 0.137) and 0.186 over the 8 Texas zones (range 0.030 to 0.271).
+\item Spill is relief load that absorbs over-generation, the mirror image of shedding. Its price is 30 \$/MWh on both grids.
+\item ERCOT's high system-wide offer cap is 5000 \$/MWh (16 TAC \S 25.509; checked from search snippets only).
+\item Every statistic uses $\min(\lambda,\text{VOLL})$.
+  At a shedding bus every optimal dual is at least VOLL, so the capped price is unique.
+  Raw Texas prices reach 10072 to 11016 \$/MWh.
+\item New York downstate error (NYC plus LONGIL), model then data.
+  The 99th percentile is 1440 MW in the model and 1537 MW in the data, and the 99.9th percentile is 2071 MW in the model and 1968 MW in the data.
+  The skewness is $-0.3026$ in the model and $-0.5527$ in the data, both unitless (\path{results/ny_bootstrap_scarcity_iso}).
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{draft_map.pdf}
+\caption{Bus locations of the New York and Texas cases (grey) with the four price buses of each grid marked.}
+\label{fig:map}
+\end{figure}
+
+\paragraph{Price level against ERCOT.}
+The model price level at Texas bus 7049 is close to that of ERCOT real-time prices, and at bus 7293 it is not.
+\begin{itemize}
+\item ERCOT 2025 real-time prices for June to September, hours ending 16 to 19 (\path{data/ERCOT_history/prices_2025.parquet}): the hub bus average has mean 37.9, median 29.3 and 99th percentile 138.1\,\$/MWh, and the load-zone means run from 32.6 to 58.3\,\$/MWh (LZ\_AEN highest).
+\item At bus 7049 the expected price at $\theta_0$ is 36.76 $\pm$ 0.21\,\$/MWh, against a forecast-load LMP of 35.20\,\$/MWh (ERCOT hub mean 37.9).
+\item At bus 7293 it is 196.1 $\pm$ 0.23\,\$/MWh at $\theta_0$, against a forecast-load LMP of 183.5\,\$/MWh.
+  The level comes from the synthetic grid at that bus, not from scarcity, and ERCOT data show no such level, so the price level at 7293 is not validated against ERCOT; the effect of distribution uncertainty on the price still applies there.
+\item Both buses stay in the results.
+  The effect of distribution uncertainty on the price applies at both buses.
+  The claims of this paper concern the spread relative to the price and the sample counts, not the price level.
+\end{itemize}
+
+\subsection{Cap and VOLL bounds}
+% bounds around the primary treatment, the reserve curve (decision of the coordinator, 12-18)
+\label{sec:capvoll}
+
+\claim
+Capping the reserve-curve prices at a moderate level shows how much of the price uncertainty comes from the scarcity premium above that level.
+The cap at the value of lost load (VOLL) leaves the reserve-curve prices unchanged, so the VOLL cap is the primary treatment.
+
+\evidence
+\begin{itemize}
+\item Moderate cap: 1000\,\$/MWh on both grids, just above the range New York bus 1486 reaches without shedding (about 967\,\$/MWh) and well above that of Texas buses 7049 (about 148\,\$/MWh) and 7293 (about 399\,\$/MWh).
+  The 99.9th percentile of the prices of samples without shedding at $\theta_0$ is 967.19 $\pm$ 0.05\,\$/MWh at New York bus 1486.
+  This is a price atom, the same price in many samples.
+  At Texas bus 7049 the 99.9th percentile is 148.34 $\pm$ 25.37\,\$/MWh, and at bus 7293 it is 398.98 $\pm$ 71.37\,\$/MWh.
+  The Texas se comes from 300 resamples, and it is large because prices move in discrete steps.
+\item VOLL, defined above: 5000\,\$/MWh on Texas and 2000\,\$/MWh on New York.
+\item Both levels are applied as $\min(\lambda,\text{cap})$ to every sample of the reserve-curve runs, with the cap sweeps in \path{results/cap_sweep/ny_strata_A_ml_inner_tracker_scarcity_iso} and \path{results/cap_sweep/texas2k_strata_A_ml_inner_tracker_scarcity_iso_fs6000}.
+\item Mean price $Q_0$ at $\theta_0$ and nested mean over 2000 outer draws, in \$/MWh:
+  New York at cap 1000, 57.51 $\pm$ 0.38 and 61.74 $\pm$ 0.26; at VOLL, 58.28 $\pm$ 0.41 and 62.82 $\pm$ 0.27.
+  Texas bus 7049 at VOLL, 36.76 $\pm$ 0.21 and 42.39 $\pm$ 0.21 \missing{7049: needs a TX rerun recording inner prices at 7049, for the cap 1000 values}.
+  Texas bus 7293 at cap 1000, 195.3 $\pm$ 0.13 and 197.6 $\pm$ 0.16; at VOLL, 196.1 $\pm$ 0.23 and 201.8 $\pm$ 0.26.
+  At Texas bus 7293 the scarcity premium above 1000\,\$/MWh adds little at $\theta_0$ (about 0.8\,\$/MWh) but 4.2\,\$/MWh to the nested mean.
+\end{itemize}
+
+\subsection{Reserve curve}
+\label{sec:reservecurve}
+
+\claim
+A stepped reserve demand curve, co-optimised with energy, is the primary price formation rule: a scarcity premium that rises as reserves fall, as ISOs price it.
+The cap and VOLL bounds lie below and above it.
+A stepped line overload penalty plays the same role for transmission.
+
+\evidence
+\begin{itemize}
+\item The curve is ERCOT ORDC-style on Texas and follows the NYISO shortage steps on New York.
+  The step values are in \path{notes/scarcity_values.md}; some are interpolated or unconfirmed there.
+\item Sources (all in \path{notes/scarcity_values.md}):
+  Texas reserve curve, ERCOT 2026 Biennial Report on ORDC and ASDC, pp.~49--56 (3000\,MW minimum at VOLL, 20 and 10\,\$/MWh floors; the 100 and 1000 steps are our interpolation of its normal-CDF shape).
+  Texas line penalty, ERCOT Nodal Protocol Section 22 Attachment P, sec.~3.5 (base case cap 5251\,\$/MW).
+  New York reserve curve, NYISO Market Services Tariff Rate Schedule 3, sec.~15.4.7, 30-minute NYCA curve (nine steps from 40 to 750, merged here to five).
+  New York line penalty, NYISO graduated transmission demand curve as reported in the 2024 State of the Market report, p.~46 (not yet checked against the tariff).
+\item Shortage frequency at $\theta_0$: the reserve price is positive in 1893 of 100000 samples on Texas (1.9\%) and 7961 of 100000 on New York (8.0\%) (nested summaries of both grids).
+\item The top steps of the line penalty sit above VOLL: 5251\,\$/MW against 5000\,\$/MWh on Texas, and 2500 and 4000\,\$/MW against 2000\,\$/MWh on New York.
+  The linear program therefore sheds load rather than overload a line.
+\item On New York a price can exceed VOLL, because a line overload is priced at a step above VOLL.
+  The statistics still use $\min(\lambda,\text{VOLL})$.
 \end{itemize}
 
 \todo
 \begin{itemize}
-\item \missing{Texas price level: $\E[\lambda_{7293}]$ = 268 \$/MWh at $\theta_0$ while the 99th percentile of the real-time SPP hub average over all hours of 2025 is \unchecked{142 \$/MWh}; discuss}
-\item \missing{describe the texas2k operating point: the published texas2k operating point plus a reserve buffer of 4705 MW}
-\item \missing{one figure of the two grids with the price buses}
+\item Paper text: one or two sentences saying the steps approximate the ISO curves, with citations; the step tables go to an appendix. The steps are not refined further (decision 12-18: the cap and VOLL bounds bracket any reasonable curve).
+\item Texas line limits are described as hard limits (penalty 5251 above VOLL, so the model sheds before overloading); New York lines may exceed limits at a stepped penalty. One sentence; no security constraints, stated in the limitations.
+\end{itemize}
+
+\subsection{Texas fast-start units}
+\label{sec:faststart}
+
+\claim
+Letting offline gas units start within the hour gives Texas a reserve price that is positive about as often as ERCOT's scarcity adder was in summer evenings.
+
+\evidence
+\begin{itemize}
+\item The next 6 GW of offline gas units in cost order can start within the hour.
+  Each unit's cost is its average cost, but at least that of the most expensive unit dispatched at the forecast load.
+  The 6 GW was chosen so that the model has a positive reserve price as often as ERCOT had a nonzero scarcity adder in summer evenings of 2024--25.
+  The scarcity adder is the ERCOT price component that rises as reserves fall.
+\item In ERCOT summer hours ending 17 to 20 (4 to 8 pm), the hourly mean adder was above 1\,\$/MWh in 3.1\% of hours in 2024 and 0.2\% in 2025.
+  The model has a positive reserve price in 1.9\% of samples at $\theta_0$, between these two shares.
+\item With the fast-start units and the reserve curve, load shedding at $\theta_0$ is 0.02\% of samples (0.0002 $\pm$ 4.5e-05), against 1.8\% on the old base without them.
+\item The 6 GW of fast-start gas units represent all capacity that can start within the hour, batteries included.
+  New York has no fast-start units in the model.
+\end{itemize}
+
+\todo
+\begin{itemize}
+\item The ERCOT adder shares (summer hours ending 17 to 20 with hourly mean RTORPA above 1\,\$/MWh: 3.07\% in 2024, 15 of 488 hours; 0.20\% in 2025, 1 of 488) come from \path{data_prep/ercot_adder_shares.py}.
+  The shedding rates are the $P(\text{shed})$ rows of \path{results/texas2k_nested/strata_A_ml_inner_tracker/summary.md} (0.0181, no fast-start) and \path{results/texas2k_nested/strata_A_ml_inner_tracker_scarcity_iso_fs6000/summary.md} (0.0002, reserve curve with 6 GW fast-start).
+\end{itemize}
+
+\subsection{Local and system-wide shedding}
+\label{sec:shedsplit}
+
+\claim
+Part of the expected shed is system-wide, in samples with total load above total generation capacity, and the rest is local, in all other shedding samples.
+The system-wide share is larger on New York than on Texas.
+
+\evidence
+\begin{itemize}
+\item Expected shed over the nested draws, in MW (derived shares are the system-wide value divided by the total):
+  New York 0.3212 $\pm$ 0.0083 in total, 0.1218 $\pm$ 0.0036 system-wide and 0.1994 $\pm$ 0.0052 local, so the system-wide share is about 38\% (\path{results/shed_split/ny_strata_A_ml_inner_tracker_scarcity_iso}; capacity 34224 MW against forecast load 29800 MW).
+  Texas 0.5792 $\pm$ 0.024 in total, 0.1349 $\pm$ 0.0078 system-wide and 0.4443 $\pm$ 0.017 local, so the system-wide share is about 23\% (\path{results/shed_split/texas2k_strata_A_ml_inner_tracker_scarcity_iso_fs6000}; capacity 96669 MW against forecast load 85759 MW).
+\item At $\theta_0$ on Texas all shedding is local (expected shed 0.05498 $\pm$ 0.018 MW, system-wide 0); on New York it is 0.163 $\pm$ 0.032 MW in total, of which 0.04752 $\pm$ 0.02 is system-wide.
+\item The probability of any shed over the nested draws is 0.0007988 $\pm$ 1.7e-05 on New York and 0.0009454 $\pm$ 3.2e-05 on Texas.
 \end{itemize}
 
 %==========================================================
-\section{Intervals on price statistics}
+\section{Results}
 \label{sec:results}
 
-\subsection{Parameter drift: nested and local intervals}
+\subsection{Spread against price}
+\label{sec:spread}
+
+\claim
+The sd of the mean price over parameter draws, as a share of its value at $\theta_0$, depends on the bus more than on the grid.
+On Texas at VOLL it is 35.3\% $\pm$ 1.6\% at bus 7049 (nested sd 12.97 against 36.76\,\$/MWh at $\theta_0$) and 7.3\% at bus 7293.
+At Texas bus 7293 the prices above the moderate cap of 1000\,\$/MWh roughly double the share, from 3.7\% to 7.3\%.
+On New York, nearly all of it comes from prices below that cap, with 27.7\% $\pm$ 0.5\% at the cap against 29.0\% at VOLL.
+
+\evidence
+\begin{itemize}
+\item The share is the sd of the mean price over parameter draws divided by the mean price at $\theta_0$.
+  Table~\ref{tab:spread} gives it from the cap sweeps of the reserve-curve runs (\path{results/cap_sweep}), as $\sigma_{\text{dist}}/Q_0$ of 15.93/57.51 and 16.92/58.28 on New York bus 1486, and 7.251/195.3 and 14.33/196.1 on Texas bus 7293.
+  The Texas bus 7049 share at VOLL is 12.97/36.76.
+\end{itemize}
+
+\begin{table}[ht]
+\centering
+\caption{Sd over parameter draws of the mean price, as a share of its value at $\theta_0$, by price formation treatment, at Texas buses 7049 and 7293 and New York bus 1486.}
+\label{tab:spread}
+\begin{tabular}{lcc}
+\toprule
+grid & moderate cap & VOLL cap (reserve curve) \\
+\midrule
+Texas, bus 7049 & --- & 35.3\% $\pm$ 1.6\% \\
+Texas, bus 7293 & 3.7\% & 7.3\% \\
+New York, bus 1486 & 27.7\% $\pm$ 0.5\% & 29.0\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\missing{7049: needs a TX rerun recording inner prices at 7049, for the moderate-cap share of the mean price, $P(\lambda>c)$ and $T$}
+
+\begin{table}[ht]
+\centering
+\caption{Sd over parameter draws as a percentage of the value at $\theta_0$, for the exceedance probability $P(\lambda>c)$ and the tail mean $T$ ($\pm$ one se). Texas buses 7049 ($c=35.71$\,\$/MWh) and 7293 ($c=231.18$\,\$/MWh) and New York bus 1486 ($c=32.52$\,\$/MWh); moderate cap 1000\,\$/MWh on both grids.}
+\label{tab:spread_PT}
+\begin{tabular}{llcc}
+\toprule
+grid & statistic & moderate cap & VOLL cap \\
+\midrule
+New York & $P(\lambda>c)$ & \multicolumn{2}{c}{39.7\% $\pm$ 0.71\%} \\
+ & $T$ & 21.8\% $\pm$ 0.47\% & 23.0\% $\pm$ 0.49\% \\
+\midrule
+Texas, bus 7049 & $P(\lambda>c)$ & \multicolumn{2}{c}{111\% $\pm$ 2.3\%} \\
+ & $T$ & --- & 77.5\% $\pm$ 3.9\% \\
+\midrule
+Texas, bus 7293 & $P(\lambda>c)$ & \multicolumn{2}{c}{59.6\% $\pm$ 1.4\%} \\
+ & $T$ & 14.8\% $\pm$ 0.49\% & 31.2\% $\pm$ 2.04\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+For $P(\lambda>c)$ one value serves both columns, because the probability does not depend on a cap above $c$.
+The sd of $T$ is a smaller share of its value than the sd of the mean price only on New York (21.8\% and 23.0\% against 27.7\% and 29.0\%).
+On Texas it is a larger share: 14.8\% and 31.2\% against 3.7\% and 7.3\% at bus 7293, and 77.5\% against 35.3\% at bus 7049 at VOLL.
+The share of $P(\lambda>c)$ is 111\% at bus 7049 and 59.6\% at bus 7293.
+
+\subsection{Sample count $n^*$}
+\label{sec:nstar}
 \label{sec:drift4}
 \label{sec:main}
 
 \claim
-On both grids, distribution uncertainty gives intervals on tail price statistics as wide as the statistics themselves, driven by bias and spread.
-The local interval gives the right order of magnitude but underestimates $\sigma_{\text{dist}}$.
+The sample count $n^*=\mathrm{Var}(\text{one sample})/\sigma_{\text{dist}}^2$ is the number of samples at which the Monte Carlo error of a price statistic equals its sd over parameter draws, $\sigma_{\text{dist}}$.
+The variance of one sample is taken at $\theta_0$.
+Probabilistic LMP studies report the Monte Carlo error, which shrinks as samples are added, but $\sigma_{\text{dist}}$ does not shrink, so beyond $n^*$ the parameter uncertainty is the larger error.
+On the reserve-curve runs, $n^*$ for the expected price, the exceedance probability and the excess is about 9 to 28 on Texas and about 48 to 59 on New York; it is larger for $T$ and $P(\text{shed})$ (up to 214 on Texas and 344 on New York for $T$, and 61 on Texas and 485 on New York for $P(\text{shed})$), and each is given per grid and with its 5 to 95\% interval in the evidence below.
 
 \evidence
 \begin{itemize}
-\item Table~\ref{tab:nested} gives the nested sd and the local sd $B$.
-  Texas: \path{results/texas2k_nested/mixbus_T_B2000} (capped; 2000 outer draws of 1500 samples, 3.0M solves, seed 20261950).
-  New York: \path{results/ny_nested/nested_all_T_corr3} (capped at 2000\,\$/MWh; 100 draws of 1000 samples).
-\item The ratio of nested sd to $B$ on Texas is 1.8 for $\E[\lambda_{7293}]$, 1.06 for $P(\lambda_{7293}>234.97)$, 1.9 for $P(\text{shed})$, 1.8 for the excess.
-\item Texas $B$ for $\E[\lambda_{7293}]$ by group is bias 105 $\pm$ 5.8, spread 57.5 $\pm$ 8.3, skew 21.8 $\pm$ 6.9, $\rho$ 12.4 $\pm$ 1.4, nugget 10.3 $\pm$ 4.3, tail weight below 11.4.
-\item Table~\ref{tab:T} gives the tail mean $T$ on Texas with inner importance sampling (no $B$ in this run).
-\item $n^*$ (Table~\ref{tab:prop_nstar}) is about 6 to 15 samples on Texas (capped) and 23 to 160 on New York.
-\item On Texas, the local interval drops below the range of the statistic for $P(\lambda>c)$, the excess, $T$ and $P(\text{shed})$ (Table~\ref{tab:transformed}).
-\item On Texas, the transformed interval stays inside the range but overshoots the nested upper end for all four statistics (Table~\ref{tab:transformed}).
-\item The New York intervals are not yet rebuilt from the capped run.
-\item The parameter-averaged (nested) mean differs from the value at $\theta_0$, not only the error estimate.
-  The nested run on New York (6.04M solves) gives $\E[\lambda_{1486}]$ = 36.0 $\pm$ 0.068\,\$/MWh, against 34.6 $\pm$ 0.19\,\$/MWh at $\theta_0$.
-  The nested run on Texas (1.32M solves) gives $\E[\lambda_{7293}]$ = 382 $\pm$ 3\,\$/MWh, against 284 $\pm$ 2\,\$/MWh at $\theta_0$.
-  The difference is +1.4\,\$/MWh on New York, about 7 combined se ($\sqrt{0.19^2+0.068^2}\approx 0.20$).
-  It is +98\,\$/MWh on Texas, about 27 combined se ($\sqrt{2^2+3^2}\approx 3.6$).
-  $P(\text{shed})$ rises from 0.00085 at $\theta_0$ to 0.00147 in the nested mean on New York (a factor of 1.7), and from 0.0181 to 0.0389 on Texas (a factor of 2.1).
-  Both runs are \path{results/<case>_nested/strata_A_ml} with prices capped at the value of lost load.
-  Figures~\ref{fig:prop_floor_ny} and~\ref{fig:prop_floor_tx} show the floor for the same runs.
-  The floor is the sd over parameter draws, which does not shrink with $n$.
+\item The sd of a statistic over parameter draws, $\sigma_{\text{dist}}$, is a lower limit on the error of any mean estimate and does not shrink with $n$.
+  Figures~\ref{fig:prop_floor_ny}, \ref{fig:prop_floor_tx} and~\ref{fig:prop_floor_tx7293} show it for New York bus 1486 and Texas buses 7049 and 7293 (the Texas figures are from the reserve-curve run; the New York figure is to be regenerated).
+\item $n^*$ for the mean price, the exceedance probability and the excess is about 9 to 28 samples on Texas and about 48 to 59 on New York (Table~\ref{tab:prop_nstar}).
+  For $T$ it is 62 to 214 on Texas and 238 to 344 on New York, and for $P(\text{shed})$ it is 61 on Texas and 485 on New York.
+\item On both grids, the tail statistics get wide intervals: the nested 5 to 95\% interval of $P(\text{shed})$ spans 1.56e-05 to 0.00273 on New York and 0 to 0.00413 on Texas (clipped at 0 from $-$7.73e-06, since the normal approximation gives a negative lower end, which is not a probability), around values at $\theta_0$ of 0.00054 and 0.0002.
+\item Table~\ref{tab:nested} gives the nested sd and the local sensitivity $B$ (a heuristic sensitivity, not an sd).
+  Texas: \path{results/texas2k_nested/strata_A_ml_inner_tracker_scarcity_iso_fs6000} (reserve curve, 6 GW fast-start base; 2000 outer draws, seed 20261950).
+  New York: \path{results/ny_nested/strata_A_ml_inner_tracker_scarcity_iso} (reserve curve; 2000 outer draws, seed 20261900).
+\item The local sensitivity $B$ splits the effect by parameter group.
+  Texas $B$ (in \$/MWh) for $\E[\lambda_{7049}]$ by parameter group is bias 5.8 $\pm$ 0.93, scale 2.36 $\pm$ 0.8, $\rho$ 1.02 $\pm$ 0.19, with skew (0.084 $\pm$ 8.2) indistinguishable from zero, and nugget below 0.77 and tail weight below 1.35 (upper bounds); the total is 6.26 $\pm$ 0.93.
+  For $\E[\lambda_{7293}]$ it is bias 6.33 $\pm$ 1, scale 3.71 $\pm$ 0.9, skew 1.88 $\pm$ 0.92, $\rho$ 1.27 $\pm$ 0.21 and nugget 0.534 $\pm$ 0.7 (consistent with zero); the tail weight is below 1.1 (an upper bound).
+  New York $B$ (in \$/MWh) for $\E[\lambda_{1486}]$ is bias 16.8 $\pm$ 0.57, scale 9.65 $\pm$ 0.73, skew 2.99 $\pm$ 0.58, $\rho$ 4.56 $\pm$ 0.43, with nugget below 0.567 and tail weight below 2.92 (upper bounds).
+  The groups combine in quadrature to the totals of 6.26 $\pm$ 0.93 (Texas bus 7049), 7.74 $\pm$ 0.99 (Texas bus 7293) and 20.1 $\pm$ 0.62 (New York) in Table~\ref{tab:nested}.
+\item The mean shift of a statistic is its nested mean minus its value at $\theta_0$.
+  For the mean price the shift is 4.55 $\pm$ 0.49\,\$/MWh on New York bus 1486, 5.63 $\pm$ 0.29\,\$/MWh on Texas bus 7049 and 5.65 $\pm$ 0.35\,\$/MWh on Texas bus 7293, with the combined se of the nested mean and the value at $\theta_0$.
+  VOLL times the change in $P(\text{shed})$ accounts for about 0.52\,\$/MWh of the New York shift ($2000\times0.000259$) and for about 3.7\,\$/MWh of the Texas shift ($5000\times0.000745$), and prices below VOLL account for the rest.
+\item Table~\ref{tab:T} gives the tail mean $T$ on both grids, with $B$ beside the nested sd.
+\item The nested mean exceeds the value at $\theta_0$, not only in its error estimate.
+  The values at $\theta_0$ are 58.3 $\pm$ 0.41\,\$/MWh on New York (bus 1486), 36.8 $\pm$ 0.21\,\$/MWh on Texas bus 7049 and 196 $\pm$ 0.23\,\$/MWh on Texas bus 7293.
+  The nested means are 62.8 $\pm$ 0.27\,\$/MWh on New York, 42.4 $\pm$ 0.21\,\$/MWh at bus 7049 and 202 $\pm$ 0.26\,\$/MWh at bus 7293.
+  The differences, +4.55, +5.63 and +5.65\,\$/MWh, are about 9, 19 and 16 combined se ($\sqrt{0.41^2+0.27^2}\approx0.49$ and $\sqrt{0.23^2+0.26^2}\approx0.35$).
+\item $P(\text{shed})$ at $\theta_0$ is 0.00054 $\pm$ 7.3e-05 on New York and 0.0002 $\pm$ 4.5e-05 on Texas.
+  The nested means are 0.000799 $\pm$ 1.7e-05 on New York (a factor of 1.5) and 0.000945 $\pm$ 3.2e-05 on Texas (a factor of 4.7).
+  Both nested runs use the reserve-curve price, capped at VOLL.
 \end{itemize}
 
 \begin{table}[ht]
 \centering
-\caption{Value at $\theta_0$, nested sd and linear $B$ ($\pm$ one se), and the nested and linear 5 to 95\% intervals at the first price bus. Units: \$/MWh for $\E$ and the excess; probability for $P$. Thresholds are the 0.9 quantiles at $\theta_0$. Prices are capped at 5000\,\$/MWh (Texas) and 2000\,\$/MWh (New York).}
+\caption{Value at $\theta_0$, nested mean, fixed-$\theta_0$ se, nested sd, local sensitivity $B$ ($\pm$ one se) and nested 5 to 95\% interval at the first of the four price buses (the buses whose prices are reported). Interval ends are clipped at 0 where a statistic cannot be negative.}
 \label{tab:nested}
-\footnotesize
+\scriptsize
 \setlength{\tabcolsep}{2pt}
-\begin{tabular}{lccccc}
+\begin{tabular}{lcccccc}
 \toprule
-statistic & $Q_0$ & nested sd & linear $B$ & nested 5--95\% & linear 5--95\% \\
+statistic & value at $\theta_0$ ($Q_0$) & nested mean & fixed-$\theta_0$ se & nested sd & local $B$ & nested 5--95\% \\
 \midrule
-\multicolumn{6}{l}{\textit{Texas, bus 7293}} \\
- $\E[\lambda_{7293}]$ & 268 $\pm$ 1.8 & 225 $\pm$ 8.3 & 123 $\pm$ 6.4 & 196 -- 815 & 66 -- 471 \\
-$P(\lambda_{7293}>234.97)$ & 0.0994 $\pm$ 0.00095 & 0.0771 $\pm$ 0.0015 & 0.0724 $\pm$ 0.0028 & 0.0229 -- 0.265 & $-0.0197$ -- 0.218 \\
-$\E[(\lambda_{7293}-234.97)_+]$ & 72.8 $\pm$ 1.8 & 222 $\pm$ 8.3 & 121 $\pm$ 6.3 & 2.74 -- 617 & $-126$ -- 271 \\
-$P(\text{shed})$ & 0.0148 $\pm$ 0.00038 & 0.0462 $\pm$ 0.0017 & 0.0249 $\pm$ 0.0013 & 0.000518 -- 0.128 & $-0.0261$ -- 0.0558 \\
+\multicolumn{7}{l}{\textit{Texas, bus 7049}} \\
+ $\E[\lambda_{7049}]$ & 36.8 $\pm$ 0.21 & 42.4 $\pm$ 0.21 & --- & 13 $\pm$ 0.58 & 6.26 $\pm$ 0.93 & 33.8 -- 65.1 \\
+$P(\lambda_{7049}>35.71)$ & 0.0823 $\pm$ 0.00087 & 0.13 $\pm$ 0.0019 & --- & 0.0917 $\pm$ 0.0016 & 0.102 $\pm$ 0.0028 & 0.0172 -- 0.321 \\
+$\E[(\lambda_{7049}-35.71)_+]$ & 2.77 $\pm$ 0.21 & 8.42 $\pm$ 0.22 & --- & 12.9 $\pm$ 0.61 & 5.65 $\pm$ 0.93 & 0.208 -- 31.1 \\
 \midrule
-\multicolumn{6}{l}{\textit{New York, bus 1486}, capped at 2000\,\$/MWh} \\
-$\E[\lambda_{1486}]$ & 34.2 & 5.13 $\pm$ 0.82 & 1.76 & \missing{} & \missing{} \\
-$P(\lambda_{1486}>32.49)$ & 0.0998 & 0.0505 $\pm$ 0.0066 & 0.0402 & \missing{} & \missing{} \\
-$P(\text{shed})$ & 0.00073 & 0.00214 $\pm$ 0.00036 & 0.000415 & \missing{} & \missing{} \\
+\multicolumn{7}{l}{\textit{Texas, bus 7293}} \\
+ $\E[\lambda_{7293}]$ & 196 $\pm$ 0.23 & 202 $\pm$ 0.26 & 0.065 & 14.3 $\pm$ 0.61 & 7.74 $\pm$ 0.99 & 188 -- 227 \\
+$P(\lambda_{7293}>231.18)$ & 0.0997 $\pm$ 0.00095 & 0.12 $\pm$ 0.0018 & 0.00026 & 0.0594 $\pm$ 0.0013 & 0.0623 $\pm$ 0.003 & 0.0201 -- 0.238 \\
+$\E[(\lambda_{7293}-231.18)_+]$ & 4.13 $\pm$ 0.22 & 10.5 $\pm$ 0.23 & 0.059 & 14.1 $\pm$ 0.63 & 7.02 $\pm$ 0.94 & 0.789 -- 35.3 \\
+$P(\text{shed})$ & 0.0002 $\pm$ 4.5e-05 & 0.000945 $\pm$ 3.2e-05 & 1.2e-05 & 0.00182 $\pm$ 0.00011 & 0.000191 $\pm$ 0.0005 & 0 -- 0.00413 \\
+\midrule
+\multicolumn{7}{l}{\textit{New York, bus 1486}} \\
+$\E[\lambda_{1486}]$ & 58.3 $\pm$ 0.41 & 62.8 $\pm$ 0.27 & 0.053 & 16.9 $\pm$ 0.26 & 20.1 $\pm$ 0.62 & 41.3 -- 95.3 \\
+$P(\lambda_{1486}>32.52)$ & 0.0999 $\pm$ 0.00095 & 0.117 $\pm$ 0.00071 & 0.00012 & 0.0397 $\pm$ 0.00059 & 0.0531 $\pm$ 0.0018 & 0.0601 -- 0.189 \\
+$\E[(\lambda_{1486}-32.52)_+]$ & 26 $\pm$ 0.41 & 30.5 $\pm$ 0.25 & 0.053 & 16.9 $\pm$ 0.26 & 20.1 $\pm$ 0.62 & 9 -- 63 \\
+$P(\text{shed})$ & 0.00054 $\pm$ 7.3e-05 & 0.000799 $\pm$ 1.7e-05 & 9.5e-06 & 0.00105 $\pm$ 3.8e-05 & 0.000732 $\pm$ 0.00026 & 1.56e-05 -- 0.00273 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
+\begin{itemize}
+\item \textbf{Fixed-$\theta_0$ se.}
+  It is the se of the estimate at $\theta_0$ if all nested solves (6042620 on New York, 1316990 on Texas) were spent there.
+\item \textbf{Units and settings.}
+  Units are \$/MWh for $\E$ and the excess, and probability for $P$.
+  Thresholds are the 0.9 quantiles at $\theta_0$.
+  Prices follow the reserve curve and are capped at 5000\,\$/MWh (Texas, 6 GW fast-start base) and 2000\,\$/MWh (New York).
+  Each run has 2000 outer draws.
+\item \textbf{Clipping.}
+  The Texas lower end of the $P(\text{shed})$ interval is $-$7.73e-06 before clipping at 0.
+\end{itemize}
+
 \begin{table}[ht]
 \centering
-\caption{Tail mean $T=\E[\lambda\mid\lambda>c]$ (\$/MWh) on Texas at the four price buses, with inner importance sampling (\texttt{texas2k\_nested/mixbus\_T\_B2000}).}
+\caption{Tail mean $T=\E[\lambda\mid\lambda>c]$ (\$/MWh) at the four price buses of each grid, with threshold $c$ set at $\theta_0$ so that $P(\lambda>c)$ is about 0.10. Reserve-curve prices capped at VOLL, with the same nested runs as Table~\ref{tab:nested}; the last column is the nested 95\% quantile.}
 \label{tab:T}
-\begin{tabular}{lccc}
+\begin{tabular}{llcccc}
 \toprule
-bus & $T_0$ & nested sd & nested 5--95\% \\
+grid & bus & $T_0$ & nested sd & local $B$ & nested 95\% quantile \\
 \midrule
-7293 & 967 & 1020 $\pm$ 15 & 280 -- 3490 \\
-7049 & 535 & 358 $\pm$ 7.5 & 139 -- 1310 \\
-7337 & 738 & 497 $\pm$ 9.7 & --- \\
-6320 & 762 & 579 $\pm$ 9.2 & --- \\
+Texas & 7049 & 69.3 & 53.8 $\pm$ 1.9 & 30.1 $\pm$ 14 & 209 \\
+ & 7293 & 273 & 85 $\pm$ 5.4 & 62.7 $\pm$ 9.2 & 509 \\
+ & 7337 & 87 & 60.4 $\pm$ 2.3 & 28.5 $\pm$ 10 & 245 \\
+ & 6320 & 85 & 72.6 $\pm$ 2.4 & 36.6 $\pm$ 11 & 280 \\
+\midrule
+New York & 1486 & 293 & 67.4 $\pm$ 1.3 & 82.7 $\pm$ 7.8 & 388 \\
+ & 1493 & 294 & 62.4 $\pm$ 1.2 & 74.3 $\pm$ 8.6 & 394 \\
+ & 651 & 296 & 68.2 $\pm$ 1.3 & 83.6 $\pm$ 7.6 & 392 \\
+ & 818 & 270 & 48.6 $\pm$ 1.0 & 70.4 $\pm$ 6.6 & 354 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\begin{table}[ht]
+\begin{itemize}
+\item \textbf{Local $B$.}
+  The local sensitivity $B$ ($\pm$ one se) is a heuristic sensitivity, not an sd, and it is a column of its own.
+  Its thresholds and gradient come from the plain run, so they can differ from those of the stratified run.
+\end{itemize}
+
+\begin{figure}[t]
 \centering
-\caption{Linear, transformed and nested 5 to 95\% intervals at bus 7293 (Texas). A star marks a linear lower end below the range of the statistic. Units as in Table~\ref{tab:nested}.}
-\label{tab:transformed}
-\footnotesize
-\begin{tabular}{lccc}
-\toprule
-statistic & linear & transformed & nested \\
-\midrule
-$P(\lambda>234.97)$ & $-0.0197$* -- 0.218 & 0.0283 -- 0.294 & 0.0229 -- 0.265 \\
-$\E[(\lambda-234.97)_+]$ & $-126$* -- 271 & 4.75 -- 1110 & 2.74 -- 617 \\
-$T$ & $-732$* -- 2670 & 307 -- 7690 & 280 -- 3490 \\
-$P(\text{shed})$ & $-0.0261$* -- 0.0558 & 0.000917 -- 0.198 & 0.000518 -- 0.128 \\
-\bottomrule
-\end{tabular}
-\end{table}
+\includegraphics[width=\linewidth]{draft_intervals.pdf}
+\caption{Nested 5--95\% intervals across parameter draws, relative to the value at the fitted parameters, for a moderate cap (1000 \$/MWh on both grids) and the VOLL cap (2000 NY, 5000 TX), with $c=32.52$ NY and $231.18$ TX \$/MWh. $P(\lambda>c)$ and $P(\text{shed})$ do not depend on a cap above $c$ and have one bar.}
+\label{fig:intervals}
+\end{figure}
+
+\textbf{Net of inner noise} is the sd over parameter draws with the inner sampling variance subtracted.
+The draws are shrunk to this sd, which is the estimator of the tables (NY $\E[\lambda]$ sd 16.9 at VOLL).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{draft_exceed.pdf}
+\caption{Exceedance probability $P(\lambda>x)$ at the fitted parameters and the nested mean with the nested 5--95\% interval, at 27 thresholds from $c$ to VOLL, for bus 1486 on New York and bus 7293 on Texas \missing{7049: needs a TX rerun recording inner prices at 7049}.}
+\label{fig:exceed}
+\end{figure}
 
 \todo
 \begin{itemize}
-\item \missing{Texas stratified run (listed in \texttt{notes/job\_queue.md}, not launched); the Texas numbers above are provisional until then}
-\item \missing{New York capped nested 5--95\% and linear intervals, and the se of $Q_0$ and $B$ (\texttt{transformed\_intervals} still shows the pre-cap New York rows)}
-\item \missing{rebuild the New York transformed intervals and the exceedance curves from the capped runs}
-\item \missing{linear $B$ for $T$, so that Table~\ref{tab:T} can compare local and nested}
-\item \missing{figure: nested and local intervals per statistic (the slide figures \texttt{fig1\_bands\_slide} and \texttt{fig2\_nested\_slide} are pre-cap and use ``band'' labels)}
-\item \missing{figure: full exceedance curves with nested intervals (27 thresholds per bus)}
-\item \missing{cost comparison at equal solves under the cap (face LPs no longer needed)}
+\item The cap sweeps give $n^*$ for $\E[\min(\lambda,c)]$ per cap $c$ (\path{results/cap_sweep}): on New York 58.1 $\pm$ 1.7 at cap 1000\,\$/MWh and 59.1 $\pm$ 1.8 at VOLL (2000\,\$/MWh); on Texas bus 7293 30.8 $\pm$ 1.8 at cap 1000\,\$/MWh and 26.8 $\pm$ 2.3 at VOLL (5000\,\$/MWh) \missing{7049: needs a TX rerun recording inner prices at 7049}.
+\item The local $B$ for the tail-weight group is reported only as an upper bound on both grids.
+  Its debiased $B^2$ estimate (inner noise subtracted, so it can be negative) is indistinguishable from zero, for example $-1 \pm 4.8$ for $\E[\lambda_{1486}]$ on New York $-0.994 \pm 1.4$ for $\E[\lambda_{7049}]$ on Texas and $0.617 \pm 1.7$ for $\E[\lambda_{7293}]$ on Texas.
+  The bound is $\sqrt{\max(B^2+2\,\mathrm{se},0)}$ (\path{experiments/nested.py}, l.~189--192).
 \end{itemize}
 
-\subsection{Error family and data sampling}
+\paragraph{Cost at equal solves.}
+
+The gain $G$ is the variance of a plain inner mean divided by the variance of the importance sampling inner estimate, with the same number of inner solves per outer draw (6042620 in all on New York, 1316990 on Texas).
+Importance sampling is the better choice when $G>1$.
+Table~\ref{tab:gain} gives $G$ with its se (300 resamples of whole outer draws within strata) at the buses of Table~\ref{tab:nested}.
+The plain variance is modelled from the importance-weighted second moment, not measured in a plain nested run, and the proposal set-up solves (scan, pilot, $\theta_0$ samples) are not counted.
+The tail mean $T$ is not included.
+
+\begin{table}[ht]
+\centering
+\caption{Gain $G$ of importance sampling over plain sampling at equal inner solves, with $c=35.71$ at Texas bus 7049, $231.18$ at Texas bus 7293 and $32.52$ at New York bus 1486 (\$/MWh).}
+\label{tab:gain}
+\begin{tabular}{llcc}
+\toprule
+grid & statistic & $G$ & se \\
+\midrule
+Texas & $\E[\lambda_{7049}]$ & 13.7 & 0.8 \\
+ & $\E[(\lambda_{7049}-c)_+]$ & 13.9 & 0.8 \\
+ & $P(\lambda_{7049}>35.71)$ & 1.10 & 0.01 \\
+ & $\E[\lambda_{7293}]$ & 4.73 & 0.17 \\
+ & $\E[(\lambda_{7293}-c)_+]$ & 12.9 & 0.7 \\
+ & $P(\lambda_{7293}>231.18)$ & 0.50 & 0.006 \\
+ & $P(\text{shed})$ & 11.0 & 1.6 \\
+\midrule
+New York & $\E[\lambda_{1486}]$ & 4.71 & 0.02 \\
+ & $\E[(\lambda_{1486}-32.52)_+]$ & 4.71 & 0.02 \\
+ & $P(\lambda_{1486}>32.52)$ & 1.08 & 0.01 \\
+ & $P(\text{shed})$ & 22.5 & 0.6 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Importance sampling loses only for $P(\lambda_{7293}>231.18)$ on Texas ($G=0.50\pm0.006$).
+The proposal puts 37.0\% of its samples above $c$ against 13.0\% under the target, and the weights vary strongly (effective sample size fraction 0.53), so the indicator is estimated worse than by plain sampling.
+
+\subsection{Robustness to error family and data sampling}
 \label{sec:family}
 
 \claim
-Changing the family at matched moments moves tail statistics more than means.
-On Texas, the family matters as much as the parameter uncertainty of Section~\ref{sec:drift4}.
+The error family (skew-$t$, Johnson SU or NIG, each with the same mean and sd) changes the mean price by about 1 \$/MWh or less, against a nested sd of 16.9 \$/MWh on New York and 14.3 \$/MWh on Texas, so parameter uncertainty matters far more than the family.
+Data sampling, a resampling of historical errors, gives intervals that contain the fitted-model values on New York, except for Johnson SU $P(\text{shed})$, which is just above the upper end.
+On Texas the fitted-model mean price and exceedance probability lie just below the data sampling interval, and the data sampling interval for $P(\text{shed})$ is zero at both ends against 0.00016 for the skew-$t$.
 
 \evidence
 \begin{itemize}
-\item Table~\ref{tab:family} compares the skew-t, Johnson SU and NIG families on common random numbers (\path{results/ny_family_paired}, \path{results/texas2k_family_paired}).
-\item Data sampling is a different method.
-  It resamples years and then days, and its results are in \path{results/ny_bootstrap} and \path{results/texas2k_bootstrap}.
-\item New York: the three families give means within 1\% and $P(\text{shed})$ within 15\% of each other.
-\item Texas: means within 14\% and $P(\text{shed})$ within 66\%. The skew-t mean and $P(\text{shed})$ lie just below the data sampling interval.
-\item The moments match. The largest $|\mathrm{sd}-1|$ over zones is 2.6e-07 on Texas and 4.7e-11 on New York.
+\item Johnson SU is a four-parameter skewed and heavy-tailed family obtained by transforming a normal variable with an inverse hyperbolic sine.
+  NIG (normal-inverse Gaussian) is a skewed family with exponentially decaying tails.
+  Both are standard families from background knowledge, with no source cited here.
+\item Table~\ref{tab:family} compares the three families on common random numbers, 100000 samples per family and 300000 solves in all (\path{results/ny_family_paired_scarcity_iso}, \path{results/texas2k_family_paired_scarcity_iso_fs6000}).
+  The price buses are 1486 on New York and 7049 and 7293 on Texas.
+\item Data sampling is the bootstrap of historical errors, a different method from the families.
+  It resamples years, then days within them, instead of drawing parameters (\path{results/ny_bootstrap_scarcity_iso}, \path{results/texas2k_bootstrap_scarcity_iso_fs6000}).
+  It uses 21 years on New York and 9 years on Texas.
+\item New York: the three families give mean prices of 57.6 to 57.9 \$/MWh and exceedance probabilities within 0.0004 of each other.
+  The paired difference in $P(\text{shed})$ from the skew-$t$ is $6\times10^{-5} \pm 2.4\times10^{-5}$ for Johnson SU and $1\times10^{-5} \pm 1\times10^{-5}$ for NIG.
+\item Texas: the three families give mean prices of 36.6 to 37.1 \$/MWh at bus 7049 and 196 to 197 \$/MWh at bus 7293.
+  The paired difference in $P(\text{shed})$ from the skew-$t$ is $4\times10^{-5} \pm 2\times10^{-5}$ for Johnson SU and $-3\times10^{-5} \pm 1.7\times10^{-5}$ for NIG, within about 2 paired se.
+\item On New York all four statistics lie inside the data sampling interval for every family, except $P(\text{shed})$ for Johnson SU (0.00051), which is just above the upper end of the interval (0.0005027).
+  On Texas bus 7049 the mean price (36.6 to 37.1 \$/MWh), the exceedance probability (0.0813 to 0.0821) and the excess (2.54 to 3.07 \$/MWh) all lie inside the data sampling intervals (34.83 to 39.3, 0.05699 to 0.1048 and 0.8476 to 5.354).
+  On Texas bus 7293 the mean price (196 to 197 \$/MWh against an interval of 196.9 to 203) and the exceedance probability (0.1 to 0.103 against 0.1076 to 0.1486) lie at or just below its lower end, and the excess lies inside.
+  The Texas data sampling interval for $P(\text{shed})$ is zero at both ends, because none of the resampled errors from the 9 years sheds load.
+\item The data sampling interval of the excess needs no shifted log transform (the log of the statistic minus its known lower bound), because all resampled excess values are positive (smallest 12.66 on New York bus 1486, 1.42 on Texas bus 7293 and 0.43 on Texas bus 7049, in \$/MWh) and the interval is a percentile interval.
+  Only a linear interval would cross 0, at Texas bus 7049 ($[-0.363, 4.934]$).
+\item The families have the same mean and sd as the fit.
+  The largest $|\mathrm{sd}-\mathrm{sd}_{\text{fit}}|$ of the skew-$t$ over zones is 3.2e-07\,MW on Texas and 4.7e-11\,MW on New York.
 \end{itemize}
 
 \begin{table}[ht]
 \centering
-\caption{Mean price (\$/MWh) and $P(\text{shed})$ by error family (mean $\pm$ Monte Carlo se) and by data sampling (mean, 5 to 95\% interval).}
+\caption{Statistics at the fitted parameters by error family (mean $\pm$ Monte Carlo se, 100000 samples each) and by data sampling (mean, 5 to 95\% interval). Prices in \$/MWh; thresholds 32.52 \$/MWh (New York bus 1486), 35.71 \$/MWh (Texas bus 7049) and 231.18 \$/MWh (Texas bus 7293).}
 \label{tab:family}
 \footnotesize
 \setlength{\tabcolsep}{3pt}
@@ -736,32 +1377,176 @@ On Texas, the family matters as much as the parameter uncertainty of Section~\re
 \toprule
 grid & statistic & skew-t & Johnson SU & NIG & data sampling \\
 \midrule
-New York & $\E[\lambda_{1486}]$ & 34.5 $\pm$ 0.19 & 34.8 $\pm$ 0.2 & 34.7 $\pm$ 0.2 & 34.1 [32.8, 36.8] \\
-New York & $P(\text{shed})$ & 0.00075 $\pm$ 8.7e-05 & 0.00086 $\pm$ 9.3e-05 & 0.00082 $\pm$ 9.1e-05 & 5.33e-4 [3.5e-5, 1.7e-3] \\
-Texas & $\E[\lambda_{7293}]$ & 242 $\pm$ 1.5 & 273 $\pm$ 1.9 & 276 $\pm$ 1.9 & 292 [247, 349] \\
-Texas & $P(\text{shed})$ & 0.00976 $\pm$ 0.00031 & 0.0158 $\pm$ 0.00039 & 0.0162 $\pm$ 0.0004 & 0.0192 [0.00987, 0.0309] \\
+New York & $\E[\lambda_{1486}]$ & 57.6 $\pm$ 0.4 & 57.9 $\pm$ 0.41 & 57.9 $\pm$ 0.41 & 58.99 [51.46, 67.86] \\
+New York & $P(\lambda>c)$ & 0.0995 $\pm$ 0.00095 & 0.0992 $\pm$ 0.00095 & 0.0991 $\pm$ 0.00094 & 0.115 [0.09651, 0.1356] \\
+New York & $\E[(\lambda-c)_+]$ & 25.3 $\pm$ 0.4 & 25.6 $\pm$ 0.41 & 25.6 $\pm$ 0.41 & 26.71 [19.18, 35.58] \\
+New York & $P(\text{shed})$ & 0.00045 $\pm$ 6.7e-05 & 0.00051 $\pm$ 7.1e-05 & 0.00046 $\pm$ 6.8e-05 & 0.0001304 [1.433e-06, 0.0005027] \\
+Texas & $\E[\lambda_{7049}]$ & 36.7 $\pm$ 0.2 & 37.1 $\pm$ 0.22 & 36.6 $\pm$ 0.18 & 36.3 [34.83, 39.3] \\
+Texas & $P(\lambda_{7049}>35.71)$ & 0.0821 $\pm$ 0.00087 & 0.082 $\pm$ 0.00087 & 0.0813 $\pm$ 0.00086 & 0.07917 [0.05699, 0.1048] \\
+Texas & $\E[(\lambda_{7049}-35.71)_+]$ & 2.73 $\pm$ 0.2 & 3.07 $\pm$ 0.22 & 2.54 $\pm$ 0.18 & 2.288 [0.8476, 5.354] \\
+Texas & $\E[\lambda_{7293}]$ & 196 $\pm$ 0.23 & 197 $\pm$ 0.25 & 197 $\pm$ 0.2 & 199.5 [196.9, 203] \\
+Texas & $P(\lambda_{7293}>231.18)$ & 0.1 $\pm$ 0.00095 & 0.103 $\pm$ 0.00096 & 0.102 $\pm$ 0.00096 & 0.1275 [0.1076, 0.1486] \\
+Texas & $\E[(\lambda_{7293}-231.18)_+]$ & 4.07 $\pm$ 0.21 & 4.53 $\pm$ 0.23 & 3.89 $\pm$ 0.19 & 3.972 [2.161, 7.423] \\
+Texas & $P(\text{shed})$ & 0.00016 $\pm$ 4e-05 & 0.0002 $\pm$ 4.5e-05 & 0.00013 $\pm$ 3.6e-05 & 0 [0, 0] \\
 \bottomrule
 \end{tabular}
 \end{table}
 
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{draft_family.pdf}
+\caption{Nested parameter interval (5--95\%, net of inner noise as defined beside Figure~\ref{fig:intervals}, bar with mean), the three error families fitted to the data (points) and the data sampling interval (second bar), per statistic and grid at bus 1486 (New York) and buses 7049 and 7293 (Texas).}
+\label{fig:family}
+\end{figure}
+
 \todo
 \begin{itemize}
-\item \missing{align the exceedance and excess thresholds of the family and data sampling runs, so that all five statistics can be tabulated}
-\item \missing{family scope: two price buses per grid or all four}
-\item \missing{Texas skew-t $P(\text{shed})$ is 0.00976 in the family run but 0.0148 at $\theta_0$ of the nested run; explain the difference between the two fits}
-\item \missing{why the skew-t gives fewer shed events than the other families on Texas; the left tail index is at most 4 in COAST, EAST, NCENT and SCENT}
-\item \missing{the shifted log for the data sampling interval of the excess}
-\item \missing{figure: nested parameter interval as a bar, other families as points, data sampling as a second bar, one panel per statistic}
+\item \missing{family scope: the runs use buses 1486 (New York) and 7049 and 7293 (Texas); decide whether to add the other buses}
+\item The left tail index is the exponent of the power-law decay of the lower tail of the error, and COAST, EAST, NCENT and SCENT are ERCOT weather zones.
+  The Texas left tail index is at most 4 in these zones (2.917, 3.839, 3.060 and 3.502, so the fourth moment is infinite).
+  The infinite fourth moment of the left tail does not affect the excess.
+  Load is the forecast plus the error, so a positive error raises the load.
+  Price spikes and shedding therefore come from the right tail, whose indices are 4.6 to 6.1 (6.095, 5.488, 4.628 and 5.654, so the fourth moment is finite).
+  The left tail reaches only loads below the forecast, where prices are flat.
 \end{itemize}
 
 %==========================================================
-\section{Battery decision and conclusion}
+\section{Battery examples}
 \label{sec:battery}
 
+Five energy-only examples show how the spread of Section~\ref{sec:results} reaches an operating decision.
+All use joint price samples of hours 16 to 19, in which the error model carries the lag-1 hour correlation of the forecast errors (0.95 in New York and 0.947 in Texas, for the normal scores of the zone errors; \path{lmpsens/joint_hours.py}).
+Reserve revenue is a limitation of these examples.
+The model has no reserve offer costs, so reserve prices come only from the reserve curve (on Texas it has floors of 20 and 10\,\$/MWh), while real 2024 day-ahead reserve prices were 4 to 10\,\$/MW-h, dollars per megawatt of reserve capacity per hour (\path{notes/battery_operator_questions.md}).
+
+\subsection{Evening threshold sale}
+\label{sec:ex_threshold}
+
 \claim
-For a battery at New York bus 1486, distribution uncertainty alone can reverse the choice between a fixed payment and keeping energy for the evening peak.
+A 2\,MWh, 1\,MW battery that sells in two of hours 16 to 19 above a threshold price faces a choice of hours that may differ across parameter draws; the share of draws that differ from the choice at the fitted parameters is not computed yet.
 
 \evidence
+\begin{itemize}
+\item The sale rule: the battery sells 1\,MWh in each of the first two hours of 16 to 19 whose price exceeds the threshold $c$ (32.516\,\$/MWh at New York bus 1486 and 231.182\,\$/MWh at Texas bus 7293, the thresholds exceeded with probability 0.0999 and 0.0997 at the fitted parameters).
+  If energy remains late in the window, it sells at the end (\path{notes/battery_examples.md}, example C).
+\item Statistic 1 is $P(\text{no hour above } c)$, the probability that the battery never finds a price above the threshold.
+  Over 2000 parameter draws it has mean 0.8171 and sd 0.0574 on New York (se of the mean 0.0013), and mean 0.7964 and sd 0.0932 on Texas (se 0.0021).
+\item Statistic 2 is the revenue of the rule, in \$.
+  Over the draws it has mean 132.23 and sd 37.01 on New York (se of the mean 0.83), and mean 409.69 and sd 32.22 on Texas (se 0.72).
+  These sds are the spread of the per-draw means and are not corrected for each draw's own inner sampling error.
+\item The runs use 2000 parameter draws from the distribution whose spread is set by the tracking errors (Section~\ref{sec:method}), with R = 300 inner samples per draw on New York and 200 on Texas (seeds 20261900 and 20261950; \path{results/joint_hours/ny_is_prod_scarcity_iso}, \path{results/joint_hours/texas2k_is_prod_scarcity_iso_fs6000}).
+\item \missing{how often the choice at the fitted parameters differs from the choice at a parameter draw; the summaries give the means and sds, not the share of flipped choices}
+\end{itemize}
+
+\subsection{Charge--discharge price difference}
+\label{sec:ex_spread}
+
+\claim
+The price difference between midday charging and evening discharging, net of round-trip losses, has an sd over parameter draws that is still to be computed.
+
+\evidence
+\begin{itemize}
+\item Round-trip efficiency of 85\% for ERCOT batteries, from \path{notes/battery_operator_questions.md}.
+\item \missing{the midday block has no run yet; the joint hours 16-19 runs give only the evening side}
+\end{itemize}
+
+\subsection{Holding charge for a spike}
+\label{sec:ex_spike}
+
+\claim
+The probability that the maximum price over hours 16 to 19 exceeds a spike level decides whether holding charge for a spike pays.
+That probability depends strongly on the error parameters.
+
+\evidence
+\begin{itemize}
+\item The statistic is $P(\max_{h=16,\dots,19}\lambda_h>\text{spike level})$ and its sd over parameter draws.
+  The spike level is the 0.99 quantile of the price at the fitted parameters: 782.534\,\$/MWh at New York bus 1486 and 376.594\,\$/MWh at Texas bus 7293.
+\item Over 2000 parameter draws the probability has mean 0.0203 and sd 0.0149 on New York (se of the mean 0.0003), and mean 0.0301 and sd 0.0290 on Texas (se 0.0006).
+  The sd is about three quarters of the mean on New York and about the size of the mean on Texas.
+  This sd is the spread of the per-draw means and is not corrected for each draw's own inner sampling error.
+\end{itemize}
+
+\subsection{Duration choice}
+\label{sec:ex_duration}
+
+\claim
+Whether a 4-hour battery earns more than a 2-hour one may depend on the error parameters; this is not computed yet.
+
+\evidence
+\begin{itemize}
+\item Durations of 1, 2 and 4 hours.
+\item The sd over parameter draws of the 4-hour minus 2-hour revenue can be compared with the NYISO market monitor's model, which puts a 4-hour battery about \$10/kW-yr above a 2-hour one (Potomac Economics, 2024 State of the Market Report, printed pp.~20--21).
+  ERCOT's average battery duration at the end of 2024 was 1.6 hours (same report, printed p.~22).
+\item \missing{the 4-hour minus 2-hour revenue difference; the joint hours 16-19 runs give only the 2 MWh, 1 MW rule}
+\end{itemize}
+
+\subsection{Fixed payment or hold}
+\label{sec:ex_hold}
+
+\claim
+Distribution uncertainty alone may reverse the choice between accepting a fixed payment and holding the energy to sell over hours 16 to 19; the share of draws that reverse it is not computed yet.
+
+\evidence
+\begin{itemize}
+\item The battery accepts a fixed payment $K$ (\$/MWh of stored energy), or holds its energy and sells it over hours 16 to 19 by the sale rule of Section~\ref{sec:ex_threshold}.
+\item The statistic is the share of parameter draws for which holding pays more than $K$, against the choice at the fitted parameters.
+\item \missing{K to be chosen by the user; at $K=50$ \$/MWh on New York, 0.812 $\pm$ 0.009 of draws for which holding is chosen}
+\item The mean of the four evening prices over the draws is a related statistic the runs do give: 62.35 $\pm$ 0.38 \$/MWh (sd 16.86\,\$/MWh) on New York and 201.45 $\pm$ 0.32 \$/MWh (sd 14.53\,\$/MWh) on Texas.
+\item The earlier single-rule version, with its old numbers, is superseded and kept under Left out (Figure~\ref{fig:reversal}).
+\end{itemize}
+
+\todo
+\begin{itemize}
+\item \missing{the midday block needed for the second example}
+\end{itemize}
+
+
+%==========================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+\claim
+\missing{conclusion claim, after the results sections are filled}
+
+\evidence
+\begin{itemize}
+\item Limits: one period, DC-OPF, load errors only, summer hours 16 to 19, synthetic grids.
+\item Two modelling limits:
+  \begin{itemize}
+  \item The batteries' daily charge and discharge pattern is not modelled.
+  Omitting it affects evening price levels.
+  We expect it to change price levels more than the dependence of the spread of prices on the error distribution.
+  \item The model has no security (contingency) constraints, as in the probabilistic LMP studies we compare with (\cite{bo2012}, \cite{ji2017}, \cite{khanpourCongestionStructureExceedance2026}).
+  \end{itemize}
+\item The intervals cover parameter drift and family choice, not events rarer than the record.
+\item Out of scope: Winter Storm Uri lies outside the summer cell.
+  Storm models are left to the next paper on all ISOs with public data.
+\end{itemize}
+
+\todo
+\begin{itemize}
+\item \missing{a conclusion paragraph}
+\end{itemize}
+
+
+%==========================================================
+\section*{Left out of the paper}
+\label{sec:cut}
+\addcontentsline{toc}{section}{Left out of the paper}
+\begin{itemize}
+\item The earlier commit-or-keep battery decision (New York bus 1486, 1\,MWh over hours 16 to 19). Its numbers below are superseded by the fifth example of Section~\ref{sec:ex_hold}, which awaits the joint hours 16 to 19 run; the evidence and its figure (Figure~\ref{fig:reversal}) are kept here.
+
+\item $n^*$ on the 5-bus example (\path{results/pjm5_nested}).
+\item Inner importance sampling against plain sampling on two Texas draws (old fit).
+\item The synthetic inner importance sampling check (cited in one sentence in Section~\ref{sec:methods}).
+\item The per zone-pair correlation form with Higham repair gives the same New York intervals within about 1 se (\path{results/ny_nested/nested_all_T_higham}).
+\item Solver: monitored OPF with constraint generation on PTDF lines; caching of region boundaries does not pay on these grids; heavily shedding Texas samples add about 4000 lines in one round.
+\item Retired results include the face LPs and the degenerate price gap (\texttt{fig7\_degenerate\_gap.pdf}). The paper leaves out case118.
+\end{itemize}
+
+
+\paragraph{Evidence for the earlier commit-or-keep decision (superseded).}
+For a battery at New York bus 1486, distribution uncertainty alone can reverse the choice between a fixed payment and keeping energy for the evening peak.
 \begin{itemize}
 \item Decision: accept a fixed payment $K$ for the stored energy, or keep it over hours 16 to 19 ($N=4$).
   The operator who keeps sells in the first hour with price above $c_0 = 34.99$ \$/MWh, or at the end of the window at $b = 32$ \$/MWh if no hour does.
@@ -781,10 +1566,6 @@ For a battery at New York bus 1486, distribution uncertainty alone can reverse t
 \item The reversals are not inner noise.
   The median inner se of $V$ per draw is 1.15 \$/MWh, against a between-draw sd of $17.29\pm0.53$ \$/MWh.
   Correcting for the inner noise (SIMEX) changes the shares by less than 0.01.
-\item Limits: one period, DC-OPF, load errors only, summer hours 16 to 19, synthetic grids.
-\item The intervals cover parameter drift and family choice, not events rarer than the record.
-\item Out of scope: Winter Storm Uri lies outside the summer cell.
-  Storm models are left to the next paper on all ISOs with public data.
 \end{itemize}
 
 
@@ -798,24 +1579,6 @@ The vertical distance between the blue curve and the black step is the share of 
 \emph{Draft}; New York bus 1486, capped, 3100 draws.}
 \label{fig:reversal}
 \end{figure}
-
-\todo
-\begin{itemize}
-\item \missing{a conclusion paragraph}
-\end{itemize}
-
-%==========================================================
-\section*{Left out of the paper}
-\label{sec:cut}
-\addcontentsline{toc}{section}{Left out of the paper}
-\begin{itemize}
-\item $n^*$ on the 5-bus example (\path{results/pjm5_nested}).
-\item Inner importance sampling against plain sampling on two Texas draws (old fit).
-\item The synthetic inner importance sampling check (cited in one sentence in Section~\ref{sec:methods}).
-\item The per zone-pair correlation form with Higham repair gives the same New York intervals within about 1 se (\path{results/ny_nested/nested_all_T_higham}).
-\item Solver: monitored OPF with constraint generation on PTDF lines; caching of region boundaries does not pay on these grids; heavily shedding Texas samples add about 4000 lines in one round.
-\item Retired results include the face LPs and the degenerate price gap (\texttt{fig7\_degenerate\_gap.pdf}). The paper leaves out case118.
-\end{itemize}
 
 
 

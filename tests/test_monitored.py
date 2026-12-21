@@ -73,3 +73,29 @@ def test_case118_matches_direct():
     D = pd * rng.uniform(0.6, 1.6, (60, len(pd)))
     out = _agree(net, D, lmp_tol=1e-5)
     assert out["solves"] == 60
+
+
+def test_direct_fallback_and_reset():
+    """K = 3 sends every sample with more than three violated lines to the full-network solve: results still equal the direct solve,
+    those samples' lines stay out of the monitored set (smaller than with K unbounded), and max_extra = 0 resets it to the seed."""
+    case, net = pglib_case()
+    rng = np.random.default_rng(11)
+    pd = case.pd.astype(float)
+    D = pd * rng.uniform(0.6, 1.6, (60, len(pd)))
+    lmp, shed, spill, cost = _direct(net, D)
+    small = MonitoredOPF(net, K=3)
+    out = small.solve_batch(D)
+    full = MonitoredOPF(net, K=10**9).solve_batch(D)
+    assert out["direct"] > 0 and full["direct"] == 0
+    assert out["monitored"] < full["monitored"]
+    np.testing.assert_allclose(out["cost"], cost, rtol=1e-8, atol=1e-6)
+    np.testing.assert_allclose(out["shed"], shed, atol=1e-6)
+    np.testing.assert_allclose(out["spill"], spill, atol=1e-6)
+    np.testing.assert_allclose(out["lmp"], lmp, atol=1e-5)
+    again = small.solve_batch(D[:5], return_inj=True)  # warm set, inj also right for direct samples
+    flow_ok = np.abs(again["inj"] @ small.P[small.limited].T) <= net.flow_limit[small.limited] + 1e-5
+    assert flow_ok.all()
+    r = MonitoredOPF(net, [0], max_extra=0)
+    o2 = r.solve_batch(D)
+    assert o2["reset"] and o2["monitored"] == 1 and r.mon == [0] and len(r._rows) == 1
+    np.testing.assert_allclose(r.solve_batch(D[:10])["cost"], cost[:10], rtol=1e-8, atol=1e-6)

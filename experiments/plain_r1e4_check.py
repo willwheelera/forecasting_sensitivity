@@ -9,6 +9,9 @@ import numpy as np
 import pandas as pd
 
 from experiments import grid_cases as gc
+from experiments import nested as nest
+from lmpsens import opfpool as opool
+from lmpsens import zone_theta as zth
 
 SEED_INNER = 20270207  # recorded seed of the check; draw d uses np.random.default_rng([SEED_INNER, d])
 
@@ -26,19 +29,19 @@ def main():
     out = gc.ROOT / "results" / "texas2k_nested" / a.tag
     out.mkdir(parents=True, exist_ok=True)
     c, net, zone_all = gc.load_network(case)
-    m, rc, ks, dirs = gc.band_setup(case, "skewt", c, zone_all)
+    m, rc, ks, dirs = nest.band_setup(case, "skewt", c, zone_all)
     cols = np.array([int(np.flatnonzero(c.bus_ids == b)[0]) for b in spec["buses"]])
-    mon, pilot = gc.start_solver(net, c.pd, m, "monitored", seed)
-    pool = gc.make_pool(case, a.workers, pilot["lines"])
+    mon, pilot = opool.start_solver(net, c.pd, m, "monitored", seed)
+    pool = opool.make_pool(gc.pool_source(case), a.workers, pilot["lines"])
     delta = pd.read_parquet(gc.ROOT / "results/texas2k_nested/nested_all_T2/delta.parquet")
-    groups, vi = gc.nested_groups("all", delta.group.unique()), gc.VARIANT_IDS.index("all")
-    th = gc.zone_theta(np.random.default_rng([seed, 11, vi]), m, rc, groups, 100)  # B = 100 as the R=1000 run
+    groups, vi = nest.nested_groups("all", delta.group.unique()), nest.VARIANT_IDS.index("all")
+    th = zth.zone_theta(np.random.default_rng([seed, 11, vi]), m, rc, groups, 100)  # B = 100 as the R=1000 run
     ths = {k: v[draws] if hasattr(v, "shape") and v.shape[:1] == (100,) else v for k, v in th.items()}
     thr = np.quantile(pd.read_parquet(gc.ROOT / "results/texas2k_nested/nested_all_T2/samples.parquet")[["lmp_7293", "lmp_7049"]].to_numpy(), 0.9, axis=0)
     smp, t0 = [], time.perf_counter()
     try:
         # draw i of the subset uses rng [SEED_INNER, i]; i indexes `draws`, so draw d = draws[i]
-        gc.nested_inner(pool, m, ths, groups, [SEED_INNER], a.R, thr, m["loaded"], cols, max(a.workers, 1), samples=smp)
+        nest.nested_inner(pool, m, ths, groups, [SEED_INNER], a.R, thr, m["loaded"], cols, max(a.workers, 1), samples=smp)
     finally:
         if pool is not None:
             pool.terminate()

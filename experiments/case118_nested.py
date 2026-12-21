@@ -47,8 +47,6 @@ import os
 
 os.environ.update(OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1")  # serial timing, before numpy loads
 
-import argparse
-import re
 import time
 from pathlib import Path
 
@@ -58,9 +56,13 @@ import scipy.stats
 
 from experiments.case118_sampling import Cache, Regions, Walk, solve_log
 from experiments.dataset import season_steps
-from lmpsens.distributions import SkewT, _jf_ab, _jf_cdf_ab, _jf_from_score, _jf_logpdf, jf_moments
+from lmpsens.distributions import SkewT
 from lmpsens.matpower import PGLIB_TAG, pglib_case
 from lmpsens.quantile import NAMES as QUANTILE_NAMES, ZGRID, QuantileTable, quantile_method  # noqa: F401 (re-exported)
+from experiments import nested as nest
+from lmpsens import copula as cop
+from lmpsens import estimators as lest
+from lmpsens import nested as lnest
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "results" / "case118_nested"
@@ -336,148 +338,6 @@ def _reference_changes(name="nyiso"):
 
 # ---- scores -----------------------------------------------------------------------------------------------------
 
-def scores(group, x, mu, sd, Sinv, s=None):
-    """Scores (n, P) of the Gaussian log p for errors x (n, k) MW with mean mu (k,), covariance Sigma, Sinv = Sigma^-1,
-    Sigma = diag(s sd) R diag(s sd), at the given s (default 1).
-    d log p / d Sigma = G = (y y^T - Sinv) / 2, y = Sinv (x - mu); chained:
-      bias   b_i (mu_i = b_i sd_i):           sd_i y_i                        (P = k)
-      spread s_i (sd multiplier):             2 (G Sigma)_ii / s_i = (y_i e_i - 1) / s_i, e = x - mu     (P = k)
-      rho    rho_ij, i < j (Sigma_ij = s_i s_j sd_i sd_j rho_ij):  s_i s_j sd_i sd_j (y_i y_j - Sinv_ij)  (P = k(k-1)/2)"""
-    k = len(sd)
-    s = np.ones(k) if s is None else s
-    e = x - mu
-    y = e @ Sinv
-    if group == "bias":
-        return y * sd
-    if group == "spread":
-        return (y * e - 1) / s
-    i, j = np.triu_indices(k, 1)
-    ss = s * sd
-    return (y[:, i] * y[:, j] - Sinv[i, j]) * (ss[i] * ss[j])
-
-
-def band(group_scores, n, fc, dvec, r, batch=4000, return_infl=False, blk=None, rb=None, n_probe=32, seed=0,
-         exact_max=300, blocks=None, moments=None, return_cov=False):
-    """Delta-method interval for one parameter group (or several pooled), LR derivatives on n samples.
-    group_scores(lo, hi) -> (hi - lo, P) scores; fc (n, Q) centred statistics (times n/(n-1)); dvec (P,) reference
-    changes; r the correlation of the changes within the group (covariance dvec_j dvec_l ((1 - r) delta_jl + r)).
-    Pooling: blk (P,) ints label the group of each parameter and rb (B,) the r of each group (independent across
-    groups); or blocks = [(idx, r, M)] with idx the parameter indices of each block and M None (equicorrelated r) or a
-    full covariance (P_b, P_b) of the changes (then dvec_idx should be 1). Default: one group with r.
-    u_nj = dvec_j S_nj fc_n, g = mean_n u_n, V = cov_n(u) / n (covariance of g_hat), C the block covariance of the changes.
-    B_naive^2 = g^T C g;  B^2 = g^T C g - tr(C V)  (E[g_hat^T C g_hat] = g^T C g + tr(C V)); tr(C V) is exact
-    ((mean f^2 s^T C s - g^T C g) / n, s = dvec S).
-    se(B^2)^2 = var_infl + chi2 with chi2 = 2 tr((C V)^2) (chi-square part of the noise, keeps all off-diagonals of V) and
-    var_infl = 4 g^T C V C g (delta method), estimated by var_n(influence)/n minus 4 tr((C V)^2) = 2 chi2 (the plug-in
-    at g_hat is biased up by that; floor 0). tr((C V)^2) is exact for P <= exact_max (P x P moment matrices), else
-    Hutchinson with n_probe seeded Rademacher probes z, zT C V C V z = (V C z).(C V z) (rng seed `seed`); chi2_se is the
-    probe standard error (0 if exact). V is the sample covariance, so tr((C V)^2) is biased up by about rank/n relative
-    (P^2 / n for a full-rank V); negligible for P = 99, n >= 1e5.
-    moments (Q, P, P) = sum_n S_n S_n^T f_n^2 of the unscaled scores (see `score_moments`) skips that accumulation
-    (it does not depend on dvec or r, so callers can compute it once and slice it per group).
-    Returns dict of (Q,) arrays B, B_naive, B2, B2_naive, se_B2, se_B, var_infl, chi2, chi2_se, noise, G (sum of g), se_G
-    (nan with a full-covariance block) and g (P, Q), se_g, plus infl (n, Q), the influence of B^2, if return_infl, and
-    with return_cov the unscaled gradients grad (P, Q) = g / dvec (d Q / d theta_j) and Sigma (P, P) = dvec C dvec, the
-    covariance of the parameter changes, so B2_naive = grad^T Sigma grad."""
-    Q = fc.shape[1]
-    sf = s2f2 = qf2 = None
-    rs = np.empty(n)
-    exact = None
-    for lo in range(0, n, batch):
-        hi = min(lo + batch, n)
-        S = group_scores(lo, hi) * dvec
-        if exact is None:
-            P = S.shape[1]
-            if blocks is None:
-                blk = np.zeros(P, int) if blk is None else np.asarray(blk)
-                rb = np.atleast_1d(np.asarray(r, float)) if rb is None else np.asarray(rb, float)
-                blocks = [(np.flatnonzero(blk == b_), rb[b_], None) for b_ in range(len(rb))]
-            exact = P <= exact_max
-            if exact:
-                C = np.zeros((P, P))
-                for idx, r_, M in blocks:
-                    C[np.ix_(idx, idx)] = M if M is not None else (1 - r_) * np.eye(len(idx)) + r_
-                UU = np.zeros((Q, P, P)) if moments is None else moments * np.outer(dvec, dvec)
-            else:
-                Z1 = np.random.default_rng(seed).choice([-1.0, 1.0], size=(P, n_probe))
-                Z = np.concatenate([Z1, _apply_C(Z1, blocks)], 1)
-                A = np.zeros((Q, P, 2 * n_probe))
-        f_ = fc[lo:hi]
-        sf = S.T @ f_ if sf is None else sf + S.T @ f_
-        s2f2 = (S**2).T @ f_**2 if s2f2 is None else s2f2 + (S**2).T @ f_**2
-        qn = (S.T * _apply_C(S.T, blocks)).sum(0)  # s^T C s per sample
-        qf2 = (f_**2).T @ qn if qf2 is None else qf2 + (f_**2).T @ qn
-        rs[lo:hi] = S.sum(1)
-        if exact and moments is None:
-            UU += np.stack([(S * f_[:, q:q + 1] ** 2).T @ S for q in range(Q)])
-        elif not exact:
-            SZ = S @ Z
-            for q in range(Q):
-                A[q] += S.T @ (f_[:, q:q + 1] ** 2 * SZ)
-    g = sf / n
-    se2 = np.maximum(s2f2 / n - g**2, 0.0) / n  # (P, Q)
-    G = g.sum(0)
-    se_G2 = (rs[:, None] * fc).var(0) / n
-    Cg = _apply_C(g, blocks)
-    B2n = (g * Cg).sum(0)
-    noise = (qf2 / n - B2n) / n
-    chi2, chi2_se = np.empty(Q), np.zeros(Q)
-    if exact:
-        for q in range(Q):
-            MV = C @ ((UU[q] / n - np.outer(g[:, q], g[:, q])) / n)
-            chi2[q] = 2 * np.trace(MV @ MV)
-    else:
-        m = n_probe
-        for q in range(Q):
-            VZ = (A[q] / n - np.outer(g[:, q], g[:, q] @ Z)) / n  # V [z, C z]
-            per = 2 * (VZ[:, m:] * _apply_C(VZ[:, :m], blocks)).sum(0)
-            chi2[q], chi2_se[q] = per.mean(), per.std(ddof=1) / np.sqrt(m)
-    chi2 = np.maximum(chi2, 0.0)
-    infl = np.empty((n, Q))
-    for lo in range(0, n, batch):
-        hi = min(lo + batch, n)
-        infl[lo:hi] = 2 * fc[lo:hi] * (group_scores(lo, hi) * dvec @ Cg)
-    B2 = B2n - noise
-    var_infl = np.maximum(infl.var(0, ddof=1) / n - 2 * chi2, 0.0)
-    se_B2 = np.sqrt(var_infl + chi2)
-    B = np.sqrt(np.maximum(B2, 0.0))
-    with np.errstate(divide="ignore", invalid="ignore"):
-        se_B = np.where(B > 0, se_B2 / (2 * B), np.nan)
-    full = any(M is not None for _, _, M in blocks)
-    return dict(B=B, B_naive=np.sqrt(np.maximum(B2n, 0.0)), B2=B2, B2_naive=B2n, se_B2=se_B2, se_B=se_B,
-                var_infl=var_infl, chi2=chi2, chi2_se=chi2_se, noise=noise,
-                G=np.full(Q, np.nan) if full else G, se_G=np.full(Q, np.nan) if full else np.sqrt(se_G2), g=g,
-                se_g=np.sqrt(se2), **({"infl": infl} if return_infl else {}),
-                **({"grad": g / dvec[:, None], "Sigma": _apply_C(np.eye(len(dvec)), blocks) * np.outer(dvec, dvec)}
-                   if return_cov else {}))
-
-
-def score_moments(group_scores, n, fc, batch=4000):
-    """(Q, P, P) = sum_n S_n S_n^T fc_nq^2 for scores S (n, P) (unscaled), the exact-chi2 input of `interval`."""
-    UU = None
-    for lo in range(0, n, batch):
-        hi = min(lo + batch, n)
-        S, f_ = group_scores(lo, hi), fc[lo:hi]
-        U = np.stack([(S * f_[:, q:q + 1] ** 2).T @ S for q in range(fc.shape[1])])
-        UU = U if UU is None else UU + U
-    return UU
-
-
-def _apply_C(x, blocks):
-    """C x for x (P,) or (P, m); C block diagonal over blocks [(idx, r, M)]: M if given else (1 - r) I + r 11^T."""
-    x = np.asarray(x, float)
-    out = np.empty_like(x)
-    for idx, r, M in blocks:
-        xb = x[idx]
-        out[idx] = M @ xb if M is not None else (1 - r) * xb + r * xb.sum(0)
-    return out
-
-
-def band_cov(group_scores, n, fc, M, batch=4000, return_infl=False, **kw):
-    """`interval` for one group with a full covariance M (P, P) of the parameter changes (same debiased se; G, se_G nan)."""
-    P = group_scores(0, 1).shape[1]
-    return band(group_scores, n, fc, np.ones(P), None, batch, return_infl, blocks=[(np.arange(P), 0.0, M)], **kw)
-
 
 def group_band(g, xs, n, fc, m, rc, Sinv, dvecs, batch=4000, scorer=None, return_infl=False):
     """Interval of group g on samples xs (n, k) at theta0: `interval` with Cov = Delta_b^2 C for a tracked bias, else
@@ -485,10 +345,10 @@ def group_band(g, xs, n, fc, m, rc, Sinv, dvecs, batch=4000, scorer=None, return
     def sc(lo, hi):
         if scorer is not None:
             return scorer(g, lo, hi)
-        return scores(g, xs[lo:hi], 0.0, m["sd"], Sinv)
+        return lest.scores(g, xs[lo:hi], 0.0, m["sd"], Sinv)
     if g == "bias" and rc["bias_cov"] == "C":
-        return band_cov(sc, n, fc, rc["delta"]["bias"] ** 2 * m["R"], batch, return_infl)
-    return band(sc, n, fc, dvecs[g], rc["r"][g], batch, return_infl)
+        return lest.band_cov(sc, n, fc, rc["delta"]["bias"] ** 2 * m["R"], batch, return_infl)
+    return lest.band(sc, n, fc, dvecs[g], rc["r"][g], batch, return_infl)
 
 
 def all_band(xs, n, fc, m, rc, Sinv, dvecs, batch=4000, scorer=None, return_infl=False, groups=None, **kw):
@@ -498,7 +358,7 @@ def all_band(xs, n, fc, m, rc, Sinv, dvecs, batch=4000, scorer=None, return_infl
     groups = GROUPS if groups is None else groups
 
     def sc(lo, hi):
-        return np.concatenate([scorer(g, lo, hi) if scorer is not None else scores(g, xs[lo:hi], 0.0, m["sd"], Sinv)
+        return np.concatenate([scorer(g, lo, hi) if scorer is not None else lest.scores(g, xs[lo:hi], 0.0, m["sd"], Sinv)
                                for g in groups], 1)
     sizes = [len(dvecs[g]) for g in groups]
     ends = np.cumsum(sizes)
@@ -511,7 +371,7 @@ def all_band(xs, n, fc, m, rc, Sinv, dvecs, batch=4000, scorer=None, return_infl
         else:
             blocks.append((idx, rc["r"][g], None))
             dvec.append(dvecs[g])
-    return band(sc, n, fc, np.concatenate(dvec), None, batch, return_infl, blocks=blocks, **kw)
+    return lest.band(sc, n, fc, np.concatenate(dvec), None, batch, return_infl, blocks=blocks, **kw)
 
 
 # ---- parameter draws --------------------------------------------------------------------------------------------
@@ -555,7 +415,7 @@ def draw_theta(rng, m, rc, groups, n_draw, info=None):
                         u_ = u_ + v
                     else:
                         gg = gg + v
-            u_, gg, cl = clip_shape(u_, gg)
+            u_, gg, cl = cop.clip_shape(u_, gg)
             if info is not None:
                 info["clipped"] = info.get("clipped", 0) + int(cl.sum())
             nu_d, g_d = 1 / u_, gg
@@ -578,42 +438,6 @@ def draw_theta(rng, m, rc, groups, n_draw, info=None):
             if rejected > 100 * (n_draw + 10):
                 raise RuntimeError(f"draw_theta: {rejected} rejections for {len(out)} accepted draws")
     return out, rejected
-
-
-def nested_variance(Qbar, s2, R):
-    """sigma_I^2 = Var_b(Qbar_b) - mean_b(s2_b) / R from Qbar, s2 (B, Q); se from the per-draw terms
-    psi_b = (Qbar_b - mean)^2 B / (B - 1) - s2_b / R (sd / sqrt(B)). Returns sigma_I^2, se, sigma_I, se(sigma_I)."""
-    Bn = len(Qbar)
-    psi = (Qbar - Qbar.mean(0)) ** 2 * Bn / (Bn - 1) - s2 / R
-    v, se = psi.mean(0), psi.std(0, ddof=1) / np.sqrt(Bn)
-    sig = np.sqrt(np.maximum(v, 0.0))
-    with np.errstate(divide="ignore", invalid="ignore"):
-        se_sig = np.where(sig > 0, se / (2 * sig), np.nan)
-    return v, se, sig, se_sig
-
-
-def nested_cv(Qbar, s2, R, t, Vt, rng, n_boot=2000):
-    """sigma_I^2 with the total bias t (B,) MW as control variate, Var(t) = Vt known exactly:
-    Qbar_b = alpha + beta t_b + e_b (OLS), sigma_I^2 = s_e^2 + (beta^2 - se_beta^2) Vt - mean(s2) / R, s_e^2 with
-    B - 2 degrees of freedom, se_beta^2 = s_e^2 / sum (t - tbar)^2 (removes the bias of beta_hat^2).
-    se by bootstrap over draws (n_boot, rng). Returns sigma_I^2, se, sigma_I, se(sigma_I), beta (Q,), corr(Qbar, t)."""
-    def est(Qb, s2b, tb):
-        tc = tb - tb.mean()
-        Qc = Qb - Qb.mean(0)
-        stt = tc @ tc
-        beta = tc @ Qc / stt
-        res = Qc - np.outer(tc, beta)
-        se2 = (res**2).sum(0) / (len(tb) - 2)
-        return se2 + (beta**2 - se2 / stt) * Vt - s2b.mean(0) / R, beta
-    v, beta = est(Qbar, s2, t)
-    Bn = len(t)
-    boot = np.array([est(Qbar[i], s2[i], t[i])[0] for i in (rng.integers(0, Bn, Bn) for _ in range(n_boot))])
-    se = boot.std(0, ddof=1)
-    sig = np.sqrt(np.maximum(v, 0.0))
-    with np.errstate(divide="ignore", invalid="ignore"):
-        se_sig = np.where(sig > 0, se / (2 * sig), np.nan)
-        corr = np.array([np.corrcoef(Qbar[:, q], t)[0, 1] for q in range(Qbar.shape[1])])
-    return v, se, sig, se_sig, beta, corr
 
 
 # ---- toy with closed forms --------------------------------------------------------------------------------------
@@ -751,8 +575,8 @@ def run_toy(m, rc, n, n_draw, Bn, Rn, out_rows):
         xb = b * sd + rng_x.standard_normal((Rn, k)) @ np.linalg.cholesky(np.outer(ss, ss) * R).T
         fb = np.column_stack([(xb @ w > c).astype(float) for _, w, c in toys])
         Qbar[bi], s2[bi] = fb.mean(0), fb.var(0, ddof=1)
-    nv, nse, nsig, nsig_se = nested_variance(Qbar, s2, Rn)
-    cv = nested_cv(Qbar, s2, Rn, tb, total_bias_var(m, rc), np.random.default_rng(SEED + 14))
+    nv, nse, nsig, nsig_se = lnest.nested_variance(Qbar, s2, Rn)
+    cv = lnest.nested_cv(Qbar, s2, Rn, tb, total_bias_var(m, rc), np.random.default_rng(SEED + 14))
     for qi, (name, w, c) in enumerate(toys):
         P0, grad = toy_exact(w, c, sd, R0)
         Bx = exact_band(grad, dvecs, rc["r"])
@@ -892,77 +716,10 @@ def shape_steps():
     return out
 
 
-def clip_shape(inv_nu, g, lo=0.002, hi=0.45):
-    """Clip so that 1/nu_L = 1/nu - g/2 and 1/nu_R = 1/nu + g/2 lie in [lo, hi] (finite variance, nu_L,R <= 500):
-    g first to |g| <= 2 (hi - lo) ... then 1/nu into [lo + |g|/2, hi - |g|/2]. Returns inv_nu, g, clipped (bool)."""
-    g2 = np.clip(g, -(hi - lo), hi - lo)
-    u2 = np.clip(inv_nu, lo + np.abs(g2) / 2, hi - np.abs(g2) / 2)
-    return u2, g2, (u2 != inv_nu) | (g2 != g)
-
-
-# Quantile method for T_i(z) (lmpsens.quantile: 'direct', 'table', 'grid' or 'grid-v1'), chosen once per run with
-# --quantile; every per-shape evaluator in this module and its importers comes from shape_table. Default 'grid' (since
-# 2026-11-16; 'table' before, which reproduces earlier runs; the grid's shape range grew to the whole clip box on
-# 2026-11-17, and 'grid-v1' is the grid of 2026-11-16), built on first use so importing this module stays cheap.
-QUANTILE_DEFAULT = "grid"
-QUANTILE = None
-
-
-def set_quantile(name, **kw):
-    """Select the quantile method used by shape_table (built once here; the grid takes ~1.6 s)."""
-    global QUANTILE
-    QUANTILE = quantile_method(name, **kw)
-
-
-def shape_table(nu, g, gradients=False):
-    """Evaluator of T_i(z) = F_i^-1(Phi(z)) for shapes nu, g (k,) or (1,), by the selected method: .a, .b, .T(z)
-    (n, k), and .dF_over_phi(z) when gradients=True (one shape)."""
-    if QUANTILE is None:
-        set_quantile(QUANTILE_DEFAULT)
-    return QUANTILE.for_shapes(nu, g, gradients)
-
-
-def copula_sample(w, b, s, sd, R, table):
-    """Errors (n, k) MW from standard normals w (n, k): z = w L^T (L L^T = R), x = b sd + s sd (T(z) - m) / st.
-    Returns x, z, T."""
-    z = w @ np.linalg.cholesky(R).T
-    T = table.T(z)
-    m_, st, _, _ = jf_moments(table.a, table.b)
-    return b * sd + s * sd * (T - m_) / st, z, T
-
-
-def copula_score_parts(z, T, R, nu, g, qab=None):
-    """Per-bus scores (n, k) at theta0 (b = 0, s = 1) of the copula model with marginal shapes nu, g (k,), from the
-    normal scores z and Jones-Faddy values T (n, k). h = d log p / d T = u f / phi + d_T log f, u = z - R^-1 z;
-    bias b_i: -st h;  log s_i: -st r h - 1 (r = (T - m) / st);  rho_ij: (R^-1 z)_i (R^-1 z)_j - (R^-1)_ij (not here);
-    1/nu_i and g_i: h dT + u (dF/da da + dF/db db) / phi + d_a log f da + d_b log f db + dst / st, with
-    da, db = J (dnu, dg), dnu = -nu^2 d(1/nu), dT = dm + dst r. qab = (dF/da / phi, dF/db / phi) or None (exact).
-    Returns dict bias, spread, tail, skew (n, k) and Rz (n, k)."""
-    a, b, ja, jb = _jf_ab(np.asarray(nu, float), np.asarray(g, float))
-    m_, st, dm, ds = jf_moments(a, b)
-    Rinv = np.linalg.inv(R)
-    Rz = z @ Rinv
-    u = z - Rz
-    logf, ft, fa, fb = _jf_logpdf(T, a, b)
-    logphi = -0.5 * z**2 - 0.5 * np.log(2 * np.pi)
-    h = u * np.exp(logf - logphi) + ft
-    r = (T - m_) / st
-    if qab is None:
-        dFa, dFb = _jf_cdf_ab(T, a, b)
-        qab = (dFa * np.exp(-logphi), dFb * np.exp(-logphi))
-    out = {"bias": -st * h, "spread": -st * r * h - 1, "Rz": Rz}
-    for name, (dab_a, dab_b) in (("tail", (ja[0] * -np.asarray(nu, float) ** 2, jb[0] * -np.asarray(nu, float) ** 2)),
-                                 ("skew", (ja[1], jb[1]))):
-        dmt, dst = dm[0] * dab_a + dm[1] * dab_b, ds[0] * dab_a + ds[1] * dab_b
-        out[name] = (h * (dmt + dst * r) + u * (qab[0] * dab_a + qab[1] * dab_b) + fa * dab_a + fb * dab_b
-                     + dst / st)
-    return out
-
-
 def make_scorer(m, x, Sinv, parts=None):
     """group, lo, hi -> (hi - lo, P) scores at theta0 for the model family (Gaussian: `scores`; copula: cached parts)."""
     if m.get("family", "gauss") == "gauss":
-        return lambda g, lo, hi: scores(g, x[lo:hi], 0.0, m["sd"], Sinv)
+        return lambda g, lo, hi: lest.scores(g, x[lo:hi], 0.0, m["sd"], Sinv)
     Rinv = np.linalg.inv(m["R"])
     i, j = np.triu_indices(len(m["sd"]), 1)
 
@@ -1013,8 +770,8 @@ def run_toy_copula(m, rc, x49, scorer, Sinv, dvecs, n_draw, Bn, Rn, out_rows, ba
         fb = (xb > c).astype(float)
         Qbar[bi], s2[bi] = fb.mean(), fb.var(ddof=1)
     tb = np.array([(b * m["sd"]).sum() for b, *_ in dr])
-    nv, nse, nsig, nsig_se = nested_variance(Qbar, s2, Rn)
-    cv = nested_cv(Qbar, s2, Rn, tb, total_bias_var(m, rc), np.random.default_rng(SEED + 14))
+    nv, nse, nsig, nsig_se = lnest.nested_variance(Qbar, s2, Rn)
+    cv = lnest.nested_cv(Qbar, s2, Rn, tb, total_bias_var(m, rc), np.random.default_rng(SEED + 14))
     name = f"1{{x49 > 1.75 sd49}} ({m['family']})"
     for g in GROUPS:
         r_ = res[g]
@@ -1160,91 +917,11 @@ def lookup(cache, table, x, bidx, offset):
     return reg, np.array(table.lmp)[reg][:, bidx]
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--B", type=int, default=100, help="theta draws (nested)")
-    ap.add_argument("--R", type=int, default=1000, help="samples per theta draw (nested)")
-    ap.add_argument("--n", type=int, default=None, help="samples of the delta run (default B R)")
-    ap.add_argument("--variants", default="all,bias,spread,rho", help="nested runs: groups perturbed")
-    ap.add_argument("--nested-variants", default="", help="ny, texas2k: nested (theta draw) runs, comma list of "
-                    "bias, spread, tail, skew, all (B draws x R samples each; default none: delta interval only)")
-    ap.add_argument("--toy-draws", type=int, default=4000)
-    ap.add_argument("--batch", type=int, default=4000)
-    ap.add_argument("--bias-model", choices=("equi", "tracked"), default="tracked",
-                    help="tracked (default, as the NY/Texas grid cases): Cov(b) = Delta_b^2 C; equi: one-year change")
-    ap.add_argument("--tag", default="", help="write to results/case118_nested/<tag>/")
-    ap.add_argument("--stats", choices=("full", "short"), default="full")
-    ap.add_argument("--delta-b", type=float, default=None,
-                    help="tracked bias Delta_b, units of the hour's sd (default: 'b, zones pooled' of nyiso_param_table/tracking.parquet)")
-    ap.add_argument("--tracked-rest", action=argparse.BooleanOptionalAction, default=True,
-                    help="spread and rho as tracking errors (default; --no-tracked-rest: one-year changes)")
-    ap.add_argument("--day-spread", action="store_true",
-                    help="with tracked-rest: spread from the whole-day ewma 60 row (delta.parquet), not the single-hour row of the grid cases")
-    ap.add_argument("--rho-transfer", choices=("same", "scaled"), default="scaled",
-                    help="Delta_z on bus pairs: same as zone pairs, or times a_i a_j (main run)")
-    ap.add_argument("--check-draws", type=int, default=2000, help="theta draws for the total-load log-sd check")
-    ap.add_argument("--seed", type=int, default=None, help="base seed (default 20261140); all seeds derive from it")
-    ap.add_argument("--lookup", choices=("walk", "cache"), default="walk",
-                    help="region look-up: walk from the forecast (default) or stored regions tested by count")
-    ap.add_argument("--workers", type=int, default=1, help="ny, texas2k: processes for the OPF solves")
-    ap.add_argument("--block", type=int, default=None, help="ny, texas2k: samples drawn, solved and reduced at a time (default grid_cases.BLOCK)")
-    ap.add_argument("--tail-mean", action="store_true",
-                    help="ny, texas2k: also save T = E[lambda | lambda > c] rows (and the inner cov of excess and P) in nested.parquet")
-    ap.add_argument("--nug-pairs", type=int, default=None,
-                    help="ny, texas2k: paired samples (common random numbers) for the nug slope at nug0 -/+ h, 2 solves each "
-                         "(default n // 20; 0: the score estimate only)")
-    ap.add_argument("--save-nested-samples", action="store_true",
-                    help="ny, texas2k: also write nested_samples.parquet (variant, draw, sample, lmp0, lmp1 float64 $/MWh at the test buses, lmp_up, lmp_dn at "
-                         "bus 0, shed_mw), one row per nested sample; no change to the draws or nested.parquet")
-    ap.add_argument("--save-inner", action="store_true",
-                    help="ny, texas2k: write inner.parquet (variant, draw, sample, lmp, shed_mw, logw = log p_theta/q) of the first bus; theta0 samples are draw -1, logw 0")
-    ap.add_argument("--inner-is", action="store_true",
-                    help="ny, texas2k nested: importance-sampled inner draws, q_b = alpha p_thetab + (1 - alpha) g_shed (shed proposal at theta0)")
-    ap.add_argument("--nu-q", type=float, default=4.0, help="--inner-is: proposal tail index at S (as case118_is_prod --nu-q)")
-    ap.add_argument("--is-target", choices=("shed", "tail", "mix", "mix_bus"), default=None,
-                    help="--inner-is: proposal g: 'shed' (shed_proposal at theta0) or 'tail' (multivariate t, --nu-q d.o.f., fitted to the theta0 errors with "
-                         "lambda > c at any test bus; needs --tail-mean, no extra solves). Default tail with --tail-mean, else shed")
-    ap.add_argument("--price-buses", default=None, help="ny, texas2k nested: comma list of test (price) buses, e.g. 7293,7049,7337,6320 (default grid_cases.CASES[case]['buses'])")
-    ap.add_argument("--mix-sc", type=float, default=None, help="--is-target mix_bus: component scale in sd of y (default grid_cases.MIXB_SC = 1)")
-    ap.add_argument("--mix-scan-iters", type=int, default=None, help="--is-target mix_bus: bisection steps per scan direction (default grid_cases.MIXB_ITERS = 4)")
-    ap.add_argument("--is-bus-frac", default=None, help="--is-target mix_bus: comma fractions of the component budget per test bus, e.g. 0.7,0.3 (default equal: "
-                                                        "n_j = R - round(alpha R) each, n0 = round(alpha R) shared)")
-    ap.add_argument("--tail-clusters", type=int, default=0, help="--is-target tail: K > 1 gives a mixture of K tilts, one per k-means cluster of the whitened theta0 exceeders (seeded by --seed)")
-    ap.add_argument("--is-alpha", type=float, default=0.5, help="--inner-is: weight alpha of p_thetab in q_b (w <= 1 / alpha)")
-    ap.add_argument("--call-size", type=int, default=10_000,
-                    help="nested: samples of consecutive theta draws gathered into one look-up call (at least this many)")
-    ap.add_argument("--family", choices=("gauss", "t", "skewt"), default="gauss",
-                    help="marginals: Gaussian, or Student-t / Jones-Faddy skew-t joined by a Gaussian copula")
-    ap.add_argument("--delta-tail", type=float, default=None, help="Delta of 1/nu (default: shape_tracking_row('tail'))")
-    ap.add_argument("--delta-skew", type=float, default=None, help="Delta of g (default: shape_tracking_row('skew'))")
-    ap.add_argument("--r-tail", type=float, default=None, help="between-bus correlation of 1/nu changes (default: tracked rbar)")
-    ap.add_argument("--r-skew", type=float, default=None, help="between-bus correlation of g changes (default: tracked rbar)")
-    ap.add_argument("--delta-s", type=float, default=None, help="spread Delta (log s), overrides the tracked value")
-    ap.add_argument("--r-s", type=float, default=None, help="between-bus correlation of spread changes (override)")
-    ap.add_argument("--buses", default=None, help="'bus:c,...': E[lambda_bus] and P(lambda_bus > c), $/MWh; or 'all'")
-    ap.add_argument("--thresholds", default="", help="with --buses all: 'bus:c,...' fixed thresholds ($/MWh), or "
-                    "an earlier run's thresholds.parquet")
-    ap.add_argument("--quantile", choices=QUANTILE_NAMES, default=QUANTILE_DEFAULT,
-                    help="copula families: method for T_i(z) = F_i^-1(Phi(z)) (lmpsens.quantile)")
-    ap.add_argument("--case", choices=("case118", "ny", "texas2k"), default="case118",
-                    help="network, dataset fits and bus correlation (ny, texas2k: experiments/grid_cases)")
-    ap.add_argument("--corr-pairs", default=None, help="ny, texas2k nested: comma list of 'log_s:inv_nu', 'bias:inv_nu': draws the same-zone errors "
-                    "jointly with the measured cross-tracking r (default: per case, CASES['corr_pairs']: ny both pairs, texas2k none; 'none' = independent groups)")
-    ap.add_argument("--solver", choices=("monitored", "direct"), default="monitored",
-                    help="ny, texas2k: OPF for the samples, lmpsens.monitored.MonitoredOPF (constraint generation) "
-                    "or one direct Network.solve each")
-    args = ap.parse_args()
-    if not args.tracked_rest and (args.day_spread or args.delta_s is not None or args.r_s is not None):
-        ap.error("--day-spread, --delta-s and --r-s need tracked-rest (they override the tracked spread)")
-    if args.case == "case118" and args.workers > 1:
-        ap.error("--workers > 1 is only used for ny and texas2k; case118 runs serially")
-    if args.case != "case118":
-        from experiments import grid_cases
-        set_quantile(args.quantile)
-        return grid_cases.nested_main(args)
+def main(args):
+    """case118 nested run (experiments.nested.main parses the arguments and dispatches here)."""
     global OUT, QNAMES, SEED, GROUPS, BUS_Q, BUSES, STATS, EVENTS
     t0 = time.perf_counter()
-    set_quantile(args.quantile)
+    cop.set_quantile(args.quantile)
     t_quantile_build = time.perf_counter() - t0
     if args.seed is not None:
         SEED = args.seed
@@ -1318,9 +995,9 @@ def main():
     if args.family == "gauss":
         x = rng.standard_normal((n, k)) @ np.linalg.cholesky(C0).T
     else:
-        tab0 = shape_table(m["nu"][:1], m["g"][:1], gradients=True)
-        x, z_, T_ = copula_sample(rng.standard_normal((n, k)), 0.0, 1.0, sd, R0, tab0)
-        parts = copula_score_parts(z_, T_, R0, m["nu"], m["g"], tab0.dF_over_phi(z_))
+        tab0 = cop.shape_table(m["nu"][:1], m["g"][:1], gradients=True)
+        x, z_, T_ = cop.copula_sample(rng.standard_normal((n, k)), 0.0, 1.0, sd, R0, tab0)
+        parts = cop.copula_score_parts(z_, T_, R0, m["nu"], m["g"], tab0.dF_over_phi(z_))
         del z_, T_
     scorer = make_scorer(m, x, Sinv, parts)
     T["delta_sample"] = time.perf_counter() - t0
@@ -1352,10 +1029,10 @@ def main():
     t0 = time.perf_counter()
     bands = {g: group_band(g, x, n, fc, m, rc, Sinv, dvecs, args.batch, scorer) for g in GROUPS}
     # comparison only: spread changes with Cov(s) = Delta_s^2 C instead of equicorrelated
-    bands_extra = {"spread_C": band_cov(lambda lo, hi: scorer("spread", lo, hi), n, fc,
+    bands_extra = {"spread_C": lest.band_cov(lambda lo, hi: scorer("spread", lo, hi), n, fc,
                                         rc["delta"]["spread"] ** 2 * R0, args.batch)}
     if rc_alt is not None:  # rho under the other bus-pair transfer of Delta_z
-        bands_extra["rho_alt"] = band(lambda lo, hi: scorer("rho", lo, hi), n, fc,
+        bands_extra["rho_alt"] = lest.band(lambda lo, hi: scorer("rho", lo, hi), n, fc,
                                       rho_delta_vector(m, rc_alt), rc_alt["r"]["rho"], args.batch)
     pool = all_band(x, n, fc, m, rc, Sinv, dvecs, args.batch, scorer)
     T["delta_band"] = time.perf_counter() - t0
@@ -1441,8 +1118,8 @@ def main():
             if args.family == "gauss":
                 xb = b * sd + rng_x.standard_normal((Rn, k)) @ np.linalg.cholesky(np.outer(ss, ss) * R).T
             else:
-                tab = shape_table(nu_d, g_d) if shape_moves else tab0
-                xb = copula_sample(rng_x.standard_normal((Rn, k)), b, s, sd, R, tab)[0]
+                tab = cop.shape_table(nu_d, g_d) if shape_moves else tab0
+                xb = cop.copula_sample(rng_x.standard_normal((Rn, k)), b, s, sd, R, tab)[0]
             t_samp += time.perf_counter() - ts
             pending.append((bi, (b, s, R, nu_d, g_d), xb))
             if len(pending) * Rn >= args.call_size or bi == len(draws) - 1:
@@ -1474,11 +1151,11 @@ def main():
         nv = nested[nested.variant == var]
         Qb = np.column_stack([nv[nv.q == q].sort_values("draw").Qbar.to_numpy() for q in QNAMES])
         S2 = np.column_stack([nv[nv.q == q].sort_values("draw").s2.to_numpy() for q in QNAMES])
-        v, se_v, sig, se_sig = nested_variance(Qb, S2, Rn)
+        v, se_v, sig, se_sig = lnest.nested_variance(Qb, S2, Rn)
         EQ, se_EQ = Qb.mean(0), Qb.std(0, ddof=1) / np.sqrt(Bn)
         tb = dtab[dtab.variant == var].sort_values("draw").total_bias.to_numpy()
         if var in ("all", "bias"):
-            cv = nested_cv(Qb, S2, Rn, tb, Vt, np.random.default_rng(SEED + 300 + v_i))
+            cv = lnest.nested_cv(Qb, S2, Rn, tb, Vt, np.random.default_rng(SEED + 300 + v_i))
         else:
             cv = [np.full(len(QNAMES), np.nan)] * 6
         for qi, q in enumerate(QNAMES):
@@ -1703,7 +1380,7 @@ def write_summary(inp, m, rc, n, Bn, Rn, variants, cmp, delta, toy, toy_info, ne
         Lines += ["\nDraws: 1/ν_i and g_i Gaussian around the base, then clipped so 1/ν_L, 1/ν_R ∈ [0.002, 0.45] "
                   "(clipped bus-values counted in the timing table). Scores at θ0 in closed form "
                   "(`copula_score_parts`, checked against GaussianCopulaSkewT.scores and central differences in "
-                  f"tests/test_case118_nested.py); quantiles T_i(z) by the '{QUANTILE.name}' method of lmpsens.quantile "
+                  f"tests/test_case118_nested.py); quantiles T_i(z) by the '{cop.QUANTILE.name}' method of lmpsens.quantile "
                   "(accuracy and timing of the methods in results/jf_quantile/summary.md), dF/d(a, b) from a cubic "
                   "spline in the normal score (`QuantileTable`). The total-load log-sd check (2b) is Gaussian-only and "
                   "is not run.\n"]
@@ -1848,7 +1525,7 @@ def write_summary(inp, m, rc, n, Bn, Rn, variants, cmp, delta, toy, toy_info, ne
               f"Toy (no OPF): {T['toy']:.1f} s. Delta run: {T['delta_solves']} OPF solves ({T['delta_t_solve']:.1f} s), "
               f"region look-up {T['delta_t_lookup']:.1f} s, sampling {T['delta_sample']:.1f} s, scores and intervals "
               f"(5049 parameters) {T['delta_band']:.1f} s."
-              + (f" Quantile method '{QUANTILE.name}' (build {T['quantile_build']:.1f} s)." if m.get("family", "gauss") != "gauss"
+              + (f" Quantile method '{cop.QUANTILE.name}' (build {T['quantile_build']:.1f} s)." if m.get("family", "gauss") != "gauss"
                  else "") + "\n",
               "Region look-up: "
               + ("walk from the forecast (case118_sampling.Walk; OPF solves = new neighbours and fallbacks)"
@@ -1877,4 +1554,4 @@ def write_summary(inp, m, rc, n, Bn, Rn, variants, cmp, delta, toy, toy_info, ne
 
 
 if __name__ == "__main__":
-    main()
+    nest.main()

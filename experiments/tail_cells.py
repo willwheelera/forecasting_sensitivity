@@ -25,6 +25,7 @@ from experiments import period as pr
 from experiments.dataset import NAME, PARAMS_DIR, ZONES, load_errors
 from experiments.families import standardised
 from lmpsens.distributions import _jf_ab, jf_moments
+from lmpsens import copula as cop
 
 SEED, B = 20261130, 400
 CHUNK = 50                       # bootstrap draws per block
@@ -300,7 +301,6 @@ def cv_tables(YM, zones, sea):
 def tail_prob(cells_tidy, n):
     """P(NYC + LONGIL > t) (t in THR, MW) under the NY base model with per-zone shapes replaced, no OPF. Returns tidy-wide
     DataFrame, one row per variant: sd, skew of D, P>t and binomial se>t, seconds."""
-    from experiments import case118_nested as cn
     from experiments import grid_cases as gc
     from experiments import ny_bootstrap as nb
     c, net, zone_all = gc.load_network("ny")
@@ -320,7 +320,7 @@ def tail_prob(cells_tidy, n):
         t0 = time.perf_counter()
         m = dict(m0)
         if sh is not None:
-            u, g, _ = cn.clip_shape(sh[0].reindex(zones).to_numpy()[m["zone"]], sh[1].reindex(zones).to_numpy()[m["zone"]])
+            u, g, _ = cop.clip_shape(sh[0].reindex(zones).to_numpy()[m["zone"]], sh[1].reindex(zones).to_numpy()[m["zone"]])
             m["nu"], m["g"] = 1 / u, g
         zs = nb.model_zone_sums(m, np.random.default_rng(nb.TAIL_SEED), n)
         D = zs[:, zones.index("NYC")] + zs[:, zones.index("LONGIL")]

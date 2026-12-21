@@ -1,6 +1,6 @@
 # Tracking the current skew-t shape (1/nu, g) of the NYISO day-ahead load-forecast error
 
-Hourly errors (actual - forecast, MW) standardised per (series, season-year, 4-h block) by the cell's mean and sd, as nyiso_skew_years (all zones; total = sum of the zones' hourly errors, standardised the same way); season-years 2017-2025, hours with every zone present; days with < 20 hours missing. Reference theta_0: the SkewT maximum-likelihood fit of the series on all hours (zones: fits_families.parquet; total fitted here, nu = 5.75, g = -0.0348). Daily observation y_d = p_0 + mean over the day's hours of the influence N H^-1 s_h(theta_0) (p = 1/nu or g; mu and sigma projected out): a weighted mean of y over a set of days is the one-step Newton update of the SkewT fit on those hours. Parameters are dimensionless, at fixed mean and sd. Lag 2 (data through t-2), test years 2020-2025, rolling origin, year bootstrap (1000 replicates, seeds [20261221, param 0/1, noise method 0-3]), as nyiso_bias_tracking.
+Hourly errors (actual - forecast, MW) standardised per (series, season-year, 4-h block) by the cell's mean and sd, as skew_years (all zones; total = sum of the zones' hourly errors, standardised the same way); season-years 2017-2025, hours with every zone present; days with < 20 hours missing. Reference theta_0: the SkewT maximum-likelihood fit of the series on all hours (zones: fits_families.parquet; total fitted here, nu = 5.75, g = -0.0348). Daily observation y_d = p_0 + mean over the day's hours of the influence N H^-1 s_h(theta_0) (p = 1/nu or g; mu and sigma projected out): a weighted mean of y over a set of days is the one-step Newton update of the SkewT fit on those hours. Parameters are dimensionless, at fixed mean and sd. Lag 2 (data through t-2), test years 2020-2025, rolling origin, year bootstrap (1000 replicates, seeds [20261221, param 0/1, noise method 0-3]), as bias_tracking.
 
 Targets: (ii) the parameter of days t..t+29 (E of the 30-day mean of y; the one-step 30-day fit), the primary one, and (i) the parameter of day t. Delta^2 = MSE - noise + 2 Cov(estimate, target noise). Noise: autocovariance of y about its centred 61-day mean at lags <= 14, corrected for the centring (local_gamma). The slow part is removed locally instead of by the bias study's quadratic over lags 15-90: the daily noise variance is 100-300 times the slow variance, and 61 days is the shortest window that covers the 14-day noise memory on both sides (L >= 57), so the least slow variation is counted as noise. The robustness table gives the other choices; target (i) depends on them much more than (ii).
 
@@ -10,8 +10,8 @@ p_0 + mean of y over a season-year (one-step from the all-years fit) against tha
 
 | parameter | rms (one-step - refit) | rms se of refit | corr(one-step, refit) | sd of refits | mean (one-step - refit) |
 |---|---|---|---|---|---|
-| 1/nu | 0.0098 | 0.0364 | 0.992 | 0.0642 | +0.0052 |
-| g | 0.0053 | 0.0201 | 0.984 | 0.0296 | -0.0010 |
+| 1/nu | 0.0098 | 0.0363 | 0.992 | 0.0642 | +0.0052 |
+| g | 0.0053 | 0.0200 | 0.984 | 0.0296 | -0.0010 |
 
 ## Noise of the daily observation
 
@@ -54,8 +54,8 @@ Year-to-year references (skew_steps.parquet, pooled over zones): one-year change
 
 | cell | sigma_D ± se | separable from noise | 95% bound | sigma_yr | se of one cell |
 |---|---|---|---|---|---|
-| year | 0.0410 ± 0.0158 | no | 0.0605 | 0.0341 | 0.0364 |
-| season | 0.0546 ± 0.0217 | no | 0.0804 | 0.0457 | 0.0658 |
+| year | 0.0412 ± 0.0158 | no | 0.0605 | 0.0342 | 0.0363 |
+| season | 0.0548 ± 0.0216 | no | 0.0805 | 0.0458 | 0.0657 |
 
 **Delta per zone** (± se), 1/nu, target ii.
 
@@ -101,8 +101,8 @@ Year-to-year references (skew_steps.parquet, pooled over zones): one-year change
 
 | cell | sigma_D ± se | separable from noise | 95% bound | sigma_yr | se of one cell |
 |---|---|---|---|---|---|
-| year | 0.0193 ± 0.0105 | no | 0.0319 | 0.0155 | 0.0201 |
-| season | 0.0354 ± 0.0172 | no | 0.0562 | 0.0279 | 0.0404 |
+| year | 0.0196 ± 0.0105 | no | 0.0320 | 0.0156 | 0.0200 |
+| season | 0.0358 ± 0.0170 | no | 0.0565 | 0.0282 | 0.0401 |
 
 **Delta per zone** (± se), g, target ii.
 
@@ -164,4 +164,4 @@ Delta (zones / total) by noise method: local centring with windows of 61, 121 an
 | g | ewma 365 | i | 0.0148 | 0.0140 | -0.000025 ± 0.000080 | 0.000443 | 0.000382 | 0.261 | 0.228 |
 | g | ewma 365 | ii | 0.0149 | 0.0164 | +0.000048 ± 0.000033 | 0.000186 | 0.000181 | 0.260 | 0.331 |
 
-Run time: 73 s (synthetic check 68 s).
+Run time: 131 s (synthetic check 123 s).

@@ -4,7 +4,9 @@ noise-corrected band and toy gradients against closed forms."""
 import numpy as np
 import scipy.stats
 
-from experiments.case118_nested import band, exact_band, nested_variance, scores, toy_exact
+from lmpsens.estimators import band, scores
+from experiments.case118_nested import exact_band, toy_exact
+from lmpsens.nested import nested_variance
 
 K = 5
 SD = np.array([1.0, 2.5, 0.4, 7.0, 3.0])
@@ -111,7 +113,7 @@ def test_nested_variance_unbiased():
 
 def test_band_cov_matches_equicorrelated_band():
     """band_cov with M = Delta^2 ((1 - r) I + r 11^T) gives the same B_naive, noise and B as band()."""
-    from experiments.case118_nested import band_cov
+    from lmpsens.estimators import band_cov
     rng = np.random.default_rng(4)
     R = corr(rng)
     Sinv = np.linalg.inv(np.outer(SD, SD) * R)
@@ -130,7 +132,7 @@ def test_band_cov_matches_equicorrelated_band():
 def test_nested_cv_unbiased_and_tighter():
     """Control-variate sigma_I^2 on Qbar_b = beta t_b + u_b + noise with Var(t) known: unbiased over replicates and
     with a smaller spread than the plain estimator."""
-    from experiments.case118_nested import nested_cv
+    from lmpsens.nested import nested_cv
     rng = np.random.default_rng(5)
     Bn, Rn, Vt, beta, tau_u, sig = 100, 50, 4.0, 0.5, 0.2, 1.0
     plain, cv = [], []
@@ -148,7 +150,8 @@ def test_nested_cv_unbiased_and_tighter():
 
 
 def _copula_setup(seed=6, nu=7.0, g=0.03):
-    from experiments.case118_nested import QuantileTable, copula_sample
+    from experiments.case118_nested import QuantileTable
+    from lmpsens.copula import copula_sample
     rng = np.random.default_rng(seed)
     R = corr(rng)
     nu_k, g_k = np.full(K, nu), np.full(K, g)
@@ -160,7 +163,7 @@ def _copula_setup(seed=6, nu=7.0, g=0.03):
 def test_copula_scores_match_library_and_differences():
     """copula_score_parts (exact and tabulated dF) against GaussianCopulaSkewT.scores along the matching tangents,
     and the 1/nu_i and g_i columns against central differences of its logpdf."""
-    from experiments.case118_nested import copula_score_parts
+    from lmpsens.copula import copula_score_parts
     from lmpsens.distributions import GaussianCopulaSkewT
     R, nu_k, g_k, tab, x, z, T = _copula_setup()
     cov = np.outer(SD, SD) * R

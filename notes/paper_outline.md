@@ -1,3 +1,5 @@
+**SUPERSEDED 2026-12-08: `notes/paper_outline.tex` is the only current outline. Do not update or rely on this file.**
+
 # Paper outline (draft, 2026-12-03)
 
 Previous version (2026-11-17, 118-bus main result) is superseded; the main cases are now New York and Texas.

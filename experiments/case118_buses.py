@@ -32,6 +32,7 @@ import pandas as pd
 
 from experiments import case118_nested as cn
 from experiments.case118_sampling import Cache
+from lmpsens import nested as lnest
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "results" / "case118_buses"
@@ -379,8 +380,8 @@ def shedding():
                 out = {}
                 for lab, st in (("with", full), ("without", kept)):
                     Qb, s2 = st["mean"].to_numpy()[:, None], st["var"].to_numpy()[:, None]
-                    v, se, sig, se_sig = cn.nested_variance(Qb, s2, R_)
-                    cv = cn.nested_cv(Qb, s2, R_, tb, Vt, np.random.default_rng(SEED + 7))
+                    v, se, sig, se_sig = lnest.nested_variance(Qb, s2, R_)
+                    cv = lnest.nested_cv(Qb, s2, R_, tb, Vt, np.random.default_rng(SEED + 7))
                     out[lab] = (sig[0], se_sig[0], cv[2][0], cv[3][0], float(Qb.mean()))
                 B = float(c_.B.iloc[0])
                 erows.append(dict(model=model, variant=var, q=q, B=B, voll_samples=int(hit[:, bi].sum()),

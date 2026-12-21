@@ -6,8 +6,8 @@ central finite difference of the closed form; B_exact = sqrt(sum_j (dT/dtheta_j 
 import numpy as np
 from scipy import stats
 
-from experiments import case118_nested as cn
 from experiments.tail_band import ratio_band
+from lmpsens import estimators as lest
 
 EDGES, PRICES, C = np.array([0.0, 1.0]), np.array([30.0, 40.0, 100.0]), 35.0  # $/MWh
 
@@ -27,7 +27,7 @@ def test_ratio_band_matches_closed_form():
     lam = PRICES[np.searchsorted(EDGES, x)][:, None]
     z = (x - mu) / np.exp(ls)
     S = np.column_stack([z / np.exp(ls), z**2 - 1])  # scores d log phi / d mu, d / d log sd
-    call = lambda fc, **kw: {"g": cn.band(lambda lo, hi: S[lo:hi], n, fc, dvec, 0.0, **kw)}
+    call = lambda fc, **kw: {"g": lest.band(lambda lo, hi: S[lo:hi], n, fc, dvec, 0.0, **kw)}
     r = ratio_band(call, lam, np.array([C]))["g"]
     h = 1e-5
     grad = np.array([(exact_T(mu + h, ls) - exact_T(mu - h, ls)) / (2 * h),
@@ -47,7 +47,7 @@ def _rep_B2(seed, n, mu=0.3, ls=np.log(0.8), dvec=np.array([0.15, 0.1])):
     lam = np.array(PRICES)[np.searchsorted(EDGES, x)][:, None]
     z = (x - mu) / np.exp(ls)
     S = np.column_stack([z / np.exp(ls), z**2 - 1])
-    call = lambda fc, **kw: {"g": cn.band(lambda lo, hi: S[lo:hi], n, fc, dvec, 0.0, **kw)}
+    call = lambda fc, **kw: {"g": lest.band(lambda lo, hi: S[lo:hi], n, fc, dvec, 0.0, **kw)}
     r = ratio_band(call, lam, np.array([C]))["g"]
     return r["B2"][0], r["se_B2"][0], r["se_B2_noplugin"][0]
 

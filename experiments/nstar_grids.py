@@ -19,6 +19,9 @@ import re
 import numpy as np
 import pandas as pd
 
+from experiments.battery_threshold import NY_VOLL
+from experiments import nested as nest
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SEED = 20263001
 N_BOOT = 2000
@@ -101,23 +104,70 @@ def nstar_b(var1, Qbar, s2, R, rng, n_boot=N_BOOT, var1_boot=None):
     return v, se_v, (var1 / v if v > 0 else np.nan), lo, hi, (vb <= 0).mean()
 
 
-TAG = {"ny": "nested_all_T_corr3", "texas2k": "nested_all_T2"}  # s1619 fit; NY with correlated same-zone groups
+def nstar_b_stratified(var1, g, q, W, rng, var1_boot, n_boot=N_BOOT):
+    """n*(b) for a stratified nested run: sigma_dist^2 from the stratified-weighted estimator (outer_strata.boot_stratified, weights
+    W_h / n_h, bootstrap within strata; T rows use the jackknife tail_corrected, as outer_strata.nested_strata_table). g: the per-draw
+    rows of statistic q (columns Qbar, s2, R, stratum, g*). Returns v = sigma_dist^2, se_v, n* = var1 / v, q05, q95 of the resamples
+    (resampled theta0 variance over resampled sigma_dist^2), share of resamples with v <= 0 (sigma_dist is clipped at 0, so v = 0)."""
+    from experiments import outer_strata as es
+    from lmpsens import nested as lnest
+    v, var = g.Qbar.to_numpy(), (g.s2 / g.R).to_numpy()
+    if q.startswith("T(") and lnest.tail_corrected(g) is not None:
+        v, var = lnest.tail_corrected(g)
+    ok = np.isfinite(v)
+    est, _, b = es.boot_stratified(v[ok], np.sqrt(var[ok]), g.stratum.to_numpy()[ok], W, rng, n_boot, level=np.inf, return_boot=True)
+    sd, vb = est[1], b[:, 1] ** 2
+    v1 = var1_boot[rng.integers(0, len(var1_boot), len(vb))]
+    ns = np.where(vb > 0, v1 / np.where(vb > 0, vb, 1), np.inf)
+    lo, hi = np.quantile(ns, [0.05, 0.95])
+    return sd**2, vb.std(ddof=1), (var1 / sd**2 if sd > 0 else np.nan), lo, hi, (vb <= 0).mean()
 
 
-def run_case(case):
-    d = ROOT / "results" / f"{case}_nested" / TAG[case]
+VOLL = {"ny": NY_VOLL}  # $/MWh; statistics use min(lmp, VOLL). Missing case: raw prices (Texas rows pre-cap)
+RUN_VOLL = {"ny": NY_VOLL, "texas2k": 5000.0}  # $/MWh, VOLL of the case for the reserve-curve (--run) runs
+CAP_DATE = "2026-12-09"
+TAG = {"ny": "mixbus_T_B2000_ml", "texas2k": "mixbus_T_B2000_ml"}  # ML theta, correlated same-zone groups on both grids (job_queue step 2)
+
+
+def run_case(case, run=None):
+    """n* for `case`. run: name of a directory under results/<case>_nested/ (a different run, e.g. the reserve-curve
+    scarcity runs) -> outputs go to results/nstar_<case>_<run>/ and the old summary is untouched. In that case prices are used
+    as saved (no VOLL cap, the scarcity curve bounds them), B is the independent four-group B from delta.parquet (no
+    cross terms), and B of T(...) rows is NaN (the gradient cache belongs to the default run)."""
+    d = ROOT / "results" / f"{case}_nested" / (run or TAG[case])
+    out_d = d if run is None else ROOT / "results" / f"nstar_{case}_{run}"
+    out_d.mkdir(parents=True, exist_ok=True)
     from experiments import cross_group_effect
-    cross_b2 = cross_group_effect.cross_b2 if cross_group_effect.draw_r(case) else None  # no corr_pairs: independent B
+    cross_b2 = cross_group_effect.cross_b2 if run is None and cross_group_effect.draw_r(case) else None  # no corr_pairs: independent B
     delta, nested, s = (pd.read_parquet(d / f"{f}.parquet") for f in ("delta", "nested", "samples"))
+    if case == "texas2k" and run is None:  # raw solver LMPs are stored; statistics use min(lmp, VOLL = 5000 $/MWh)
+        lc = [c for c in s.columns if c.startswith("lmp_")]
+        s[lc] = np.minimum(s[lc], 5000.0)
     buses = [c[4:] for c in s.columns if c.startswith("lmp_") and c[4:].isdigit()]
     thr = {b: np.quantile(s[f"lmp_{b}"].to_numpy(), 0.9) for b in buses}
+    voll = VOLL.get(case, np.inf) if run is None else RUN_VOLL[case]
+    strat = run is not None and "stratum" in nested
+    K = nested.stratum.nunique() if strat else None
+    if run is not None:  # project rule: statistics use min(lmp, VOLL of the case); this binds on NY (line-penalty steps 2500/4000 > VOLL 2000)
+        from lmpsens import dcopf
+        lc = [c for c in s.columns if c.startswith("lmp_")]
+        s[lc] = dcopf.capped_lmp(s[lc].to_numpy(), voll)
+        thr = {b: np.quantile(s[f"lmp_{b}"].to_numpy(), 0.9) for b in buses}
+        voll = np.inf  # nested draws are used as saved (no raw nested samples to recap)
+    if np.isfinite(voll):  # cap from the saved raw samples, no solves; theta0 samples and the nested table (voll = inf reproduces the saved nested.parquet)
+        ns = pd.read_parquet(d / "nested_samples.parquet")
+        nested = nest.recap_nested(nested, ns, np.array([thr[b] for b in buses]), voll)
+        nested.to_parquet(d / "nested_capped.parquet", index=False)
+        s = s.assign(**{c: np.minimum(s[c], voll) for c in s.columns if c.startswith("lmp_")})
     rng = np.random.default_rng([SEED, 0 if case == "ny" else 1])
     rows = []
     for q in nested.q.unique():
         g = nested[(nested.q == q) & nested.Qbar.notna()].sort_values("draw")  # T draws with no exceeder are NaN (dropped)
         Qbar, s2, R = g.Qbar.to_numpy(), g.s2.to_numpy(), g.R.iloc[0]
         dq = delta[(delta.q == q) & delta.group.isin(GROUPS)]
-        if q.startswith("T("):  # no delta rows: four-group B2 from the gradient cache (no rho, nug)
+        if q.startswith("T(") and run is not None:
+            B2, Q0 = np.nan, T0(s[f"lmp_{q[3:].split('>')[0]}"].to_numpy(), thr[q[3:].split('>')[0]])
+        elif q.startswith("T("):  # no delta rows: four-group B2 from the gradient cache (no rho, nug)
             B2 = cross_group_effect.linear_B(case, [q], None, GROUPS).B_ind.iloc[0] ** 2
             Q0 = T0(s[f"lmp_{q[3:].split('>')[0]}"].to_numpy(), thr[q[3:].split('>')[0]])
         else:
@@ -127,16 +177,26 @@ def run_case(case):
         B = np.sqrt(B2c) if B2c > 0 and not np.isnan(B2c) and "up−λ_dn" not in q else np.nan
         var1 = single_sample_var(q, s, thr)
         v1b = var1_resampled(q, s, thr, rng)
-        v, se_v, nb, nb_lo, nb_hi, p_neg = nstar_b(var1, Qbar, s2, R, rng, var1_boot=v1b)
+        if strat:
+            v, se_v, nb, nb_lo, nb_hi, p_neg = nstar_b_stratified(var1, g, q, np.full(K, 1 / K), rng, v1b)
+        else:
+            v, se_v, nb, nb_lo, nb_hi, p_neg = nstar_b(var1, Qbar, s2, R, rng, var1_boot=v1b)
         rows.append(dict(case=case, quantity=q, Q0=Q0, sd1=np.sqrt(var1), var1=var1, B=B, B_ind=B_ind,
                          var_nested=v, se_var_nested=se_v, sd_nested=np.sqrt(max(v, 0)),
                          sd_nested_se=se_v / (2 * np.sqrt(v)) if v > 0 else np.nan,
                          nstar_a=var1 / B**2 if B > 0 else np.nan, nstar_b=nb, nstar_b_q05=nb_lo, nstar_b_q95=nb_hi, se_var1=v1b.std(ddof=1),
                          share_v_nonpos=p_neg, flag_b=int(v < 2 * se_v), R=R, B_draws=len(Qbar), seed=SEED))
     out = pd.DataFrame(rows)
-    out.to_parquet(d / "nstar.parquet", index=False)
+    out.to_parquet(out_d / "nstar.parquet", index=False)
     f = lambda x: f"{x:.3g}"
-    L = [f"# n* for {case} ({TAG[case]}, variant all)", "",
+    cap = (f"Prices capped at VOLL = {voll:g} $/MWh (statistics use min(lambda, VOLL), recomputed {CAP_DATE} from the saved raw nested and theta0 samples, "
+           "0 solves; n* (a), B and Q0 of non-T rows come from delta.parquet, rerun capped 2026-12-09 (theta0 score run, seed 20261900, 100015 solves, tag theta0_capped; pre-cap copy delta_precap.parquet))." if np.isfinite(voll)
+           else f"theta0 samples capped at VOLL = {RUN_VOLL[case]:g} $/MWh; nested draws used as saved (scarcity curve; no raw nested samples to recap)." if run is not None
+           else "Mixed caps: the theta0 samples (var1, Q0, single-sample sd) are capped at VOLL = 5000 $/MWh, the nested table (sigma_dist (b)) is uncapped raw prices.")
+    L = [f"# n* for {case} ({run or TAG[case]}, variant all)", "", cap, "",
+         *(["Stratified outer draws: sigma_dist (b) is the stratified-weighted estimator of outer_strata.boot_stratified (equal-probability strata, "
+            f"{K} strata, weights W_h / n_h, inner noise removed, bootstrap within strata); the n*(b) interval resamples the draws within strata. "
+            f"Prices are capped with lmpsens.dcopf.capped_lmp at VOLL = {RUN_VOLL[case]:g} $/MWh.", ""] if strat else []),
          f"n* = Var(single sample at theta0) / sigma_dist^2. (a) sigma_dist = B (linear response, sqrt of summed B2 over bias, spread, tail, skew; NY: plus the cross terms of the correlated pairs drawn in the nested run, B (independent) without them); "
          f"(b) sigma_dist^2 = Var_b(Qbar_b) - mean(s2_b)/R (inner sampling noise removed; {out.B_draws.iloc[0]} outer draws, R = {int(out.R.iloc[0])}); n*(b) interval = 5% and 95% quantiles of "
          f"{N_BOOT} bootstrap resamples of the outer draws together with {N_BOOT_V} resamples of the theta0 samples (uncertainty of var1); resamples with variance <= 0 give n* = inf and are kept (share in the last column; seed [{SEED}, case index]). flag = deconvolved variance < 2 se. Units: E and excess $/MWh, P unitless; "
@@ -145,7 +205,7 @@ def run_case(case):
     for r in out.itertuples():
         L.append(f"| {case} | {r.quantity} | {f(r.Q0)} | {f(r.sd1)} | {f(r.B)} | {f(r.B_ind)} | {f(r.sd_nested)} ± {f(r.sd_nested_se)} | {f(r.nstar_a)} | "
                  f"{f(r.nstar_b)} [{f(r.nstar_b_q05)}, {f(r.nstar_b_q95)}] | {r.share_v_nonpos:.3f} | {'not clearly > 0' if r.flag_b else ''} |")
-    (d / "nstar.md").write_text("\n".join(L) + "\n")
+    (out_d / f"nstar_{case}.md" if run else out_d / "nstar.md").write_text("\n".join(L) + "\n")
     return out
 
 
@@ -174,7 +234,11 @@ def run_pjm5():
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--cases", default="ny,texas2k,pjm5", help="comma list of ny, texas2k, pjm5")
-    for c in ap.parse_args().cases.split(","):
-        o = run_pjm5() if c == "pjm5" else run_case(c)
+    ap.add_argument("--run", default=None, help="case=dir pairs, e.g. ny=<dir>,texas2k=<dir>: read results/<case>_nested/<dir>; "
+                    "output to results/nstar_<case>_<dir>/ (cases taken from --run, pjm5 skipped)")
+    a = ap.parse_args()
+    runs = dict(x.split("=") for x in a.run.split(",")) if a.run else {}
+    for c in (list(runs) if runs else a.cases.split(",")):
+        o = run_pjm5() if c == "pjm5" else run_case(c, runs.get(c))
         if c != "pjm5":
             print(o[["quantity", "Q0", "sd1", "B", "sd_nested", "nstar_a", "nstar_b", "nstar_b_q05", "nstar_b_q95", "share_v_nonpos"]].to_string(float_format=lambda x: f"{x:.3g}"))

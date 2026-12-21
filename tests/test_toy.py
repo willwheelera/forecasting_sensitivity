@@ -167,3 +167,28 @@ def test_bootstrap_se_matches_sigma_over_sqrt_n():
     x = rng.normal(3.0, 2.0, size=(400, 2))
     se = bootstrap_se(x, rng, n_boot=4000)
     assert np.allclose(se, x.std(axis=0, ddof=1) / np.sqrt(400), rtol=0.05)
+
+
+def test_capped_lmp_unique_where_shed():
+    """3-bus triangle (VOLL 1000 $/MWh). Load [0, 560, 30] MW: bus 3 fully shed with a degenerate dual face
+    [1000, 1980] $/MWh, so the raw LMP is a vertex choice but min(., VOLL) of every optimal dual is 1000. Load
+    [0, 0, 300] MW: bus 3 partly shed (20 MW), raw LMP exactly VOLL. Load [0, 30, 300] MW: bus 3 shed too. Load [0, 0, 100] MW (after the loop): no shed, cap inactive."""
+    from lmpsens.dcopf import DualFace, capped_lmp
+
+    net = three_bus()
+    face = DualFace(net)
+    for load in ([0.0, 560.0, 30.0], [0.0, 0.0, 300.0], [0.0, 30.0, 300.0]):
+        load = np.array(load)
+        r = net.solve(load)
+        shed = np.flatnonzero(r.shed > 1e-6)
+        assert shed.size
+        for i in shed:
+            up, dn, ok = face.bounds(load, r.cost, i)
+            assert ok and up >= net.voll - 1e-4 and dn >= net.voll - 1e-4  # face LPs are chords at tol ~1e-9 |C|
+            assert capped_lmp(r.lmp[i], net.voll) == net.voll
+            assert np.allclose(capped_lmp(np.array([up, dn]), net.voll), net.voll, rtol=0, atol=1e-4)
+            if r.shed[i] < load[i] - 1e-6:  # partly shed
+                assert r.lmp[i] == net.voll
+    r = net.solve([0.0, 0.0, 100.0])
+    assert np.array_equal(capped_lmp(r.lmp, net.voll), r.lmp)
+    assert capped_lmp(np.full((2, 3), 1500.0), 1000.0).shape == (2, 3)

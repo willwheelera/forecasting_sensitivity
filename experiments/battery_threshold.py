@@ -16,7 +16,10 @@ import pathlib
 import numpy as np
 import pandas as pd
 
+from lmpsens.dcopf import capped_lmp
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+NY_VOLL = 2000.0  # $/MWh, lmpsens.matpower.ny_case default; main caps the saved raw prices at this (2026-12-09); --voll inf: raw
 SEED_BOOT = 20261140 + 400  # bootstrap of the inner samples (seeds the multinomial counts)
 BASE, N_HOURS = 32.0, 4
 
@@ -157,7 +160,7 @@ def binom(k, n):
     return p, np.sqrt(p * (1 - p) / n)
 
 
-def summary_lines(a, tag):
+def summary_lines(a, tag, voll=np.inf):
     cs, R0, i0, alt, diff, se = a["cs"], a["R0"], a["i0"], a["alt"], a["diff"], a["diff_se"]
     B = len(diff)
     sig = np.abs(diff) > 2 * se
@@ -170,7 +173,9 @@ def summary_lines(a, tag):
          "Hours are treated as independent draws of the one-hour price (approximation). R(c) = q T + (1 - q) b in $/day per MWh, "
          "q = 1 - (1 - P(lambda > c))^N, T = E[lambda | lambda > c]; inner-IS weights applied. "
          f"Thresholds: the {len(cs)} distinct theta0 price levels between the median and 0.999 quantile ({cs[0]:.2f} to {cs[-1]:.2f} $/MWh), strict exceedance.",
-         f"Bootstrap of the inner samples: {a['nboot']} resamples per draw, seed {a['seed']}.", "",
+         f"Bootstrap of the inner samples: {a['nboot']} resamples per draw, seed {a['seed']}.",
+         (f"Prices capped at VOLL = {voll:g} $/MWh (min(lambda, VOLL) of the saved raw samples, recomputed 2026-12-09, 0 solves)." if np.isfinite(voll)
+          else "Raw prices (no VOLL cap)."), "",
          f"- theta0: best c = {cs[i0]:.2f} $/MWh, R = {R0[i0]:.3f} $/day. R at c_alt = {cs[alt]:.2f}: {R0[alt]:.3f}.",
          f"- {B} draws: best c quantiles (5, 50, 95%): {np.quantile(best_c, [.05, .5, .95]).round(2)} $/MWh; R at own best c: mean {a['Rd'].max(1).mean():.3f}, sd {a['Rd'].max(1).std(ddof=1):.3f}.",
          f"- Share of draws whose best c differs from the theta0 best: {f(differ.sum())}.",
@@ -186,12 +191,14 @@ def main():
     ap.add_argument("--tag", default="nested_all_T_corr3")
     ap.add_argument("--nboot", type=int, default=200)
     ap.add_argument("--variant", default=None, help="variant to analyse (required if inner.parquet holds several)")
+    ap.add_argument("--voll", type=float, default=NY_VOLL, help="cap the prices at VOLL $/MWh (inf: raw)")
     ap.add_argument("--theta0-tag", default=None, help="take the theta0 samples (draw -1) from results/ny_nested/<tag>/samples.parquet "
                     "(default: this run's own)")
     args = ap.parse_args()
     d = ROOT / "results" / "ny_nested" / args.tag
     inner = (pd.read_parquet(d / "inner.parquet", columns=["variant", "draw", "lmp", "logw"]) if (d / "inner.parquet").exists()
              else load_nested(d, theta0_dir=ROOT / "results" / "ny_nested" / args.theta0_tag if args.theta0_tag else None))
+    inner = inner.assign(lmp=capped_lmp(inner.lmp.to_numpy(), args.voll))
     a = analyse(inner, args.nboot, variant=args.variant)
     inner = inner if args.variant is None else inner[inner.variant == args.variant]
     out = d / "battery"
@@ -199,8 +206,8 @@ def main():
     B = len(a["draws"])
     pd.DataFrame(dict(c=np.tile(a["cs"], B + 1), draw=np.repeat(np.r_[-1, a["draws"]], len(a["cs"])),
                       R=np.r_[a["R0"], a["Rd"].ravel()], boot_sd=np.r_[np.nan * a["R0"], a["boot_sd"].ravel()])
-                 ).to_parquet(out / "curves.parquet", index=False)
-    lines = summary_lines(a, args.tag) + decision_lines(decision_stats(a, inner))
+                 ).to_parquet(out / ("curves.parquet" if np.isinf(args.voll) else "curves_capped.parquet"), index=False)  # curves.parquet (raw, c0 = 34.99) is what outer_direction.load_run and the capped runs use
+    lines = summary_lines(a, args.tag, args.voll) + decision_lines(decision_stats(a, inner))
     (out / "summary.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
 

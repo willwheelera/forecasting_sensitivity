@@ -6,6 +6,7 @@ import pytest
 from experiments.case118_sensitivity import band, common_bias, scores
 from lmpsens.distributions import GaussianCopulaT, MvGaussian
 from lmpsens.estimators import score_function
+from lmpsens import estimators as lest
 
 K, NU = 4, 4.0
 SD = np.array([1.0, 2.5, 0.4, 7.0])
@@ -79,7 +80,6 @@ def test_band_se_matches_replication_sd():
     """Both band functions (the sensitivity one wraps the nested one) report se(B) equal to the replication sd of
     the debiased B. Scores S = x ~ N(0, I_3), f = a.x + noise so g = delta a exactly; a = (0.5, 0.1, 0) puts one
     component near the noise floor (the chi-square term matters) and one at exactly 0."""
-    from experiments import case118_nested as cn
     n, reps, delta, a = 1500, 600, 0.3, np.array([0.5, 0.1, 0.0])
     rng = np.random.default_rng(11)
     for r in (0.0, 0.5):
@@ -89,7 +89,7 @@ def test_band_se_matches_replication_sd():
             f = (x @ a + rng.standard_normal(n))[:, None]
             fc = (f - f.mean(0)) * n / (n - 1)
             o = band(x, fc, delta, r)
-            o2 = cn.band(lambda lo, hi: x[lo:hi], n, fc, np.full(3, delta), r)
+            o2 = lest.band(lambda lo, hi: x[lo:hi], n, fc, np.full(3, delta), r)
             np.testing.assert_allclose(o["se_B"], o2["se_B"])
             Bs.append(o["B"][0]), ses.append(o["se_B"][0]), Bn.append(o["B_naive"][0])
         true_B = delta * np.sqrt((1 - r) * (a**2).sum() + r * a.sum() ** 2)
@@ -107,7 +107,6 @@ def test_band_chi2_keeps_offdiagonals_and_probes():
     var(B^2) = 2 tr((CV)^2). Mean reported chi2 must match the replication variance of B^2 (a diagonal-only version is
     2.4x too small at r = 0), for exact moments and for the Hutchinson path; chi2 also equals a brute-force
     2 tr((CV)^2), and a pooled two-block call equals the sum of the single-group B^2 and noise."""
-    from experiments import case118_nested as cn
     n, reps, k, delta = 3000, 400, 10, 0.05
     rng = np.random.default_rng(5)
     for r in (0.0, 0.3):
@@ -117,7 +116,7 @@ def test_band_chi2_keeps_offdiagonals_and_probes():
             f = rng.standard_normal((n, 1))
             fc = (f - f.mean(0)) * n / (n - 1)
             o = band(x, fc, delta, r)
-            oP = cn.band(lambda lo, hi: x[lo:hi], n, fc, np.full(k, delta), r, exact_max=0, n_probe=64, seed=len(B2))
+            oP = lest.band(lambda lo, hi: x[lo:hi], n, fc, np.full(k, delta), r, exact_max=0, n_probe=64, seed=len(B2))
             B2.append(o["B2"][0]), chi.append(o["chi2"][0]), chiP.append(oP["chi2"][0])
         v = np.var(B2, ddof=1)
         assert 0.8 < np.mean(chi) / v < 1.2, (r, np.mean(chi), v)

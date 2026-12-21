@@ -51,6 +51,7 @@ import numpy as np
 import pandas as pd
 
 from experiments.case118_sampling import TOL, Cache, Regions
+from lmpsens import copula as cop
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "results" / "region_lookup"
@@ -74,7 +75,8 @@ def plain_samples(n_draws):
     draws, _ = cn.draw_theta(np.random.default_rng(SEED_THETA), m, rc, groups, n_draws, {})
     rng = np.random.default_rng(SEED_PLAIN)
     k = len(m["sd"])
-    return np.vstack([cn.copula_sample(rng.standard_normal((R_DRAW, k)), b, s, m["sd"], Rb, cn.shape_table(nu, g))[0]
+    return np.vstack([cop.copula_sample(rng.standard_normal((R_DRAW, k)), b, s, m["sd"], Rb, cop.shape_table(nu, g),
+                                       *cop.marg(m))[0]
                       for b, s, Rb, nu, g in draws])
 
 

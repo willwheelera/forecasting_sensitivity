@@ -1,0 +1,10 @@
+texas2k buses (7293, 7049), c0 [231.18, 35.71], spike [376.59, 135.63] $/MWh, rho 0.947, seed 20262150, scarcity iso, fast-start 6000.0, workers 4
+mix scan: 1224 directions at cmax 5, 574 hit
+mix scan: bisection 1/4, 4 s
+mix scan: bisection 2/4, 9 s
+mix scan: bisection 3/4, 18 s
+mix scan: bisection 4/4, 23 s
+mix scan: 1224 directions at cmax 5, 719 hit
+mix scan: bisection 1/4, 3 s
+/home/wwheele1/.local/share/uv/python/cpython-3.14.2-linux-x86_64-gnu/lib/python3.14/multiprocessing/resource_tracker.py:396: UserWarning: resource_tracker: There appear to be 10 leaked semaphore objects to clean up at shutdown: {'/mp-mnrpjm6o', '/mp-_fiyoq11', '/mp-3td8qeal', '/mp-xt5r0xmk', '/mp-czrkr5ew', '/mp-f6o0bpsj', '/mp-m2gl0buf', '/mp-m2a9eu43', '/mp-qzxyke34', '/mp-b7jshrj5'}
+  warnings.warn(

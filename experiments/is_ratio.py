@@ -43,6 +43,34 @@ def variance_ratio(zp_all, zi, B=1000, seed=SEED, chunk=50):
     return ratio, ratio * np.sqrt(rel_p + vb.var(ddof=1) / vi**2)
 
 
+def variance_ratio_self(zi, B=1000, seed=SEED, chunk=50):
+    """Per-sample variance ratio p (1 - p) / v_IS and its bootstrap se, with p = mean of the (N,) IS values zi itself
+    (no plain run: the plain per-sample variance of the indicator is p (1 - p), p known to the IS se). Returns (ratio, se)."""
+    rng = np.random.default_rng(seed)
+    def ratio(z):
+        p = z.mean(axis=-1)
+        return p * (1 - p) / z.var(axis=-1, ddof=1)
+    rb = np.concatenate([ratio(zi[rng.integers(0, len(zi), (min(chunk, B - k), len(zi)))]) for k in range(0, B, chunk)])
+    return float(ratio(zi)), float(rb.std(ddof=1))
+
+
+def zone_ratio_section(d, run="IS skewt"):
+    """Markdown for a results/<case>_is_zone[/<tag>] run without plain samples: stage 2 IS values z = w 1(shed) of `run`
+    (equal-weight iid draws of the final mixture), ratio p (1 - p) / var(z) per sampling solve, and per total solve (the
+    summary's 'Total solves T' of `run` counts pilot, prod scans and zone scans)."""
+    s = pd.read_parquet(d / "samples.parquet", columns=["run", "stage", "log_w", "shed_mw"])
+    x = s[(s.run == run) & (s.stage == 2)]
+    zi = np.exp(x.log_w.to_numpy()) * (x.shed_mw.to_numpy() > 1e-6)
+    r, se = variance_ratio_self(zi)
+    text = (d / "summary.md").read_text()
+    tot = int(re.search(rf"{run}: P\(shed\).*?Total solves (\d+)", text, re.S).group(1))
+    f = len(zi) / tot
+    return (f"## Variance ratio, IS vs plain (equal solves; plain variance p(1 - p) with p from the IS run)\n\n"
+            f"{run}: P(shed) = {zi.mean():.3g} ± {zi.std(ddof=1) / np.sqrt(len(zi)):.2g} from N = {len(zi)} stage 2 IS samples. "
+            f"Per-sample variance ratio p(1 - p) / var(w 1(shed)) = {r:.1f} ± {se:.1f} (bootstrap B = 1000, seed {SEED}).\n\n"
+            f"- Total solves {tot} (pilot, forecast scans and zone scans included): ratio at equal total solves {r * f:.1f} ± {se * f:.1f}.\n")
+
+
 def scan_solves(path):
     """Total forecast-scan solves (single-bus, common shift, conditional scan) printed in summary.md."""
     return int(re.search(r"Scan solves total (\d+)", Path(path).read_text()).group(1))
@@ -82,6 +110,14 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--case", nargs="+", default=["ny", "texas2k"])
     ap.add_argument("--n", type=int, default=100_000)
+    ap.add_argument("--zone-dir", help="results/<dir> of an is_zone run without plain samples: append the self-ratio section")
     a = ap.parse_args()
+    if a.zone_dir:
+        d = ROOT / "results" / a.zone_dir
+        sec = zone_ratio_section(d)
+        t = (d / "summary.md").read_text().partition(sec.split("\n")[0])[0].rstrip("\n")
+        (d / "summary.md").write_text(t + "\n\n" + sec)
+        print(sec)
+        raise SystemExit
     for c in a.case:
         print(c, write_ratio(c, a.n))

@@ -191,7 +191,7 @@ def errors(T, Te, a, b, z):
 
 def timing(meth, draws, sd, rng_seed):
     """Seconds per theta draw: for_shapes + copula_sample (k, R_TIME), and the .T part alone."""
-    from experiments.case118_nested import copula_sample
+    from lmpsens.copula import copula_sample
     rng = np.random.default_rng(rng_seed)
     rows = []
     for d, (b, s, R, nu, g) in enumerate(draws):

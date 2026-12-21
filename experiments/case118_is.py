@@ -47,12 +47,13 @@ import numpy as np
 import pandas as pd
 
 from experiments import case118_nested as cn
-from experiments.case118_is_prod import (ALLBUS, VOLL, exact_tail, f3, family_model, is_est, pm, plain_nested, sdiv,
-                                        weight_diag)
+from experiments.case118_is_prod import ALLBUS, VOLL, exact_tail, f3, family_model, pm, plain_nested, sdiv
+from lmpsens.inner_is import is_est, weight_diag
 from experiments.case118_sampling import TOL, Cache, Walk, solve_log
 from lmpsens.distributions import _jf_ab, _jf_from_score, jf_moments
 from lmpsens.importance import (component_cells, latent_p_scores, mixture_log_weight_latent,
                                 mixture_log_weight_reweight, mixture_log_weight_sets)
+from lmpsens import copula as cop
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "results" / "case118_is"
@@ -189,7 +190,7 @@ def mode_probs(modes, b, s, sd, R, nu, g):
 
 def heavy_shape(nu, g, c):
     """1/nu + c, same g, clipped (1/nu_L, 1/nu_R in [0.002, 0.45])."""
-    u, gq, _ = cn.clip_shape(1 / np.asarray(nu, float) + c, np.asarray(g, float).copy())
+    u, gq, _ = cop.clip_shape(1 / np.asarray(nu, float) + c, np.asarray(g, float).copy())
     return 1 / u, gq
 
 
@@ -220,7 +221,7 @@ def sample_mixture(rng, n, b, s, sd, R, nu, g, comps, pi, alpha, c, table=None, 
     b, s = np.broadcast_to(b, k), np.broadcast_to(s, k)
     comp = rng.choice(len(comps) + 1, n, p=np.r_[1 - alpha, alpha * pi])
     z = rng.standard_normal((n, k)) @ np.linalg.cholesky(R).T
-    tab = table if table is not None else cn.shape_table(nu, g)
+    tab = table if table is not None else cop.shape_table(nu, g)
     T = tab.T(z)
     a, bb, _, _ = _jf_ab(nu, g)
     m, st, _, _ = jf_moments(a, bb)
@@ -244,7 +245,7 @@ def sample_mixture(rng, n, b, s, sd, R, nu, g, comps, pi, alpha, c, table=None, 
         i = np.flatnonzero(comp == mi + 1)
         if len(i):
             zc = z[np.ix_(i, cols)]
-            Tq = (cn.shape_table(nu_q[cols], g_q[cols]).T(zc) if table_scores
+            Tq = (cop.shape_table(nu_q[cols], g_q[cols]).T(zc) if table_scores
                   else _jf_from_score(zc, aq[cols], bq[cols]))
             E[np.ix_(i, cols)] = (Tq - mq[cols]) / sq[cols]
     lw = mixture_log_weight_sets(E, z, np.linalg.inv(R), comps, (nu, g), (nu_q, g_q), alpha, pi, table_scores)
@@ -322,7 +323,7 @@ PROD_SETTING = (0.95, 0.27, 1.0)
 def c_cap(nu, g):
     """Largest c with 1/nu_i + c unclipped at every bus: min_i (0.45 - |g_i|/2 - 1/nu_i) (clip_shape's upper bound on
     1/nu, which keeps 1/nu_L, 1/nu_R <= 0.45)."""
-    u, _, _ = cn.clip_shape(np.full(np.shape(nu), 10.0), np.asarray(g, float))
+    u, _, _ = cop.clip_shape(np.full(np.shape(nu), 10.0), np.asarray(g, float))
     return float((u - 1 / np.asarray(nu, float)).min())
 
 
@@ -348,7 +349,7 @@ def setting_values(E, z, comp, F, lw_h, Rinv, nu, g, comps, settings, weights="g
     if len(F) == 0:
         return V, LW
     if weights == "grid":
-        tab = table if table is not None else cn.shape_table(nu, g)
+        tab = table if table is not None else cop.shape_table(nu, g)
         U, H = component_cells(comp, comps)
         zp, lp = latent_p_scores(E, z, U, H, tab.take(U))
     for i, (alpha, c, pi) in enumerate(settings):
@@ -392,7 +393,7 @@ def design_study(m, comps, members, modes, axis, n, boot=200, chunk=100_000, h=N
     exact = exact_tail(thr, 0.0, 1.0, nu[cols], g[cols])
     ex = np.r_[exact, exact.sum()]
     names = [str(a_["bus"]) for a_ in axis] + ["any"]
-    tab = cn.shape_table(nu, g)
+    tab = cop.shape_table(nu, g)
     P = comp_probs(modes, members, np.zeros(k), np.ones(k), sd, R, nu, g)
     seed, seed_b = SEED + 1000 + 100 * d_h, SEED + 1050 + 100 * d_h
     rng = np.random.default_rng(seed)
@@ -535,7 +536,7 @@ def main():
     ap.add_argument("--call-size", type=int, default=10_000,
                     help="samples per look-up call; nested: consecutive theta draws gathered until a call holds this many")
     ap.add_argument("--out", default=None, help="output directory (default results/case118_is)")
-    ap.add_argument("--quantile", choices=cn.QUANTILE_NAMES, default=cn.QUANTILE_DEFAULT,
+    ap.add_argument("--quantile", choices=cn.QUANTILE_NAMES, default=cop.QUANTILE_DEFAULT,
                     help="method for the Jones-Faddy quantiles T_i(z) (lmpsens.quantile)")
     ap.add_argument("--weights", choices=WEIGHTS, default="grid",
                     help="theta0, known and settings-study runs: heavier draws and weight scores from the quantile grid "
@@ -544,7 +545,7 @@ def main():
                     help="nested runs: quantile grid (default since 2026-11-17) or exact (incomplete beta, earlier "
                          "runs). Earlier runs: --weights table --nested-weights exact --quantile grid-v1")
     args = ap.parse_args()
-    cn.set_quantile(args.quantile)
+    cop.set_quantile(args.quantile)
     if "grid" in (args.weights, args.nested_weights) and not args.quantile.startswith("grid"):
         ap.error("--weights / --nested-weights grid need a grid quantile method (--quantile grid or grid-v1)")
     global OUT
@@ -1014,7 +1015,7 @@ def write_summary(args, sinfo, scan_df, modes, comps, members, qp, ids_l, design
                  f"{int(r_.in_scan)} | {r_.frac_samples_in_scan:.1%} | {int(r_.plain_samples):,} / {int(r_.plain_solves):,} |")
     wdesc = {"grid": "quantile grid (sample_mixture(weights='grid'))", "table": "per-shape score tables (--weights table)",
              "exact": "exact incomplete beta"}
-    L += ["", f"Timing (serial, one thread). Quantile method '{cn.QUANTILE.name}'. Heavier draws and weights: θ0 and "
+    L += ["", f"Timing (serial, one thread). Quantile method '{cop.QUANTILE.name}'. Heavier draws and weights: θ0 and "
           f"known runs and the settings study {wdesc[args.weights]}; nested runs {wdesc[args.nested_weights]}.\n",
           "| run | sampling + weights | look-up | solve time | total |",
           "|---|---|---|---|---|"]

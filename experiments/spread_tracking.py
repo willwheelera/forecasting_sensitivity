@@ -43,7 +43,7 @@ import numpy as np
 import pandas as pd
 import scipy.signal
 
-from experiments.tracking_common import fmt, make_report
+from experiments.tracking_common import fmt, make_report, year_gamma, year_rows
 from experiments import bias_tracking as nbt
 from experiments.dataset import NAME, PARAMS_DIR, TOTAL, ZONES, load_errors, season_steps
 from experiments.period import YEARS, calendar, fold_index, season_year
@@ -425,11 +425,12 @@ def light_noise_terms(gam, targets):
     return out
 
 
-def light_delta(days, Y, est, n_boot, rng, targets=("i", "ii"), test_years=nbt.TEST_YEARS, sel=None):
+def light_delta(days, Y, est, n_boot, rng, targets=("i", "ii"), test_years=nbt.TEST_YEARS, sel=None, yearly=None):
     """Delta^2 matrices (R, S, S) per (estimator, target) for many series, as nbt.analyse (same noise correction and
     year bootstrap) but with the replicates processed in chunks. Days: test years where the target and every
     estimate are finite, per series. Returns dict (name, target) -> Delta^2 (R, S, S), the selection (R, Yn), and the
-    point noise autocovariance gamma (S, S, K + 1)."""
+    point noise autocovariance gamma (S, S, K + 1). yearly: dict that receives (name, target) -> (CP, NP, noise (S,)) of
+    the point estimate (tracking_common.year_rows)."""
     Yn = len(test_years)
     fold = fold_index(days, test_years)
     targ = {"i": Y, "ii": nbt.forward(Y)}
@@ -452,8 +453,13 @@ def light_delta(days, Y, est, n_boot, rng, targets=("i", "ii"), test_years=nbt.T
         if gam0 is None:
             gam0 = gam[0]
         nt = light_noise_terms(gam, targets)
+        if yearly is not None and c == 0:
+            nty = light_noise_terms(year_gamma((G, C)), targets)
         for (nm, tg), (CP, NP, W) in sums.items():
             out[(nm, tg)].append(nbt.delta2(sc, CP, NP, W, nt[tg])[0])
+            if yearly is not None and c == 0:
+                yearly[(nm, tg)] = (CP, NP, np.diagonal(nt[tg][0][0]),
+                                    np.diagonal(nbt.delta2(np.eye(Yn), CP, NP, W, nty[tg])[0], axis1=1, axis2=2))
     return {k: np.concatenate(v) for k, v in out.items()}, sel, gam0
 
 
@@ -579,7 +585,10 @@ def gap_sections(days, X, Q, Pp, bh, Ylog, sd_m, cov_m, names, r, rec):
     # ---- NYISO: daily Fisher z of the 55 pairs
     Yr = fisher_obs(X, Q, Pp, bh)
     est_r = simple_estimators(days, Yr, RHO_HALF_LIVES)
-    d2r, sel_r, gam_r = light_delta(days, Yr, est_r, GAP_BOOT, rng)
+    yearly_r = {}
+    d2r, sel_r, gam_r = light_delta(days, Yr, est_r, GAP_BOOT, rng, yearly=yearly_r)
+    pd.concat([year_rows(CP, NP, nz, keys, nbt.TEST_YEARS, dy, estimator=nm, target=tg)
+               for (nm, tg), (CP, NP, nz, dy) in yearly_r.items()]).to_parquet(OUT / "rho_year.parquet")
     rows = []
     a1 = (1 - rho_p**2).mean(0)                                              # (P,) dz -> drho
     for (nm, tg), d2 in d2r.items():

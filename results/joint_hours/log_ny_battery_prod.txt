@@ -1,0 +1,14 @@
+ny buses (1486, 1493), c0 [32.52, 31.5], spike [782.53, 781.82] $/MWh, rho 0.95, seed 20262100, scarcity iso, fast-start None, workers 4
+mix scan: 1484 directions at cmax 5, 1354 hit
+mix scan: bisection 1/4, 2 s
+mix scan: bisection 2/4, 3 s
+mix scan: bisection 3/4, 6 s
+mix scan: bisection 4/4, 8 s
+mix scan: 1484 directions at cmax 5, 1354 hit
+mix scan: bisection 1/4, 2 s
+mix scan: bisection 2/4, 4 s
+mix scan: bisection 3/4, 6 s
+mix scan: bisection 4/4, 7 s
+IS: n0 150, n_j [150, 150] blocks per draw (1800 solves), scan 12316 + pilot 4000 solves (24 s), K per bus [34, 34]
+/home/wwheele1/.local/share/uv/python/cpython-3.14.2-linux-x86_64-gnu/lib/python3.14/multiprocessing/resource_tracker.py:396: UserWarning: resource_tracker: There appear to be 10 leaked semaphore objects to clean up at shutdown: {'/mp-jggfeyq8', '/mp-yo280w08', '/mp-aclfufwp', '/mp-esc2e4rp', '/mp-f32azmuu', '/mp-6hiyx7ov', '/mp-wo9l7ecm', '/mp-9_wbdw0n', '/mp-vz_p40tw', '/mp-1ajuidbc'}
+  warnings.warn(

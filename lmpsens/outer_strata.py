@@ -16,11 +16,13 @@ def stratum_probs(cuts):
     return np.diff(stats.norm.cdf(c))
 
 
-def neyman(W, S, n):
-    """Integer allocation (H,) summing to n with n_h proportional to W_h S_h (each at least 2)."""
-    x = W * S
+def neyman(W, S, n, cost=None, floor=2):
+    """Integer allocation (H,) summing to n with n_h proportional to W_h S_h / sqrt(c_h) (each at least floor). cost (H,): cost per
+    draw in stratum h (e.g. inner solves); with it the allocation minimizes the variance of the stratified mean at fixed total cost
+    sum n_h c_h (Cochran 5.5), rescaled here to n draws. Default: equal costs (plain Neyman)."""
+    x = W * S / (1.0 if cost is None else np.sqrt(np.asarray(cost, float)))
     x = x / x.sum() * n
-    k = np.maximum(np.floor(x).astype(int), 2)
+    k = np.maximum(np.floor(x).astype(int), floor)
     while k.sum() < n:
         k[np.argmax(x - k)] += 1
     while k.sum() > n:
@@ -74,3 +76,19 @@ def var_ratio(v, se, designs, n, nres, rng, level=60.0):
         t[:, 1] = np.sqrt(np.maximum(t[:, 1], 0))
         return t.var(0)
     return sd(design_targets(v, se, *plain_resample(len(v), n, nres, rng), level)) / sd(design_targets(v, se, *designs(rng, nres), level))
+
+
+def inner_long_table(keep):
+    """Long table (dict of 1-D columns draw, sample, lmp, shed_mw, logw) of the inner samples kept by nested_inner.
+    keep: list of (idx (g,), lmp (g, n), shed (g, n), logw (g, n)[, reserve price (g, n)]); n may differ between entries (strata with their own R_h).
+    One row per (draw, sample), draw = idx, sample = 0..n-1 within the draw, rows ordered by draw."""
+    idx = np.concatenate([k_[0] for k_ in keep])
+    n = np.concatenate([np.full(len(k_[0]), k_[1].shape[1]) for k_ in keep])  # (B,) samples per draw
+    o = np.argsort(idx, kind="stable")
+    cat = lambda j: [r for k_ in keep for r in k_[j]]  # list of per-draw (n,) rows
+    col = lambda j: np.concatenate([cat(j)[i] for i in o])
+    out = dict(draw=np.repeat(idx[o], n[o]), sample=np.concatenate([np.arange(n[i]) for i in o]),
+               lmp=col(1), shed_mw=col(2), logw=col(3))
+    if len(keep[0]) > 4:  # scarcity pricing: reserve price, $/MW-h
+        out["reserve_price"] = col(4)
+    return out

@@ -15,68 +15,6 @@ The linear interval $B$ is the delta-method sd of a statistic under the paramete
 The nested simulation draws 100 parameter vectors from the same changes, and it simulates 1000 error vectors and OPF solves for each draw.
 Both use the model of Section~\ref{sec:grids-base} in the skew-$t$ family of Section~\ref{sec:grids-families}.
 
-\subsubsection{Runs and statistics}
-
-Each grid has one run at the base parameters $\theta_0$.
-The run draws $n = 10^5$ error vectors and solves one OPF for each, and the linear intervals are computed from those samples with no further solves.
-The seeds are 20261900 for New York and 20261950 for Texas, both used with \texttt{np.random.default\_rng}.
-The trace in the score-function formula uses Hutchinson probes with seed 0.
-
-The statistics are the mean price $\E[\lambda]$ at each test bus, in \$/MWh, and the probability $P(\lambda > c)$ that the price exceeds a threshold $c$.
-The threshold $c$ is the 0.9 quantile of the sampled price at $\theta_0$, so the base probability is about 0.1.
-The thresholds are 32.49 and 31.50 \$/MWh at buses 1486 and 1493, and 234.97 and 38.29 \$/MWh at buses 7293 and 7049.
-A further statistic is $P(\mathrm{shed})$, the probability that any load is shed.
-
-The interval $B$ has the unit of its statistic, and its standard error is given beside it.
-The estimate $\hat B^2 = \hat g^\top \Sigma_\theta \hat g - \operatorname{tr}(\Sigma_\theta \hat V_{\hat g})$ subtracts the sampling noise of the estimated gradient $\hat g$ (Proposition~\ref{prop:band}), so it can be negative.
-In that case the tables give the upper bound $\sqrt{\max(\hat B^2 + 2\,\mathrm{se}, 0)}$, where $\mathrm{se}$ is the standard error of $\hat B^2$.
-
-Each score has mean zero under the model, so its mean over the samples checks the estimator.
-Table~\ref{tab:grids-scorecheck} gives the largest Student-$t$ statistic of that mean, over the statistics of each grid.
-A value above about 3 means the mean score differs from zero by more than sampling noise.
-That happens for the bias, spread and tail groups in New York, so the New York intervals for those three groups carry a further uncertainty beyond their standard errors.
-
-\begin{table}[htbp]
-\centering
-\small
-\begin{tabular}{l r r r r r r}
-\toprule
-grid & bias & spread & tail & skew & rho & nug \\
-\midrule
-New York & 3.78 & 3.08 & 3.07 & 1.54 & 0.38 & 0.93 \\
-Texas & 1.27 & 1.84 & 1.93 & 1.52 & 0.58 & 0.65 \\
-\bottomrule
-\end{tabular}
-\caption{Largest Student-$t$ statistic of the mean score, by parameter group.}
-\label{tab:grids-scorecheck}
-\end{table}
-
-\subsubsection{Nested simulation}
-\label{sec:grids-nestedsim}
-
-The nested simulation changes all six groups of Table~\ref{tab:grids-delta} in each draw.
-The bias draws have covariance $\Delta_b^2 M$, where $M$ is the measured correlation matrix of the zone errors.
-The spread, tail and skew draws move the parameter of every zone by the $\Delta$ of the table, with the between-zone correlation $r$ of those changes.
-The shape parameters are clipped to their allowed range.
-The rho draw is a change $\mathrm{d}z$ of the mean Fisher $z$, normal with sd $\bar\Delta_z$, and it is mapped to the common shift $t$ of $\mathrm{logit}\,\beta_z$ on the draw's own model.
-The nug draw is uniform on $[0.01, 0.3]$ in New York and on $[0.01, 0.93]$ in Texas, the range over which the zone fit is equally good.
-Each draw rebuilds the bus sd, the bus correlation and the bias scale, and the network is unchanged.
-In New York, one of the 100 rho draws has a change $\mathrm{d}z$ beyond the bound of the mean Fisher $z$, and it is clipped to $\beta_z = 1$ or $0$.
-
-In New York, the draws of $\log s_z$ and $1/\nu_z$ in the same zone are correlated, as are those of $b_z$ and $1/\nu_z$.
-The correlations are $-0.458$ and $-0.203$, from the cross-tracking of the two quantities.
-Texas draws the groups independently.
-The $\theta$ draws use seeds $[20261900, 11, v]$, and the errors of draw $i$ use $[20261900, 12, v, i]$.
-Here $v$ is the index of the variant, and Texas uses 20261950 in place of 20261900.
-
-The nested sd of a statistic is the sd of the 100 draw means after the noise of the inner samples is removed.
-That is, it is $\sqrt{\max(\mathrm{Var}_d(\bar Q_d) - \overline{s^2_d}/R,\, 0)}$ with $R = 1000$, where $\bar Q_d$ is the mean of draw $d$ and $s^2_d$ its sample variance.
-The nested 5 to 95\% interval is the 5\% and 95\% quantiles of the 100 draw means, and it includes the inner noise.
-The linear $B$ in the comparison is the square root of the sum of the group $B^2$ plus, in New York, the cross terms of the correlated pairs.
-Its group values are those of Tables~\ref{tab:grids-ny} and~\ref{tab:grids-tx}, and the rho and nug groups enter without cross terms.
-The mean of the 100 draw means can differ from $Q_0$, because the nug draws are not centred on the base value $\mathrm{nug}_0$ (0.12 in New York, 0.50 in Texas).
-The linear $B$ has no such shift, because it measures only the spread of the statistic.
-
 \subsubsection{New York intervals}
 
 Bias gives the largest linear $B$ on every statistic of Table~\ref{tab:grids-ny}, and spread gives the second largest.
@@ -241,25 +179,3 @@ $T(\lambda_{7049} > 38.29)$ & 535 & $369 \pm 55$ & 41.3 & $1.44\mathrm{e}{+3}$ &
 \todo{The tail mean at four buses per grid (two more per grid) and the crossover size $n^*$ for the grids wait on the shared-base \texttt{mix\_bus} runs queued for the evening of 12-07.
 The numbers above stay until those runs finish.}
 
-\subsubsection{Cost of the runs}
-
-Table~\ref{tab:grids-cost} gives the cost.
-Each $\theta_0$ run solves $10^5$ OPFs, at 2.21 ms on average in New York and 8.93 ms in Texas.
-The nested simulation solves another $10^5$ OPFs, and the nug estimate solves 10000 more.
-The Texas run adds 4452 dual-face LPs for the upper and lower prices, and the New York run adds 219 (Section~\ref{sec:grids-updn}).
-Eight workers share each run, so the times are summed over workers and are not wall-clock times.
-
-\begin{table}[htbp]
-\centering
-\small
-\begin{tabular}{l r r r r r r}
-\toprule
-grid & ms per solve & solve (s) & dual-face LPs (s) & nug pairs (s) & nested (s) & failed \\
-\midrule
-New York & 2.21 & 221.4 & 5.0 & 7.7 & 77.4 & 0 \\
-Texas & 8.93 & 892.6 & 557.5 & 42.5 & 993.6 & 0 \\
-\bottomrule
-\end{tabular}
-\caption{Cost of the runs, from the timing lines of the two \texttt{summary.md} files.}
-\label{tab:grids-cost}
-\end{table}

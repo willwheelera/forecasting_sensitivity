@@ -9,10 +9,9 @@ season (Dec-Feb, ...; season windows start on the 1st of Dec/Mar/Jun/Sep):
   corr   mean over the zone pairs of the correlation of the hourly errors in the window (zone = 'pairs'; monthly, seasonal only;
          hours in which a zone is missing are dropped)
 Writes results/<DATASET>_errors/series.parquet with columns zone, hours ('all' or the block), resolution, window_start, stat, value, n.
-Also writes tracking.parquet (kind 'bias'|'spread', series 'zones'|TOTAL, date, sq = squared error of the best day-ahead tracker against
-the day's observation, target (i) of bias_tracking / spread_tracking, in the tracking studies' units: bias/sd and log s; zones =
-mean over zones of the squared errors) and tracking_year.parquet (per test season-year rms = sqrt(mean sq), with the study's whole-period noise sd, Delta and se; the
-noise level is only estimated for the whole period, so per-year Delta = sqrt(rms^2 - noise^2 + cov) is not formed).
+Also writes tracking_year.parquet (tracking_years(): per test season-year rms tracking error of bias, log s, rho, 1/nu and g under the
+trackers of tab:delta, with the pooled Delta, its se and the noise sd; needs bias_hour, spread_hour, spread_tracking and
+shape_tracking results; per-year Delta is not formed because the noise level is only estimated for the whole period).
 Run:  uv run python experiments/error_series.py
 """
 import numpy as np
@@ -20,7 +19,7 @@ import pandas as pd
 import scipy.stats
 
 from experiments.dataset import NAME, ROOT, STATS_DIR as OUT, TOTAL, ZONES, load_errors
-from experiments.period import BLOCKS, season_year
+from experiments.period import BLOCKS
 
 GAUSS_SPREAD = 2 * scipy.stats.norm.ppf(0.99)
 
@@ -61,27 +60,65 @@ def window_stats(w, hours):
     return pd.concat(rows, ignore_index=True)
 
 
-TRACKERS = {"bias": "ewma 14", "spread": "ewma 60"}
+# Trackers and targets of tab:delta (notes/paper_outline.tex), per grid: parameter -> (study folder suffix, selection of the
+# per-year file, source of the pooled Delta and se). Bias and spread are the single-hour studies (bias_hour.py, spread_hour.py).
+TRACKERS = {
+    "nyiso": {"bias": "(h) hour curve+kernel e30 b=1", "log s": "block ewma 60", "rho": "curve+ewma 90",
+              "1/nu": "curve+ewma 365", "g": "ewma 365"},
+    "ercot": {"bias": "(f) hour c+e 14", "log s": "block ewma 60", "rho": "curve+ewma 90",
+              "1/nu": "curve+ewma 365", "g": "ewma 365"},
+}
+UNITS = {"bias": "zone sd units", "log s": "log s", "rho": "Fisher z", "1/nu": "1/nu", "g": "g"}
 
 
-def tracking():
-    """(daily squared errors, per-year rms) tables of the best trackers, see the module docstring."""
-    daily, years = [], []
-    for kind, est in TRACKERS.items():
-        d = ROOT / "results" / f"{NAME}_{kind}_tracking"
-        p = pd.read_parquet(d / "predictions.parquet")
-        p = p[(p.estimator == est) & (p.target == "i")].assign(sq=lambda x: (x.estimate - x.observed) ** 2)
-        dl = pd.read_parquet(d / "delta.parquet").query("estimator == @est and target == 'i'").set_index("series")
-        p = p[p.series.isin(ZONES)].groupby("date").sq.mean().to_frame().assign(series="zones").reset_index().pipe(
-            lambda z: pd.concat([z, p[p.series == TOTAL][["date", "sq"]].assign(series=TOTAL)]))
-        for ser, g in p.groupby("series"):
-            r = dl.loc[ser]
-            daily.append(g.assign(kind=kind, noise=r.noise))
-            y = g.groupby(season_year(g.date)).sq.mean()
-            years.append(pd.DataFrame(dict(kind=kind, series=ser, year=y.index, rms=np.sqrt(y.to_numpy()),
-                                           delta_all=r.delta, se_all=r.se_delta, noise_sd=np.sqrt(r.noise))))
-    pd.concat(daily, ignore_index=True).to_parquet(OUT / "tracking.parquet")
-    pd.concat(years, ignore_index=True).to_parquet(OUT / "tracking_year.parquet")
+def pool_years(y, zones):
+    """Per year: n cells (series x targets), rms = sqrt(mean mse) and noise_sd = sqrt(mean noise) over the zones (or pairs)
+    of frame y (series, year, mse, n, noise, any target column), each cell weighted equally as in the pooled Delta^2."""
+    y = y[y.series.isin(zones)]
+    g = y.groupby("year")
+    out = pd.DataFrame(dict(n=g.size(), n_days=g.n.mean(), rms=np.sqrt(g.mse.mean()), noise_sd=np.sqrt(y.noise.mean()),
+                            delta2_year=g.delta2_year.mean()))
+    return out.reset_index()
+
+
+def tracking_years(name=NAME):
+    """tidy table (grid, parameter, tracker, units, year, n, n_days, rms, noise_sd, delta2_year, delta, delta_se, delta2, delta2_se) of the per test season-year rms
+    tracking error of the five parameters under the trackers of tab:delta, with the pooled Delta, its bootstrap se and the
+    whole-period noise sd of the Delta correction (year-level noise is not available, so Delta is not formed per year).
+    Zone model (zones only, no total); correlation over the zone pairs. Written to <STATS_DIR>/tracking_year.parquet."""
+    R = ROOT / "results"
+    tr = TRACKERS[name]
+    parts = []
+
+    def add(par, y, delta, se, d2=None, d2se=None):
+        t = pool_years(y, ZONES if par != "rho" else y.series.unique())
+        d2, d2se = (delta**2, 2 * delta * se) if d2 is None else (d2, d2se)      # delta method unless the bootstrap draws are at hand
+        parts.append(t.assign(grid=name, parameter=par, tracker=tr[par], units=UNITS[par], delta=delta, delta_se=se,
+                              delta2=d2, delta2_se=d2se))
+
+    bh = pd.read_parquet(R / f"{name}_bias_hour" / "hour_year.parquet").query("estimator == @tr['bias']")
+    boot = pd.read_parquet(R / f"{name}_bias_hour" / "hour_boot.parquet").query("estimator == @tr['bias']")
+    x = np.sqrt(np.maximum(boot.zones.to_numpy(), 0))
+    add("bias", bh, x[0], np.std(x[1:], ddof=1), boot.zones.iloc[0], np.std(boot.zones.to_numpy()[1:], ddof=1))
+
+    sy = pd.read_parquet(R / f"{name}_spread_tracking" / "hour_year.parquet").query("resolution == 'hour' and estimator == @tr['log s']")
+    sp = pd.read_parquet(R / f"{name}_spread_tracking" / "hour_pooled.parquet").query("resolution == 'hour' and estimator == @tr['log s']").iloc[0]
+    add("log s", sy, sp.zones, sp.zones_se)
+
+    ry = pd.read_parquet(R / f"{name}_spread_tracking" / "rho_year.parquet").query("estimator == @tr['rho'] and target == 'i'")
+    rd = pd.read_parquet(R / f"{name}_spread_tracking" / "rho_delta.parquet").query("estimator == @tr['rho'] and target == 'i'").iloc[0]
+    add("rho", ry, rd.delta_z, rd.se_z)
+
+    sh = pd.read_parquet(R / f"{name}_shape_tracking" / "year.parquet")
+    sd = pd.read_parquet(R / f"{name}_shape_tracking" / "delta.parquet")
+    for par, key in (("1/nu", "inv_nu"), ("g", "g")):
+        q = sh.query("param == @key and estimator == @tr[@par] and target == 'ii'")
+        d = sd.query("param == @key and noise_method == 'local 61' and estimator == @tr[@par] and target == 'ii' and series == 'zones'").iloc[0]
+        add(par, q, d.delta, d.se_delta)
+    out = pd.concat(parts, ignore_index=True)
+    OUT.mkdir(parents=True, exist_ok=True)
+    out.to_parquet(OUT / "tracking_year.parquet")
+    return out
 
 
 def main():
@@ -94,7 +131,7 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     out.to_parquet(OUT / "series.parquet")
     print(f"wrote {OUT / 'series.parquet'}: {len(out)} rows")
-    tracking()
+    print(tracking_years().groupby(['grid', 'parameter']).agg(years=('year', 'size'), delta=('delta', 'first'), se=('delta_se', 'first')).to_string())
 
 
 if __name__ == "__main__":

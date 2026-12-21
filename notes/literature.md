@@ -149,7 +149,7 @@ Read the NREL preprint (NREL/CP-5500-57340). In Zotero since 2026-11-13, with th
 
 ## sevlian2014 — Sevlian, Patel, Rajagopal, Distribution system load and forecast model, arXiv:1407.3322 (2014)
 
-A short note on day-ahead forecasts of PG&E customers at different aggregation levels. Not peer reviewed. Its scaling law comes from Sevlian & Rajagopal, arXiv:1404.0058. **Not in Zotero.**
+A short note on day-ahead forecasts of PG&E customers at different aggregation levels. Not peer reviewed. Its scaling law comes from Sevlian & Rajagopal, arXiv:1404.0058.
 
 - **Scaling law.** The relative forecast error (RMSE / mean, "CV") is CV(W) = √(3562/W + 41.9) %, with W the mean load. It falls with aggregation to a floor of **6.5%**, and the authors say it flattens beyond about 1 MWh.
 - **Shape.** Residuals pass a normality test beyond about 500 customers.
@@ -280,6 +280,20 @@ Input uncertainty (IU) is the extra variance in a simulation output caused by fi
 - **Adjusted CI (Eq 13):** Ȳ ± q σ̂/√n · √(1 + γ̂²). In their example γ̂ = 17.48 widened a ±0.04 s interval to ±0.63 s.
 - **What it doesn't do:** no reuse of samples, no correlated or high-dimensional inputs (stated as open), nothing beyond local metamodels, no rare events. Derivations of Eq 10 and 12 are in an unpublished working paper.
 
+### zouaoui2003 — Zouaoui, Wilson, accounting for parameter uncertainty in simulation input modeling, IIE Trans. 2003, doi:10.1080/07408170304413 (read the WSC 2001 version, doi:10.1109/wsc.2001.977300; eq. and page numbers below refer to it)
+- **Method:** outer posterior draws of θ, inner replications at each draw. The variance from parameter uncertainty is V_par = S_B² − V_sto (Eq 9, p. 356), the spread of run means minus the simulation noise.
+- **Estimator:** random-effects model, σ̂² = between-run mean square minus within-run mean square / m (Eq 15–17, p. 358). This is the same subtraction as our inner-noise correction, so our nested sd is their estimator.
+- **Quote (p. 354):** fixing the parameters "underestimates the overall (unconditional) uncertainty ... sometimes to a dramatic extent".
+- **What we use:** the estimator and the quote, for motivating the nested reference.
+- **What it doesn't do:** M/M/1 example only; no drift in θ; no reuse of inner samples; no discontinuous outputs.
+
+### xu2020 — Xu, Glynn, Zheng, joint resource allocation for input data collection and simulation, WSC 2020, doi:10.1109/wsc48552.2020.9384050
+- **Problem:** split a budget between collecting input data and running simulation, to select the better of two systems.
+- **Result (Thm 3, p. 2136):** total variance = input term ∝ 1/(data share) + simulation term ∝ 1/(simulation share).
+- **Assumption (p. 2126, 2130):** iid data from a fixed true θ*, so input error falls as c^(−1/2) in the data budget. No drift.
+- **What we use:** the framing of data against simulation budget, which is our n*.
+- **What it doesn't do:** no experiments; no non-stationary inputs; no discontinuous outputs.
+
 ## Five papers on tracking forecast bias (read 2026-11-13)
 
 The question is how to estimate today's forecast-error bias from errors up to day t−2, and how wrong that estimate is.
@@ -381,9 +395,8 @@ Read earlier; the full entry is above under "hodge2013". Re-read from the publis
 
 **Input uncertainty (added 2026-11-13):**
 - Cheng, Holland (1997), *Sensitivity of computer simulation experiments to errors in input data*, J. Stat. Comput. Simul. doi:10.1080/00949659708811809. Origin of the delta-method IU band; no open copy found.
-- Zouaoui, Wilson (2003), *Accounting for parameter uncertainty in simulation input modeling*, IIE Trans. doi:10.1080/07408170304413. WSC 2001 version: doi:10.1109/wsc.2001.977300.
-- Barton, Nelson, Xie (2014), *Quantifying input uncertainty via simulation confidence intervals*, INFORMS J. Comput. doi:10.1287/ijoc.2013.0548. Metamodel-assisted CI that Song et al. only cite.
-- Feng, Song (2025), *Efficient nested simulation experiment design via the likelihood ratio method*, INFORMS J. Comput. doi:10.1287/ijoc.2022.0392. Splitting a budget between outer θ draws and inner samples when inner samples are reused by likelihood ratios.
+- Barton, Nelson, Xie (2014), *Quantifying input uncertainty via simulation confidence intervals*, INFORMS J. Comput. doi:10.1287/ijoc.2013.0548. Metamodel-assisted CI that Song et al. only cite. No access (user, 2026-12-16); don't search for it.
+- Feng, Song (2025), *Efficient nested simulation experiment design via the likelihood ratio method*, INFORMS J. Comput. doi:10.1287/ijoc.2022.0392. Splitting a budget between outer θ draws and inner samples when inner samples are reused by likelihood ratios. No access (user, 2026-12-16); don't search for it.
 
 **Load-forecast errors (added 2026-11-13):**
 - Brown (2014), Iowa State WESEP 594 course report, https://home.engineering.iastate.edu/~jdm/wesep594/NickBrownPaperSpring2014.pdf. Not peer reviewed, unread, no DOI. Appears to use the same data as hodge2013 (NYISO and CAISO, 2010, day-ahead and two-day-ahead); that is our inference.
@@ -703,7 +716,7 @@ Read in full by summary agents. Summaries are in `references/summaries/{ordoudis
 - **What it doesn't do:** the mean is not perturbed; effects are read from figures; sd changes of ±50%.
 - **Claim check:** partly supported. "More sensitive to the family than to the parameters" refers to AC power-flow accuracy; violation probability is sensitive to the sd.
 
-### gonzalezcastellanos2021 — Gonzalez-Castellanos, Hinneck, Mieth, Pozo, Dvorkin, electricity and reserve pricing in chance-constrained electricity markets with asymmetric balancing reserve policies, arXiv:2106.05999 (2021)
+### gonzalez-castellanos2021 — Gonzalez-Castellanos, Hinneck, Mieth, Pozo, Dvorkin, electricity and reserve pricing in chance-constrained electricity markets with asymmetric balancing reserve policies, arXiv:2106.05999 (2021)
 - **Key results:** errors split into one-sided parts with E[ω⁺] = −E[ω⁻] = μ_u; any systematic error is assumed corrected so the imbalance is zero-mean (Eqs. 1–3). Chebyshev tightening √((1 − ε)/ε) ≈ 9.95 at 1 − ε = 0.99. Asymmetric balancing prices carry a term in μ_u (Eqs. 10b–10c, 16d–16e). Up to 9% lower consumer payments under asymmetric node-to-node policy (Table IV, Fig. 4). IEEE 118-bus, 11 wind farms, ENTSO-E 2020 sds.
 - **What we use:** price formulas in which a one-sided error mean enters; Fig. 1 shows a strongly skewed Italian wind node.
 - **What it doesn't do:** the error is zero-mean by assumption; no wrong-distribution test; skew comes from truncation, not from fitted skewness.
@@ -933,3 +946,174 @@ Summary: papers/owen2019_summary.md (read through p. 20; the Lemma 1 and Thm 2 p
 - **Key results:** ALOE picks one failure event j with probability P_j / mubar, samples x conditional on it, and estimates mu = (mubar/n) sum_i 1/S(x_i), where S counts the events occurring at x_i (Eqs 4–5, p. 235). Var ≤ mu(mubar − mu)/n, so the relative error stays bounded as mu → 0 (Thm 1, Eq 7). This needs exact P_j and exact conditional sampling, which Gaussian injections with linear constraints provide. On the Polish winter peak grid (2383 buses, J = 5772 constraints) it reaches mu = 3.7e-23 with se/muhat = 0.0024 at n = 1e4 (Table 2, p. 246).
 - **What we use:** the closest prior work to our shedding sampler. One mixture component per failure event and the balance-heuristic denominator (Eq 4) are already in ALOE.
 - **What it doesn't do:** no defensive component, no heavy-tailed or skewed errors, no components placed by a scan, no price (LMP) events from an OPF, no parameter uncertainty or outer loop. It is Gaussian and DC with fixed linear constraints.
+
+## Twenty-nine papers for the introduction (read 2026-12-11)
+
+Summaries are in `references/summaries/<file>.md`. "Statement n" refers to the six statements at the top of the introduction in `notes/paper_outline.tex`. li2007a, khanpourCongestionStructureExceedance2026, narayan2011 and patton2011 already have entries above; their new summaries add page and equation pointers only.
+
+### stott2009 — Stott, Jardim, Alsaç, DC power flow revisited, IEEE TPWRS 2009
+Summary: `references/summaries/stott2009.md`.
+- **Key results:** DC power flow accuracy "varies enormously" across systems, loadings and elements; no ranking of DC models is possible (Sec. X-A, p. 1295).
+- **What we use:** background for the DC model choice (method). Not under any statement.
+
+### wheelerCongestionPriceUncertainty2026 — Wheeler, Chevalier, Pandey, congestion price uncertainty from interconnection queue by Monte Carlo sampling (2026)
+Summary: `references/summaries/wheelerCongestionPriceUncertainty2026.md`.
+- **Key results:** price standard errors fall as 1/sqrt(N), from 10 to 10,240 samples; at 10,240 samples, se of $100/MWh threshold probabilities below 1% (Sec. III.B).
+- **What we use:** statements 3 and 6.
+
+### zhou2010 — Zhou, Tesfatsion, Liu, global sensitivity analysis for short-term prediction of system variables (2010)
+Summary: `references/summaries/zhou2010.md`.
+- **Key results:** under a regularity condition, each system pattern has one sensitivity matrix J_s and system variables are affine in load within it; nine patterns on the 5-bus AMES case from 365 days.
+- **What we use:** statement 2 (price regions).
+
+### zhou2011 — Zhou, Tesfatsion, Liu, short-term congestion forecasting in wholesale power markets, IEEE TPWRS 2011
+Summary: `references/summaries/zhou2011.md`.
+- **Key results:** load space is covered by convex polytopes, one per pattern (Prop. 1, p. 2187); QuickHull regions and point-inclusion probabilities give congestion forecasts (pp. 2190–2191); the actual pattern is always among the four most probable (Table III, p. 2192).
+- **What we use:** statements 2 and 6.
+
+### zaffran2022 — Zaffran et al., adaptive conformal predictions for time series, ICML 2022
+Summary: `references/summaries/zaffran2022.md`.
+- **Key results:** ACI update alpha_{t+1} = alpha_t + gamma(alpha − 1{miss}) (eq. 2); AR(1) toy coverage 72.6% at gamma = 0, about 90% at gamma = 0.01 (Sec. 2, Fig. 1).
+- **What we use:** bottom list (adaptive intervals, method).
+
+### oconnor2026 — O'Connor et al., the evolution of probabilistic price forecasting techniques: a review, Energies 19(8) 1929 (2026), doi:10.3390/en19081929
+Summary: `references/summaries/oconnor2026.md`. Bib key oconnor2026a has the same title and DOI; likely a Zotero duplicate.
+- **Key results:** quantile price forecasts used with MILP battery trading (p. 18); Bayesian and Monte Carlo methods give full predictive distributions but are costly (Sec. 4.2.1, p. 26).
+- **What we use:** statement 6.
+
+### oconnor2025 — O'Connor et al., probabilistic price forecasting and battery trading (2025)
+Summary: `references/summaries/oconnor2025.md`.
+- **Key results:** battery trading profit depends on the probabilistic method: BM average profit QR 9,873 against SCP 4,952 (Table 6, p. 11); Winkler scores differ much less (Tables 2–5).
+- **What we use:** statement 6 (interval quality and trading value differ).
+
+### pinson2009 — Pinson, Madsen, Nielsen, Papaefthymiou, Klöckl, from probabilistic forecasts to statistical scenarios of short-term wind power production, Wind Energy 12(1), 51–62 (2009), doi:10.1002/we.284
+Summary: `papers/pinson_2009_scenarios_summary.md`.
+- **Key results:** per-horizon quantile forecasts are mapped to N(0,1) by the probability integral transform and probit. The joint error is then multivariate Gaussian with one K×K covariance (eqs. 6, 8–9, p. 6). The covariance is a sample estimate updated recursively with exponential forgetting, lambda = 0.995, set by hand. There is no AR or decay form.
+- **Validation:** moments and PIT histograms of the marginals. Joint paths are not checked.
+- **What we use:** the standard practice for dependence across hours (a Gaussian copula); we use an AR(1) within a block instead.
+- **What they don't do:** the covariance is used as a point estimate and its estimation uncertainty is not propagated (reader's interpretation).
+
+### hirsch2026 — Hirsch, Ziel, probabilistic forecasting for day-ahead electricity prices, battery trading strategies and the economic evaluation of predictive accuracy, arXiv:2604.19580 (April 2026)
+- **Key results:** German day-ahead prices, 2018-12-27 to 2023-12-31. A Gaussian copula across 24 hours with three variants: independent (IND), empirical correlation (DEP), and one correlation per weekday (DWD). Remark 1 (p. 6): a quantile based trading rule ignores dependence across hours.
+- Battery model: 10 MWh, efficiency 0.952, 1, 2 or 4 h, 1–2 cycles per day. Scenarios feed a stochastic program (MILP with HiGHS, and DP) that maximises expected profit or CVaR.
+- Risk neutral optimal bids depend only on the means (p. 19). Dependence matters more for CVaR and for batteries of 4 h or more (pp. 20–21). A simplified one pair DP overstates the value of modelling dependence (p. 23). Scores and decision quality disagree (p. 26).
+- **What we use:** joint multi hour scenarios are the expected input for storage decisions; risk neutral value depends only on means.
+- **What they don't do:** parameter uncertainty. Footnote 2 (p. 8) says the bids are random because they depend on learned parameters, but treats them as deterministic. Remark 2 (p. 9) leaves the distribution of optimal bids to future work, citing Kan and Zhou (2007) on portfolio parameter uncertainty.
+
+### nikseresht2026 — Nikseresht, physics informed fractional load forecasting with memory aware break detection for reserve scheduling, arXiv:2611.19970 (15 November 2026)
+- **Key results:** a joint predictive law for hourly day-ahead load errors, used to size the energy headroom of pumped storage. Data: ISO-NE (GEFCom2017, Northfield Mountain 2015–16) and PJM (Bath County 2019–21). The errors are residuals of the author's own model, not ISO forecasts.
+- Dependence is measured by the inflation factor sqrt(V24/V24_ind) of the daily error sum: 3.36 for ISO-NE and 3.85 for PJM (p. 5). Long memory parameter d = 0.10 and 0.20.
+- Energy violations: joint model 4.1% and 8.5% of days, diagonal model 36.7% and 57.5% (Table VI, p. 9). Power violations are about 5–6% either way.
+- **What we use:** a storage sizing example where ignoring dependence across hours changes the answer a lot.
+- **What they don't do:** parameters are point estimates used as known (pp. 4–5).
+- **Flags (reader's):** Gaussian chance constraints; an assumed penalty ($1000/MWh) and storage price; the predicted failure rate of 56% and 61% in Section V differs from Table VI.
+
+### morgan2016 — Morgan, Titman, Worthington, Nelson, input uncertainty quantification for simulation models with piecewise constant non stationary Poisson arrival processes, 2016 Winter Simulation Conference, doi:10.1109/WSC.2016.7822104
+- **Key results:** each interval has its own arrival rate, estimated by maximum likelihood from counts. Intervals come from change point analysis (96 fifteen minute intervals merged to 8); change point uncertainty is ignored.
+- The interval estimates are independent by construction ("Observed arrival counts in each interval are independent implying no dependence", p. 6), so the variance matrix is diagonal. This is not tested.
+- Input uncertainty variance Var[E(Y | lambda_hat, theta_hat)] is estimated by the delta method with a gradient from an internal regression, or by a mean variance metamodel on bootstrap runs.
+- Outputs aggregate several intervals, so the total input uncertainty is the sum of per interval contributions. One interval can dominate (call centre interval 6, Table 3, p. 11). Cross interval covariance is not studied.
+- **What we use:** the closest analogue to per block parameters with nested input uncertainty.
+- **Difference (reader's):** their interval estimates are independent by construction; our block fits use the same days and may be correlated.
+
+### guo2018a — Guo, Baker, Dall'Anese, Hu, Summers, data-based distributionally robust stochastic OPF, Part II: case studies, arXiv:1804.06384
+Summary: `references/summaries/guo2019b.md`.
+- **Key results:** larger Wasserstein balls raise cost and lower voltage-violation CVaR with 30 samples (Sec. II-B); DC OPF with 1000 MC scenarios (Sec. III).
+- **What we use:** bottom list (robust OPF, discussion).
+
+### mieth2020risk — Mieth, Kim, Dvorkin, risk- and variance-aware electricity pricing, arXiv:1910.05409
+Summary: `references/summaries/mieth2020risk.md`.
+- **Key results:** energy prices under generation chance constraints do not depend explicitly on risk parameters (Prop. 1); the balancing price does (Prop. 2); variance penalties add terms (Props. 3–4).
+- **What we use:** bottom list (discussion).
+
+### mieth2020distribution — Mieth, Dvorkin, distribution electricity pricing under uncertainty (2020)
+Summary: `references/summaries/mieth2020distribution.md`.
+- **Key results:** net demand error with mean 0 and covariance Sigma; normal quantile Phi^{-1}(1 − eps) (Sec. II-A, II-C, eq. 6); prices form a competitive equilibrium (Thm. 1).
+- **What we use:** statement 1.
+
+### dudek2026 — Dudek et al., review of probabilistic forecast evaluation for energy (2026)
+Summary: `references/summaries/dudek2026.md`. The two PDFs are identical.
+- **Key results:** better CRPS, pinball or interval score "does not automatically imply higher trading profit or lower operational risk" (Sec. 7.5, pp. 22–23); decision-oriented evaluation needed for storage and trading (Sec. 6.7).
+- **What we use:** statement 6.
+
+### hong2016_GEF_competition — Hong et al., GEFCom2014, Int. J. Forecasting 2016
+Summary: `references/summaries/hong2016_GEF_competition.md`.
+- **Key results:** 581 contestants; pinball loss over percentiles 1 to 99 (p. 900); price track forecasts 24-hour zonal LMP distributions (pp. 904–905).
+- **What we use:** statement 6.
+
+### taylor2007 — Taylor, short-term forecasting of European electricity demand (2007)
+Summary: `references/summaries/taylor2007.md`.
+- **Key results:** double seasonal Holt–Winters best on 10 series; 20-week estimation window, not varied (pp. 2213–2219).
+- **What we use:** bottom list (reviews).
+
+### fan2012 — Fan, Hyndman, short-term load forecasting based on a semi-parametric additive model, IEEE TPWRS 2012
+Summary: `references/summaries/fan2012.md`.
+- **Key results:** normality of forecast errors rejected by Anderson–Darling and chi-square tests (p. 135); intervals by a modified bootstrap of residuals (pp. 136–137).
+- **What we use:** statement 5.
+
+### bentaieb2016 — Ben Taieb et al., forecasting uncertainty in electricity smart meter data by boosting additive quantile regression, IEEE TSG 2016
+Summary: `references/summaries/bentaieb2016.md`.
+- **Key results:** normal fits poorly for single meters but has better CRPS for sums of 1000 meters (pp. 2453–2454).
+- **What we use:** statement 5.
+
+### chertkov2011 — Chertkov, Pan, Stepanov, predicting failures in power grids: the case of static overloads, IEEE TSG 2011 (not in Zotero)
+Summary: `references/summaries/chertkov2011.md`.
+- **Key results:** most likely load-shedding configurations ("instantons") under independent Gaussian demand (eq. 8, p. 3); footnote 1 warns conclusions may depend on the Gaussian form.
+- **What we use:** bottom list (discussion).
+
+### dvorkin2020b — Dvorkin, producers estimating error statistics from their own samples (2020, not in Zotero)
+Summary: `references/summaries/dvorkin2020b.md`.
+- **Key results:** variance and range estimates differ between producers at small sample sizes (10 to 10^4, Fig. 4); ML-fitted beta errors improve reliability (Fig. 5).
+- **What we use:** bottom list (discussion).
+
+### khanpourCongestionStructureExceedance2026 — see khanpour2026 above
+Summary: `references/summaries/khanpourCongestionStructureExceedance2026.md`. Used under statement 2 (Lemma 1, Cor. 1; 24 solves on the 300-bus case).
+
+### diks2011 — Diks, Panchenko, van Dijk, likelihood-based scoring rules for comparing density forecasts in tails, J. Econometrics 2011
+Summary: `references/summaries/diks2011.md`.
+- **Key results:** the weighted log score is improper (eq. 4, Example 1); the conditional and censored likelihood scores are proper (eqs. 9, 11).
+- **What we use:** bottom list (tail fit checks, method).
+
+### gneiting2014 — Gneiting, Katzfuss, probabilistic forecasting, Annu. Rev. Stat. Appl. 2014
+Summary: `references/summaries/gneiting2014.md`.
+- **Key results:** maximise sharpness subject to calibration; proper scoring rules (Def. 4, p. 133); a "paradigm shift" to probabilistic forecasts, with renewable energy among applications (Sec. 1.1, p. 126).
+- **What we use:** statement 1.
+
+### hyndman2011 — Hyndman et al., optimal combination forecasts for hierarchical time series, CSDA 2011
+Summary: `references/summaries/hyndman2011.md`.
+- **Key results:** revised forecasts S P Y_hat are unbiased iff SPS = S (eq. 5); variance S P Sigma_h P' S' (eq. 6).
+- **What we use:** bottom list (pooling across zones and buses).
+
+### narayan2011 — see the entry above
+Summary: `references/summaries/narayan2011.md`. Used under statement 4 (Def. 2.3, eq. 2.4, p. 145).
+
+### patton2011 — see the entry above
+Summary: `references/summaries/patton2011.md`. Not in Zotero; bottom list (forecast evaluation).
+
+### creal2013 — Creal, Koopman, Lucas, generalized autoregressive score models, J. Appl. Econometrics 2013
+Summary: `references/summaries/creal2013.md`.
+- **Key results:** parameters updated by the scaled score (eqs. 2, 4–5); Gaussian case gives GARCH(1,1); Student-t updates react less to large errors (eq. 8).
+- **What we use:** statement 5 (slowly varying parameters).
+
+### rigby2005 — Rigby, Stasinopoulos, GAMLSS, J. R. Stat. Soc. C 2005
+Summary: `references/summaries/rigby2005.md`.
+- **Key results:** all distribution parameters modelled by regression (eq. 1, p. 509), fitted by penalised likelihood (eq. 5, p. 510).
+- **What we use:** statement 5.
+
+### gelman2006 — Gelman, prior distributions for variance parameters in hierarchical models, Bayesian Analysis 2006
+Summary: `references/summaries/gelman2006.md`.
+- **Key results:** half-t priors for group sd (p. 520); uniform prior on log sigma gives an improper posterior (pp. 520–521).
+- **What we use:** bottom list (pooling and priors).
+
+### brock2025 — Brock et al., distributionally robust chance constraints with relative entropy ambiguity (2025, not in Zotero)
+Summary: `references/summaries/brock2025.md`.
+- **Key results:** with an ambiguity set of radius r around S samples, true violation at most eps + exp[−rS + o(S)] (Thm. 1, eq. 5, p. 4).
+- **What we use:** statement 4 (wrong distributions in power system decisions).
+
+### caputo2023 — Caputo et al., graph Laplacian eigenvalues (2023, not in Zotero)
+Summary: `references/summaries/caputo2023.md`.
+- **Key results:** Laplacian eigenvalues of unweighted graphs are integers or irrational (Thm. 2.10); classification up to six vertices.
+- **What we use:** not relevant.
+
+### li2007a — see the entry at the top of this file
+Summary: `references/summaries/li2007a.md`. Used under statement 2 (Sec. II, pp. 1639–1640).

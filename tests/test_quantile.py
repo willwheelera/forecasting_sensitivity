@@ -128,7 +128,7 @@ def test_grid_variants_run():
 
 
 def test_copula_sample_switches_by_name(grid):
-    from experiments.case118_nested import copula_sample
+    from lmpsens.copula import copula_sample
     k = 6
     rng = np.random.default_rng(5)
     nu, g = nu_g(rng.uniform(0.05, 0.3, k), rng.uniform(0.05, 0.3, k))

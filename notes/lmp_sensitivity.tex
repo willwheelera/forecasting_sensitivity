@@ -4,6 +4,7 @@
 \usepackage{booktabs}
 \usepackage{xcolor}
 \newcommand{\todo}[1]{{\color{red}[TODO: #1]}}
+\newcommand{\missing}[1]{{\color{red}[MISSING: #1]}}
 \usepackage{graphicx}
 \usepackage{tikz}
 \usetikzlibrary{calc}
@@ -171,6 +172,11 @@ Where spill is marginal, the price is $-$VOLL.
 Spill is needed only when generation exceeds the load that the network can serve, which happens when total net load falls below zero.
 The error $\xi$ enters only the right-hand side, affinely, so the feasible set moves with $\xi$ while the cost and constraint matrix stay fixed.
 The LMPs are the duals of the balance rows, and $\lambda(\xi)$ denotes the one at the bus we track, in \$/MWh.
+At a bus where part of the load is shed, the price is VOLL.
+At a bus where the whole load is shed, the dual is not unique.
+It can take any value from VOLL up to the marginal cost of serving that bus's next MW from the rest of the system, which is higher.
+We report the price capped at VOLL, $\min(\lambda,\text{VOLL})$, which is unique at every bus with shedding.
+The capped price equals the saving in total cost when the load at that bus falls by one MW.
 
 \begin{definition}[price regions and facets]\label{def:regions}
 A \emph{price region} $R_i$ is the set of errors $\xi$ at which a given optimal basis of the OPF stays optimal.
@@ -2845,9 +2851,8 @@ Section~\ref{sec:grids} computes the sensitivity intervals of this part on the N
 \label{sec:grids}
 
 % Each part lives in its own file under grids/ so it can be written and revised separately.
-\input{grids/setup}
+\input{grids/method}
 \input{grids/nested}
-\input{grids/is_method}
 \input{grids/is_ny}
 \input{grids/is_tx}
 

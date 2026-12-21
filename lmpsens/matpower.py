@@ -237,6 +237,46 @@ def commit_merit(case, fuel, net_load, buffer_mw):
     return on
 
 
+def fast_start_pick(case, eligible, q_mw):
+    """(G,) bool of the fast-start units: the `eligible` ((G,) bool) units in merit order (average cost at Pmax, ascending,
+    ties in file order), taken until their summed Pmax first reaches `q_mw` MW (the unit that reaches it is included).
+    q_mw <= 0 picks none. Case-neutral part of texas2k_fast_start_mask and ny_fast_start_mask."""
+    cand = np.flatnonzero(eligible)
+    cand = cand[np.argsort(avg_cost(case)[cand], kind="stable")]
+    cum = np.cumsum(case.gen[cand, 8])
+    take = cand[:int(np.searchsorted(cum, q_mw)) + 1] if q_mw > 0 else cand[:0]
+    mask = np.zeros(len(case.gen), bool)
+    mask[take] = True
+    return mask
+
+
+def with_fast_start(case, status, fs, **network_kw):
+    """Copy of `case` with the quick-start units `fs` ((G,) bool, offline in `status`) rewritten: Pmin = 0 and a flat linear
+    cost c1 = max(average cost at Pmax, dearest Network segment dispatched at forecast load (case.pd) on the committed set
+    `status`), so they never undercut committed units. `network_kw` (cost, voll, spill_cost, segments) go to from_matpower
+    for that floor solve. The unit status is not changed (callers OR `fs` into `status`)."""
+    flat = avg_cost(case)[fs]  # before the cost rewrite
+    base = from_matpower(with_status(case, status), **network_kw)
+    sol = base.solve(case.pd)  # floor: dearest segment running at forecast load, so quick-start units are not dispatched there
+    flat = np.maximum(flat, base.gen_cost[sol.gen > 1e-6].max())
+    gen = case.gen.copy()
+    gen[fs, 9] = 0.0  # quick-start units can run at any level up to Pmax
+    gc_ = np.asarray(case.gencost, float).copy()
+    for k, i in enumerate(np.flatnonzero(fs)):  # model 2, n coefficients [.., c1, c0] -> flat c1 = average cost at Pmax
+        n = int(gc_[i, 3])
+        gc_[i, 4:4 + n] = 0.0
+        gc_[i, 3 + n - 1] = flat[k]
+    return replace(case, gen=gen, gencost=gc_)
+
+
+def texas2k_fast_start_mask(case, fuel, status, q_mw):
+    """(G,) bool of the fast-start units: the offline gas units that follow the committed set in the same merit order
+    (average cost at Pmax, ascending; `case` has the gas-scaled costs), taken until their summed Pmax first reaches `q_mw` MW.
+    The case file carries no unit type (mpc.gentype and the AUX UnitTypeCode are 'UN' for all units), so the quick-start
+    capacity q_mw is a calibrated parameter, not a unit list."""
+    return fast_start_pick(case, (np.asarray(fuel) == "ng") & ~np.asarray(status, bool), q_mw)
+
+
 def with_status(case, status):
     """Copy of `case` with generator status set to `status` ((G,) bool); from_matpower keeps only status 1."""
     gen = case.gen.copy()
@@ -259,8 +299,15 @@ def texas2k_case(cost="pwl", segments=4, gas_target=None):
 TEXAS2K_CF = {"B": (0.272, 0.445), "A": (0.327, 0.232)}  # (wind, solar) capacity factors
 
 
+def scale_load(case, factor):
+    """Copy of `case` with each bus's real and reactive load multiplied by factor ((N,) per bus, or a scalar)."""
+    bus = case.bus.copy()
+    bus[:, 2:4] *= np.reshape(factor, (-1, 1)) if np.ndim(factor) else factor
+    return replace(case, bus=bus)
+
+
 def texas2k_operating_point(base="B", buffer_mw=4705.0, gas_target=26.5, cost="pwl", segments=4, voll=5000.0,
-                            spill_cost=30.0):
+                            spill_cost=30.0, fast_start_mw=None, cf=None, load_scale=None):
     """Documented Texas2k operating point for sampling runs. Returns dict with `case` (committed MatpowerCase),
     `network` (Network on the fixed committed set; solve with `case.pd` as load), `status` ((G,) bool), `net_load`
     (MW), `seg_unit` ((S,) int, unit index in the case's gen order for each Network generator variable) and
@@ -272,13 +319,27 @@ def texas2k_operating_point(base="B", buffer_mw=4705.0, gas_target=26.5, cost="p
     "A" = annual (0.327, 0.232); load = the case's fixed load (85.8 GW); one merit-order commitment (commit_merit)
     on the expected net load (MW) plus `buffer_mw` = 2025 mean Reg-Up + ECRS + Non-Spin (4705 MW); shed at `voll` = 5000
     $/MWh (ERCOT offer cap HCAP, 16 TAC 25.509; 2025 RT system lambda reached 4992), spill at `spill_cost` = 30 $/MWh
-    (lost production tax credit; 2025 ERCOT RT negative prices cluster at -26 to -37)."""
-    wind, solar = TEXAS2K_CF[base]
+    (lost production tax credit; 2025 ERCOT RT negative prices cluster at -26 to -37).
+    fast_start_mw = Q (MW) adds quick-start units (texas2k_fast_start_mask): the offline gas units next in merit order until
+    their Pmax sum reaches Q. They get Pmin = 0 and a flat linear cost, the larger of their average cost at Pmax and the dearest segment dispatched at forecast load, so they never
+    undercut committed units; `status` includes them and `fast_start` ((G,) bool) marks them. None (default) or 0: off,
+    nothing else changes.
+    Hourly operating point (experiments/grid_cases.hour_inputs): cf = (wind, solar) capacity factors overriding `base`, and
+    load_scale ((N,) per-bus factor on the case's load) give the hour's expected load and renewables; the merit-order commitment
+    and the fast-start set are then recomputed for that hour's net load. This is pragmatic: the snapshot's method applied hour by
+    hour (no start-up costs or inter-hour constraints), not a unit commitment."""
+    wind, solar = TEXAS2K_CF[base] if cf is None else cf
     fuel = texas2k_fuel()
     case, factor = scale_gas_cost(read_matpower(TEXAS2K), fuel, gas_target)
+    if load_scale is not None:
+        case = scale_load(case, load_scale)
     case = scale_renewables(case, fuel, wind, solar)
     nl = net_load_mw(case, fuel)
     status = commit_merit(case, fuel, nl, buffer_mw)
+    fs = texas2k_fast_start_mask(case, fuel, status, fast_start_mw) if fast_start_mw else np.zeros(len(status), bool)
+    if fs.any():
+        case = with_fast_start(case, status, fs, cost=cost, voll=voll, spill_cost=spill_cost, segments=segments)
+    status = status | fs
     case = with_status(case, status)
     units = np.flatnonzero(status)
     if cost == "pwl":
@@ -288,18 +349,42 @@ def texas2k_operating_point(base="B", buffer_mw=4705.0, gas_target=26.5, cost="p
         owner = np.arange(len(units))
     seg_unit = units[owner]
     return dict(case=case, network=from_matpower(case, cost=cost, voll=voll, spill_cost=spill_cost, segments=segments),
-                status=status, net_load=nl,
+                status=status, net_load=nl, fast_start=fs,
                 seg_unit=seg_unit, seg_fuel=fuel[seg_unit],
                 wind_cf=wind, solar_cf=solar, gas_factor=factor, fuel=fuel)
 
 
-def ny_case(voll=2000.0, spill_cost=30.0):
+def ny_fuel():
+    """(649,) str fuel label per unit of the UW PERFORM NY case, from the `mpc.genfuel` cell array (file order)."""
+    txt = NY_ONPEAK.read_text()
+    return np.array(re.findall(r"'([^']*)'", txt[txt.index("mpc.genfuel"):].split("};")[0]))
+
+
+def ny_fast_start_mask(case, q_mw):
+    """(G,) bool of NY quick-start units: the file's offline (status 0) gas ("ng") units with Pmax > 0 in merit order
+    (average cost at Pmax), until their summed Pmax first reaches `q_mw` MW (fast_start_pick). Same rule as Texas2k."""
+    g = case.gen
+    return fast_start_pick(case, (ny_fuel() == "ng") & (g[:, 7] <= 0) & (g[:, 8] > 0), q_mw)
+
+
+def ny_case(voll=2000.0, spill_cost=30.0, fast_start_mw=None, load_scale=None):
     """(MatpowerCase, Network) for the UW PERFORM NY 2019 on-peak case (1576 buses, 2366 lines, 411 of 649 units on).
     Bus zones come from data_prep/ny_zones.py (data/UW_PERFORM_NY/bus_zones.csv), not from the case's area column.
     The case's own unit status is kept; cost is its linear c1 (0-207 $/MWh; no in-service unit has c2 != 0, so a pwl
     cost would change nothing). The 411 "on" units include 34 zero-capacity shunt pseudo-generators, a +-1 MW zero-cost
     shunt at bus 1263, and two fixed negative units at buses 651 and 799 (-800, -836 MW, Pmin = Pmax, likely exports).
     Shed at `voll` = 2000 $/MWh (NYISO offer hard cap; 2025-06-24 average RT LBMPs reached ~1300-3500), spill at
-    `spill_cost` = 30 $/MWh (lost production tax credit)."""
+    `spill_cost` = 30 $/MWh (lost production tax credit).
+    fast_start_mw = Q (MW): as for texas2k_operating_point, the next offline gas units in merit order (ny_fast_start_mask)
+    join with status 1, Pmin 0 and a flat cost floored at the dearest unit running at forecast load (with_fast_start); the
+    case then has more units on than the file. None (default) or 0: the file's own commitment, nothing else changes.
+    load_scale ((N,) per-bus factor on the load, hourly operating points): the file's commitment is kept at every hour (pragmatic: the
+    snapshot's method; the file's renewables are kept too)."""
     case = read_matpower(NY_ONPEAK)
+    if load_scale is not None:
+        case = scale_load(case, load_scale)
+    if fast_start_mw:
+        fs = ny_fast_start_mask(case, fast_start_mw)
+        status = case.gen[:, 7] > 0
+        case = with_status(with_fast_start(case, status, fs, voll=voll, spill_cost=spill_cost), status | fs)
     return case, from_matpower(case, voll=voll, spill_cost=spill_cost)

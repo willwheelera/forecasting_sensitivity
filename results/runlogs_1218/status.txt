@@ -1,0 +1,17 @@
+17:22:39 start cg_ny
+17:22:39 start fam_ny
+17:23:00 end fam_ny rc=0
+17:41:43 end cg_ny rc=0
+17:41:43 start cg_tx
+17:55:41 end cg_tx rc=0
+17:55:41 start boot_tx
+17:55:41 start fam_tx
+17:55:41 start boot_ny
+17:57:24 end boot_tx rc=0
+18:03:26 end boot_ny rc=0
+20:10:58 end fam_tx rc=0
+20:10:58 start is_ny
+20:10:58 start is_tx
+20:17:13 end is_ny rc=0
+21:14:54 end is_tx rc=0
+21:14:54 all done

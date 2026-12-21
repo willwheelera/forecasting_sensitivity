@@ -1,4 +1,4 @@
-# Spread tracking by 4-hour block and single hour (sibling of nyiso_spread_tracking)
+# Spread tracking by 4-hour block and single hour (sibling of spread_tracking)
 
 Observations: block y = log(mean over the block's hours of z^2)/2, hour y = log(z^2)/2 (z floored at 0.001 sd; 0.074% of hours), z = error / (block or hour month sd) minus the tracked bias of the same resolution (block: block curve + block ewma 30; hour: hour curve + kernel ewma 30, bandwidth 1 h). Target (i), day t. Lag 2, test years 2020-2025, noise correction per target, year bootstrap (1000 replicates, seed 20261241; same draws for all targets) plus a row without season-year 2019. Offsets of the calibrated estimators fitted on the second season-year to the year before the test year. Delta_s in log s (relative error of the sd); see the docstring for the estimators.
 
@@ -76,7 +76,7 @@ Delta_s ± se; paired Delta^2 difference against the whole-day tracker (day ewma
 
 ## Synthetic check (known hour-dependent spread)
 
-nyiso_spread_hour.synthetic, 10 realisations (seeds 20261242..20261251), 50 bootstrap replicates each: 3 series (pooled over the first 2), zero bias, x = s_h(t) u, log s_h = 0.1 cos(2 pi h/24) + 0.05 sin(2 pi h/24) cos(season) + common slow (AR(1), 60 days, sd 0.15) + block- and hour-specific slow departures (sd 0.06 each); u the unit shape of nyiso_spread_tracking (daily common part, hourly AR(1) 0.9). Observations centred on the true bias 0. Truth: hour log s_h + E log(u^2)/2; block log of the rms s over its hours + the Jensen offset of the unit shape (from a 20000-day simulation). Recovered - exact ± se over realisations.
+spread_hour.synthetic, 10 realisations (seeds 20261242..20261251), 50 bootstrap replicates each: 3 series (pooled over the first 2), zero bias, x = s_h(t) u, log s_h = 0.1 cos(2 pi h/24) + 0.05 sin(2 pi h/24) cos(season) + common slow (AR(1), 60 days, sd 0.15) + block- and hour-specific slow departures (sd 0.06 each); u the unit shape of spread_tracking (daily common part, hourly AR(1) 0.9). Observations centred on the true bias 0. Truth: hour log s_h + E log(u^2)/2; block log of the rms s over its hours + the Jensen offset of the unit shape (from a 20000-day simulation). Recovered - exact ± se over realisations.
 
 | resolution | estimator | exact Delta | recovered Delta | recovered - exact Delta^2 | z | sd of recovered Delta | mean boot se |
 |---|---|---|---|---|---|---|---|
@@ -120,4 +120,4 @@ max |z| = 0.8 over 30 rows.
 - sd normalisation: z is divided by the block's or hour's month sd, which removes the seasonal and diurnal shape of the sd, so the trackers follow only departures from that climatology; the calibrated estimators' offsets absorb the Jensen offsets (one hour, 4 hours, 24 hours) and the constant differences between the whole-day and the block or hour normalisation. Delta_s is unit-free (log s). With a whole-record sd instead, the trackers would also have to follow the diurnal and seasonal sd shape.
 - The bootstrap se is 0.90 (median) of the spread over synthetic realisations (8 year blocks); treat the se as about 20% low.
 
-Run time: 69 s (synthetic 27 s). No OPF solves.
+Run time: 98 s (synthetic 34 s). No OPF solves.

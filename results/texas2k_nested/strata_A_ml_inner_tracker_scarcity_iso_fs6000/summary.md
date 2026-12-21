@@ -1,0 +1,120 @@
+# LMP sensitivity interval, texas2k (ercot fits, raw ISO forecast errors)
+
+Family skewt; theta0 run: n = 100000 samples (32.41 ms OPF time per sample, 32.41 ms incl. the 0 warm-start Network.solve calls of the dual-face LPs; plus 0 dual-face LP solves for lambda_up / lambda_dn, 0 failed samples), seed 20261950 (np.random.default_rng); Hutchinson probes seed 0. Quantile method grid.
+OPF: lmpsens.monitored.MonitoredOPF (PTDF form, constraint generation over monitored lines; exact for the full network, flow check 1e-6 MW), set seeded from the forecast load and a 200-draw pilot (seed 20262950): 38 lines, growing per worker to at most 107; 100591 LP solves of which 590 re-solves and 1 samples with more than 50 violated lines solved directly on the full network (pilot 7.4 s, not counted); plus 0 direct Network.solve calls only to warm-start the dual-face LPs of gated samples. Scarcity pricing (lmpsens.dcopf.Scarcity), unweighted theta0 samples: reserve price > 0 in 1893, reserve shortfall below the requirement in 1870, line-limit overload in 57 of them.
+Base model: 1165 loaded buses, 8 zones; summer x 16-19 cell b and sd fraction per zone; fractional-nugget bus correlation matern52_sharez_nug (ell 201.1 km, per-zone beta 0.000-1.000, nug 0.50 (a choice), refitted at fixed nug, results/texas2k_buscorr_frac_s1619/adopted.parquet). Errors: actual - raw ISO forecast (MW).
+Forecast (zero error) LMP at test buses: 7293 183.55 $/MWh, 7049 35.20 $/MWh, 7337 60.03 $/MWh, 6320 34.94 $/MWh; shed 0 MW.
+Sample median LMP: 7293 184.43 $/MWh, 7049 34.45 $/MWh, 7337 58.65 $/MWh, 6320 34.23 $/MWh.
+
+Reference changes (results/ercot_param_table/uncertainty.parquet; bias from tracking.parquet; C from results/texas2k_buscorr_frac/pairs.parquet, observed; nug a choice):
+
+| group | parameter | Delta | r | source |
+|---|---|---|---|---|
+| bias | b_z per zone (zone sd units), spread over buses as θ0, Cov Δ²C (C measured zone corr.) | 0.4885 | C | ercot_param_table/tracking.parquet ('b, zones pooled'), ercot_bias_hour/hour_boot.parquet |
+| spread | log s per zone | 0.2039 | 0.169 | ercot_spread_tracking hour_pooled block ewma 60 |
+| rho | common shift of logit beta at fixed ell, nug, from Fisher z | 0.1237 per pair; mean 0.02764 (dt = 0.610 linear, 0.609 / -0.634 exact) | scalar | ercot_spread_tracking rho_delta curve+ewma 90 |
+| nug | nug along the equal-fit curve (ell, beta, s refitted) | 0.2656 | scalar | nug uniform on [0.01, 0.93] (summer 16-19 zone fit: chi2/dof-scaled dchi2 <= 1 range; pooled fit: a choice), Delta = its sd (hi - lo) / sqrt(12); equal-fit refits <case>_buscorr_frac/adopted.parquet |
+| tail | 1/ν per zone | 0.06965 | -0.105 | ercot_shape_tracking curve+ewma 365 (target ii) |
+| skew | g per zone | 0.04164 | 0.128 | ercot_shape_tracking ewma 365 (target ii) |
+
+rho via a common shift t of logit beta (ell, nug fixed): mean zone-pair Fisher z 0.1163 at theta0, slope 0.0453 per unit t (analytic). Target: the sd of the mean over P = 28 pairs, Δz_mean = Δz sqrt(r + (1 - r) / P) = 0.1237 × sqrt(0.0147 + 0.985 / 28) = 0.02764; linear dt = 0.610; exact shifts for +Δz_mean / -Δz_mean: t = 0.609 / -0.634 (largest reachable change +0.1232 as beta -> 1, -0.1150 as beta -> 0); columns rho_up / rho_dn are the interval with these exact (secant) steps in place of the linear one, on the same scores.
+nug along the equal-fit curve (zone fit chi2 flat in nug): column nug is the paired-sample secant slope (h is about one uniform sd, so a wide secant, not a tangent), (Qbar(nug0 + h) - Qbar(nug0 - h)) / (2h) times the step 0.2656, on 5000 common normals (seed [20261950, 13]) through the models at nug 0.2344 / 0.7656 (h = 0.2656, ell and beta interpolated in nug_grid.parquet); 10000 extra OPF solves (90 s wall clock), se from the paired differences, B² = slope² - se² (debiased). Column nug_score is the score (likelihood-ratio) estimate on the theta0 samples, kept for comparison; it has no common random numbers and is noise dominated in this many dimensions. The nug score estimate (column nug_score with paired samples, else nug) is the tangent score (central difference of the 0.49 / 0.51 refits) with step 0.2656, the sd (hi - lo) / sqrt(12) of nug uniform on [0.01, 0.93]; columns nug_up / nug_dn are the directional scores along the secants to the nug = 0.93 / 0.01 refits in (log sd, mean, R) coordinates, step 1 (delta column: the nug change).
+E[score] check, max |t| over parameters: bias 1.14, spread 1.85, tail 1.87, skew 1.68, rho 0.58, nug 0.65, nug_up 0.66, nug_dn 0.64
+
+| statistic | Q0 ± se | B bias ± se | B spread ± se | B tail ± se | B skew ± se | B rho ± se | B rho_up ± se | B rho_dn ± se | B nug ± se | B nug_up ± se | B nug_dn ± se | B nug_score ± se |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| E[λ7293] | 196 ± 0.23 | 6.33 ± 1 (B² 40.1 ± 13) | 3.71 ± 0.9 (B² 13.7 ± 6.7) | 0.786 ± 1.1 (B² 0.617 ± 1.7) | 1.88 ± 0.92 (B² 3.55 ± 3.4) | 1.27 ± 0.21 (B² 1.62 ± 0.52) | 1.27 ± 0.21 (B² 1.61 ± 0.52) | 1.32 ± 0.21 (B² 1.75 ± 0.57) | 0.534 ± 0.7 (B² 0.285 ± 0.75) | B² -70.1 ± 2.2e+02, B < 19.2 | B² -20.4 ± 1.2e+02, B < 15.1 | B² -25.4 ± 44, B < 7.97 |
+| E[λ7049] | 36.8 ± 0.21 | 5.8 ± 0.93 (B² 33.6 ± 11) | 2.36 ± 0.8 (B² 5.58 ± 3.8) | B² -0.994 ± 1.4, B < 1.35 | 0.0842 ± 8.2 (B² 0.00709 ± 1.4) | 1.02 ± 0.19 (B² 1.04 ± 0.39) | 1.02 ± 0.19 (B² 1.04 ± 0.39) | 1.06 ± 0.2 (B² 1.13 ± 0.42) | B² -0.0636 ± 0.33, B < 0.768 | B² -122 ± 1.7e+02, B < 15 | 8.39 ± 11 (B² 70.4 ± 1.8e+02) | 1.01 ± 19 (B² 1.02 ± 38) |
+| E[λ7337] | 60.1 ± 0.2 | 5.95 ± 0.91 (B² 35.5 ± 11) | 1.94 ± 0.79 (B² 3.77 ± 3.1) | B² -0.992 ± 1.3, B < 1.3 | B² -0.25 ± 1.2, B < 1.46 | 1.09 ± 0.19 (B² 1.18 ± 0.41) | 1.09 ± 0.19 (B² 1.18 ± 0.41) | 1.13 ± 0.2 (B² 1.28 ± 0.45) | 0.993 ± 0.5 (B² 0.986 ± 0.99) | B² -117 ± 1.7e+02, B < 14.9 | 8.47 ± 10 (B² 71.7 ± 1.8e+02) | 2.09 ± 9.9 (B² 4.38 ± 41) |
+| E[λ6320] | 38.8 ± 0.22 | 7.86 ± 0.96 (B² 61.8 ± 15) | 3.41 ± 0.93 (B² 11.6 ± 6.4) | B² -1.25 ± 1.8, B < 1.52 | 0.0908 ± 9.9 (B² 0.00825 ± 1.8) | 1.07 ± 0.2 (B² 1.14 ± 0.43) | 1.07 ± 0.2 (B² 1.14 ± 0.43) | 1.11 ± 0.21 (B² 1.23 ± 0.47) | B² -0.0648 ± 0.35, B < 0.792 | B² -110 ± 2e+02, B < 17 | 8.88 ± 11 (B² 78.8 ± 2e+02) | B² -5.89 ± 41, B < 8.76 |
+| P(λ7293>231.18) | 0.0997 ± 0.00095 | 0.0295 ± 0.0031 (B² 0.000872 ± 0.00018) | 0.0245 ± 0.0043 (B² 0.000602 ± 0.00021) | 0.0117 ± 0.0027 (B² 0.000137 ± 6.3e-05) | 0.0127 ± 0.0022 (B² 0.000161 ± 5.6e-05) | 0.00225 ± 0.00062 (B² 5.05e-06 ± 2.8e-06) | 0.00224 ± 0.00062 (B² 5.03e-06 ± 2.8e-06) | 0.00234 ± 0.00065 (B² 5.46e-06 ± 3e-06) | 0.0459 ± 0.0025 (B² 0.00211 ± 0.00023) | 0.202 ± 0.052 (B² 0.041 ± 0.021) | 0.108 ± 0.035 (B² 0.0116 ± 0.0074) | 0.0718 ± 0.021 (B² 0.00516 ± 0.0031) |
+| P(λ7049>35.71) | 0.0823 ± 0.00087 | 0.0832 ± 0.0027 (B² 0.00692 ± 0.00044) | 0.0379 ± 0.0037 (B² 0.00144 ± 0.00028) | 0.0105 ± 0.0025 (B² 0.000111 ± 5.3e-05) | 0.019 ± 0.0029 (B² 0.000361 ± 0.00011) | 0.0054 ± 0.0006 (B² 2.91e-05 ± 6.4e-06) | 0.00539 ± 0.0006 (B² 2.9e-05 ± 6.4e-06) | 0.00562 ± 0.00062 (B² 3.15e-05 ± 7e-06) | 0.0399 ± 0.0024 (B² 0.00159 ± 0.0002) | 0.176 ± 0.048 (B² 0.0308 ± 0.017) | B² -2.88e-05 ± 0.0014, B < 0.0518 | 0.0301 ± 0.021 (B² 0.000906 ± 0.0013) |
+| P(λ7337>60.77) | 0.1 ± 0.00095 | 0.0943 ± 0.0028 (B² 0.00888 ± 0.00054) | 0.022 ± 0.004 (B² 0.000485 ± 0.00018) | 0.00605 ± 0.0028 (B² 3.66e-05 ± 3.4e-05) | 0.00862 ± 0.0027 (B² 7.43e-05 ± 4.7e-05) | 0.0069 ± 0.00063 (B² 4.75e-05 ± 8.7e-06) | 0.00689 ± 0.00063 (B² 4.74e-05 ± 8.7e-06) | 0.00718 ± 0.00065 (B² 5.15e-05 ± 9.4e-06) | B² -3.2e-07 ± 6.7e-06, B < 0.00361 | B² -0.00162 ± 0.0039, B < 0.079 | 0.028 ± 0.045 (B² 0.000782 ± 0.0025) | B² -0.000229 ± 0.00065, B < 0.0327 |
+| P(λ6320>41.60) | 0.1 ± 0.00095 | 0.0941 ± 0.0026 (B² 0.00886 ± 0.00048) | 0.0426 ± 0.0036 (B² 0.00182 ± 0.0003) | 0.0109 ± 0.002 (B² 0.000119 ± 4.3e-05) | 0.0124 ± 0.0026 (B² 0.000154 ± 6.5e-05) | 0.00271 ± 0.00066 (B² 7.33e-06 ± 3.6e-06) | 0.0027 ± 0.00066 (B² 7.31e-06 ± 3.6e-06) | 0.00282 ± 0.00068 (B² 7.94e-06 ± 3.9e-06) | 0.00627 ± 0.0021 (B² 3.93e-05 ± 2.6e-05) | 0.15 ± 0.053 (B² 0.0225 ± 0.016) | B² -0.00107 ± 0.0016, B < 0.0461 | B² -0.000168 ± 0.00062, B < 0.0329 |
+| P(shed) | 0.0002 ± 4.5e-05 | 0.000267 ± 0.00022 (B² 7.14e-08 ± 1.2e-07) | 0.000198 ± 0.00025 (B² 3.94e-08 ± 9.9e-08) | B² -7.21e-08 ± 7.2e-08, B < 0.000268 | B² -1.15e-08 ± 8.3e-08, B < 0.000393 | 9.71e-05 ± 3.9e-05 (B² 9.43e-09 ± 7.5e-09) | 9.7e-05 ± 3.8e-05 (B² 9.41e-09 ± 7.5e-09) | 0.000101 ± 4e-05 (B² 1.02e-08 ± 8.1e-09) | 8.53e-12 ± 8.3e+02 (B² 7.28e-23 ± 1.4e-08) | B² -6.36e-06 ± 9.3e-06, B < 0.00349 | B² -2.7e-06 ± 5.3e-06, B < 0.0028 | B² -1.18e-06 ± 1.9e-06, B < 0.00161 |
+| E[λ_up 7293] | 196 ± 0.23 | 6.33 ± 1 (B² 40.1 ± 13) | 3.71 ± 0.9 (B² 13.7 ± 6.7) | 0.786 ± 1.1 (B² 0.617 ± 1.7) | 1.88 ± 0.92 (B² 3.55 ± 3.4) | 1.27 ± 0.21 (B² 1.62 ± 0.52) | 1.27 ± 0.21 (B² 1.61 ± 0.52) | 1.32 ± 0.21 (B² 1.75 ± 0.57) | 0.534 ± 0.7 (B² 0.285 ± 0.75) | B² -70.1 ± 2.2e+02, B < 19.2 | B² -20.4 ± 1.2e+02, B < 15.1 | B² -25.4 ± 44, B < 7.97 |
+| E[λ_dn 7293] | 196 ± 0.23 | 6.33 ± 1 (B² 40.1 ± 13) | 3.71 ± 0.9 (B² 13.7 ± 6.7) | 0.786 ± 1.1 (B² 0.617 ± 1.7) | 1.88 ± 0.92 (B² 3.55 ± 3.4) | 1.27 ± 0.21 (B² 1.62 ± 0.52) | 1.27 ± 0.21 (B² 1.61 ± 0.52) | 1.32 ± 0.21 (B² 1.75 ± 0.57) | 0.534 ± 0.7 (B² 0.285 ± 0.75) | B² -70.1 ± 2.2e+02, B < 19.2 | B² -20.4 ± 1.2e+02, B < 15.1 | B² -25.4 ± 44, B < 7.97 |
+| E[λ_up−λ_dn 7293] | 0 ± 0 | B² 0 ± 0, B < 0 | B² 0 ± 0, B < 0 | B² 0 ± 0, B < 0 | B² 0 ± 0, B < 0 | B² 0 ± 0, B < 0 | B² 0 ± 0, B < 0 | B² 0 ± 0, B < 0 | B² 0 ± 0, B < 0 | B² 0 ± 0, B < 0 | B² 0 ± 0, B < 0 | B² 0 ± 0, B < 0 |
+| E[(λ7293−231.18)+] | 4.13 ± 0.22 | 6.17 ± 0.96 (B² 38.1 ± 12) | 3.18 ± 0.82 (B² 10.1 ± 5.2) | B² -0.728 ± 1.6, B < 1.56 | 0.839 ± 1.2 (B² 0.704 ± 2.1) | 1.15 ± 0.2 (B² 1.33 ± 0.45) | 1.15 ± 0.2 (B² 1.33 ± 0.45) | 1.2 ± 0.2 (B² 1.44 ± 0.49) | B² -0.25 ± 0.35, B < 0.676 | B² -109 ± 1.8e+02, B < 16.1 | 7.38 ± 11 (B² 54.5 ± 1.7e+02) | B² -7.55 ± 39, B < 8.34 |
+| E[(λ7049−35.71)+] | 2.77 ± 0.21 | 5.08 ± 0.93 (B² 25.8 ± 9.5) | 2.44 ± 0.8 (B² 5.95 ± 3.9) | B² -0.939 ± 1.4, B < 1.37 | 0.296 ± 2.4 (B² 0.0874 ± 1.4) | 1.04 ± 0.19 (B² 1.08 ± 0.4) | 1.04 ± 0.19 (B² 1.08 ± 0.4) | 1.08 ± 0.2 (B² 1.17 ± 0.43) | B² -0.0461 ± 0.33, B < 0.779 | B² -122 ± 1.7e+02, B < 15 | 8.71 ± 10 (B² 75.8 ± 1.8e+02) | 1.4 ± 14 (B² 1.96 ± 39) |
+| E[(λ7337−60.77)+] | 2.62 ± 0.2 | 4.91 ± 0.92 (B² 24.1 ± 9) | 2.26 ± 0.79 (B² 5.1 ± 3.6) | B² -0.883 ± 1.3, B < 1.33 | B² -0.0928 ± 1.2, B < 1.52 | 1.01 ± 0.19 (B² 1.03 ± 0.38) | 1.01 ± 0.19 (B² 1.03 ± 0.38) | 1.06 ± 0.2 (B² 1.11 ± 0.41) | 0.265 ± 0.75 (B² 0.0704 ± 0.4) | B² -118 ± 1.7e+02, B < 14.7 | 9.01 ± 10 (B² 81.1 ± 1.8e+02) | 2.11 ± 9.7 (B² 4.46 ± 41) |
+| E[(λ6320−41.60)+] | 4.34 ± 0.22 | 6.62 ± 0.97 (B² 43.8 ± 13) | 3.21 ± 0.92 (B² 10.3 ± 5.9) | B² -1.26 ± 1.8, B < 1.5 | B² -0.0807 ± 1.7, B < 1.82 | 1.07 ± 0.2 (B² 1.15 ± 0.43) | 1.07 ± 0.2 (B² 1.15 ± 0.43) | 1.12 ± 0.21 (B² 1.24 ± 0.47) | B² -0.0218 ± 0.34, B < 0.816 | B² -119 ± 2e+02, B < 16.6 | 9.24 ± 11 (B² 85.4 ± 2e+02) | B² -3.31 ± 41, B < 8.85 |
+
+Prices: every statistic (E[λ], P(λ > c), E[(λ − c)+], T, and E[λ_up], E[λ_dn]) uses the capped price min(λ, VOLL), VOLL = 5000 $/MWh (lmpsens.dcopf.capped_lmp): at a bus with shed > 0 every optimal dual has λ >= VOLL, so the capped price is unique and equals min(λ_dn, VOLL) = VOLL; thresholds c < VOLL give the same P(λ > c) as the raw LMP. The sample files keep the raw solver LMP (lmp_<bus>, lmp_up_<bus0>, lmp_dn_<bus0> in samples.parquet; lmp0, lmp1, ..., lmp_up, lmp_dn in nested_samples.parquet); cap them with np.minimum(., VOLL) to reproduce the statistics. Dual-face LPs off (the default; --faces turns them on): λ_up = λ_dn = the solver LMP and 0 face LP solves.
+
+Units: E[λ], E[λ_up], E[λ_dn] in $/MWh (λ_up / λ_dn: upper / lower LMP, see below), P unitless; B is the delta-method sd of the statistic under the parameter changes (fixed scale for spread: s multiplies the deviation at fixed b). P thresholds: 0.9 sample quantile.
+
+Timing (s): setup 1.0, sample 435.5, pilot 7.4, nug_pairs 90.2, solve 3241.2, face 0.0, band 0.4, scan 358.3, nested 44368.8
+Nested stage: 1628163 LP solves, of which 12262 samples with more than 50 violated lines were solved directly on the full network (MonitoredOPF fallback; 0 with solver direct). Scarcity pricing, unweighted inner samples: reserve price > 0 in 440821, reserve shortfall in 439102, line overload in 85599.
+Workers: 6. 'solve' is the OPF time of each chunk of 1000 samples (timed as a batch, face LPs apart), summed over chunks (CPU-summed over workers, not wall-clock); 'pilot' the monitored-set seeding; wall-clock solve loop 1259.4 s (incl. worker start-up, face LPs and block sampling). Each worker chunk starts from a cold basis.
+
+Reproducibility: with more than one worker the monitored line set (and so which of several tied Gurobi duals is returned at degenerate, shedding samples) depends on which chunks a worker gets, so the raw solver LMP saved in the sample files is not exactly reproducible there (the vertex can differ, e.g. 9143 vs 5000 $/MWh, both inside [λ_dn, λ_up]); the capped price min(λ, VOLL) used by every statistic is the same for every optimal dual at a shedding bus.
+
+Upper and lower LMP: dual-face LPs off, so the E[λ_up], E[λ_dn] rows repeat E[λ] and E[λ_up − λ_dn] is 0 (run with --faces for lambda_up / lambda_dn over the optimal dual face).
+
+## Nested runs (true theta draws)
+
+Outer law: tracker (--theta-law tracker; results/tracker_range/): bias centre theta0_b, bias range per zone Delta' (tracker error, sd units) = COAST 0.252, EAST 0.354, FWEST 0.595, NCENT 0.223, NORTH 0.541, SCENT 0.187, SOUTH 0.243, WEST 0.363 (replaces the scalar yearly Delta_b); log s, 1/nu, g centred at theta0 + (tracked fit - raw fit): log_s [0.011, 0.021, -0.015, 0.008, -0.036, -0.008, -0.007, -0.037]; inv_nu [-0.018, -0.008, 0.03, -0.009, 0.003, 0.031, 0.009, -0.006]; g [0.031, 0.003, 0.003, 0.003, -0.005, -0.01, -0.001, 0.016]; correlation, the other Deltas and L stay at their yearly values. The local B table above (delta.parquet) is at the yearly Deltas.
+
+B = 2000 parameter draws x samples per draw N = n0 + sum n_j of the shared design with nominal R_h = [52, 52, 112, 520] by stratum, one OPF solve per sample; theta0 run: Q0 above. Draws: zone_theta, bias b_z = theta0 + Delta_b L e (Cov Delta_b^2 C, C measured zone correlation), spread / tail / skew per zone with the delta interval's (Delta, r), shapes clipped as case118_nested.clip_shape; rho: zone-mean Fisher z change dz ~ N(0, Δz_mean²) mapped to the common logit-beta shift t with zbar(t) - zbar(0) = dz on the draw's own model (at its nug; zbar(t) is bounded, by zbar(beta = 1) above and 0 below, and a dz beyond the bound gets t = ±30, beta at 1 or 0, recorded below); nug uniform on the equal-fit range with ell and beta interpolated between equal-fit refits (nug_grid.parquet), then beta shifted by t; each draw rebuilds the bus sd, correlation and bias scale (Network unchanged). 'all' = bias + spread + tail + skew + rho + nug (the groups the family has). Seeds (np.random.default_rng): theta draws [20261950, 11, v] (rho and nug drawn after the other groups, so their draws equal those of a run without rho and nug), errors of draw i [20261950, 12, v, i], v the variant's index in VARIANT_IDS ('bias', 'spread', 'tail', 'skew', 'all', 'rho', 'nug') (run: all). Same-zone errors drawn jointly (--corr-pairs log_s:inv_nu,bias:inv_nu) with r = {'log_s|inv_nu': -0.376, 'bias|inv_nu': 0.101} (cross-tracking corr.parquet, primary, target ii), marginals unchanged, other pairs independent. Draws changed relative to independent runs: only variants containing at least two paired groups are drawn jointly (variant all: 1/nu changes; log s only if bias|log_s were correlated, not supported; bias and log s draws are identical, skew unchanged); single-group variants are unchanged. Correlated pairs are the default on both grids (--corr-pairs none gives independent draws). Spread at fixed b (s multiplies the deviation). The P thresholds are the theta0 0.9 quantiles, fixed across draws. Statistics are the same as the delta table.
+Nested sd = sqrt(max(Var_b(Qbar_b) - mean(s2_b) / R, 0)) (cn.nested_variance, se from the per-draw terms; T rows use v_jk of the jackknife in place of s2_b / R); nested 5-95%: quantiles q05, q95 of the per-draw mean Qbar_b over the B draws (they include the inner noise, sd about the inner sd column). Linear B = sqrt(sum of the groups' signed B²) of the same groups from the table above (rho and nug enter with no cross terms; nug from the paired-sample slope, row nug, when the run has it); ± se: the groups' se(B²) in quadrature over 2B (cross terms' se not included). Linear 5-95%: Q0 ± 1.645 B (normal). mean - Q0 is the shift of the draw mean from the theta0 value (se about sd(Qbar_b) / sqrt(B); a nonlinear response shows as q05 / q95 asymmetric about Q0 or a shifted mean). Units: E[λ] $/MWh, P unitless. The nug draws are uniform on [0.01, 0.93], not centred on nug0 = 0.5 (midpoint 0.47), so mean - Q0 of variants with nug includes the shift of the mean nug, which the linear B (a sd about Q0) does not.
+
+### variant all (1316990 solves)
+
+Stratified outer draws: the nested sd here has no se; the se of sigma_dist and the weighted mean are in the 'Stratified outer draws' table below.
+
+| statistic | Q0 ± se | nested sd ± se | linear B ± se | nested 5-95% | linear 5-95% (Q0 ± 1.645 B) | mean - Q0 | inner sd (sd/√R) |
+|---|---|---|---|---|---|---|---|
+| E[λ7293] | 196 ± 0.23 | 14.3 | 7.74 ± 0.99 | 188 – 227 | 183 – 209 | 5.65 | 3.67 |
+| E[λ7049] | 36.8 ± 0.21 | 13 | 6.26 ± 0.93 | 33.8 – 65.1 | 26.5 – 47.1 | 5.63 | 1.93 |
+| E[λ7337] | 60.1 ± 0.2 | 12.2 | 6.34 ± 0.9 | 56.5 – 86 | 49.7 – 70.5 | 4.77 | 2 |
+| E[λ6320] | 38.8 ± 0.22 | 14.2 | 8.56 ± 0.97 | 34.1 – 70.1 | 24.7 – 52.9 | 5.66 | 2.06 |
+| P(λ7293>231.18) | 0.0997 ± 0.00095 | 0.0594 | 0.0623 ± 0.003 | 0.0201 – 0.238 | -0.00287 – 0.202 | 0.0207 | 0.0307 |
+| P(λ7049>35.71) | 0.0823 ± 0.00087 | 0.0917 | 0.102 ± 0.0028 | 0.0172 – 0.321 | -0.0858 – 0.25 | 0.0475 | 0.0194 |
+| P(λ7337>60.77) | 0.1 ± 0.00095 | 0.0602 | 0.0976 ± 0.0029 | 0.0252 – 0.226 | -0.0606 – 0.261 | 0.0123 | 0.0181 |
+| P(λ6320>41.60) | 0.1 ± 0.00095 | 0.0606 | 0.105 ± 0.0027 | 0.0134 – 0.217 | -0.0725 – 0.273 | -0.00133 | 0.0167 |
+| P(shed) | 0.0002 ± 4.5e-05 | 0.00182 | 0.000191 ± 0.0005 | -7.73e-06 – 0.00413 | -0.000115 – 0.000515 | 0.000745 | 0.000473 |
+| E[λ_up 7293] | 196 ± 0.23 | 14.3 | 7.74 ± 0.99 | 188 – 227 | 183 – 209 | 5.65 | 3.67 |
+| E[λ_dn 7293] | 196 ± 0.23 | 14.3 | 7.74 ± 0.99 | 188 – 227 | 183 – 209 | 5.65 | 3.67 |
+| E[λ_up−λ_dn 7293] | 0 ± 0 | 0 | nan | 0 – 0 | n/a | 0 | 0 |
+| E[(λ7293−231.18)+] | 4.13 ± 0.22 | 14.1 | 7.02 ± 0.94 | 0.789 – 35.3 | -7.41 – 15.7 | 6.32 | 2.08 |
+| E[(λ7049−35.71)+] | 2.77 ± 0.21 | 12.9 | 5.65 ± 0.93 | 0.208 – 31.1 | -6.53 – 12.1 | 5.65 | 1.92 |
+| E[(λ7337−60.77)+] | 2.62 ± 0.2 | 12.3 | 5.42 ± 0.91 | 0.136 – 29.9 | -6.29 – 11.5 | 5.26 | 1.87 |
+| E[(λ6320−41.60)+] | 4.34 ± 0.22 | 13.9 | 7.34 ± 0.98 | 0.562 – 35.4 | -7.74 – 16.4 | 5.72 | 2.01 |
+
+
+## Inner importance sampling
+
+Inner samples per outer draw from the shared design (mix_bus_is_draw): n0 = [26, 26, 56, 260] from p_thetab (round(alpha R_h), alpha = 0.5, R_h = [52, 52, 112, 520] by stratum) shared by every test bus, and n_j = [[26, 26, 26, 26], [26, 26, 26, 26], [56, 56, 56, 56], [260, 260, 260, 260]] from bus j's own mixture G_jb = sum_k omega_jk g_jkb (mix_proposal(bus=j), event lambda_j > c_j only, symmetric t_4 components at scale 1 sd_b(y), 4 bisection steps; g_jkb as for mix), fixed counts per draw, no draw dropped. Every bus uses all N = [130, 130, 280, 1300] samples (N_h by stratum for the stratified design) with the deterministic-mixture weights w = p_thetab / Q_b, Q_b = (n0 p_thetab + sum_j n_j G_jb) / N, so w <= N / n0 = 5. Inner noise by the stratified formula (strata: the p_thetab samples and each bus's group): var(mean) = sum_s (n_s / N)^2 s_s^2 / n_s, stored as s2_b = R var(mean) so that s2 / R is the variance of Qbar_b; T_b = c + E_b / P_b with the same weights, its variance the stratified variance of w [(lambda - c)+ - (T_b - c) 1{lambda > c}] / P_b (strat_tail_mean). Qbar_b = Q0 + mean(w (F - Q0)). Scan and pilot per bus (theta0, not in the per-draw solves below; total 12722 scan + 8000 pilot solves, 358 s; the cmax solve of every direction is shared by the buses and counted once in the total, not in the per-bus scan counts): test bus 0: K 48, scan 2336, pilot 2000 (678 hits); test bus 1: K 49, scan 2920, pilot 2000 (575 hits); test bus 2: K 49, scan 3160, pilot 2000 (563 hits); test bus 3: K 48, scan 3056, pilot 2000 (663 hits). Shares in the table below: 'p_thetab' = base, then each test bus's group. ESS fraction over the N samples.
+
+| variant | ESS frac mean (min) | max w (max over draws) | share p_thetab | share bus 0 group | share bus 1 group | share bus 2 group | share bus 3 group | effective exceeders min / median per bus |
+|---|---|---|---|---|---|---|---|---|
+| all | 0.518 (0.278) | 4.51 | 0.2 | 0.2 | 0.2 | 0.2 | 0.2 | λ7293>231.18): 1.05 / 27.8 (P_b = 0 in 0 draws); λ7049>35.71): 2.51 / 55.4 (P_b = 0 in 0 draws); λ7337>60.77): 2.3 / 48.7 (P_b = 0 in 0 draws); λ6320>41.60): 2.69 / 51.4 (P_b = 0 in 0 draws) |
+
+
+## Stratified outer draws
+
+Design from the plain run results/texas2k_nested/mixbus_T_B2000_ml (2000 draws, latent draws rebuilt by plain_latent and checked against its params): u = combined direction (outer_strata.combined_direction: OLS of the mean of the standardized E[λ7293], E[λ7049], E[λ7337], E[λ6320], P(shed), T(λ7293>235.42), T(λ7049>38.53), T(λ7337>65.05), T(λ6320>44.24) on the five params, mapped to the latent by outer_is.latent_gradient); squared weights of u by group bias 0.773, spread 0.172, tail 0.004, skew 0.030, rho 0.020. 4 equal-probability strata on s = u.z (cuts at N(0,1) quantiles [0.25, 0.5, 0.75]), z drawn by outer_strata.stratified_z (seed [20261950, 31, v], interleaved), inner seeds [20261950, 32, v, i]. Allocation: Neyman with cost R_h (n_h proportional to W_h S_h / sqrt(R_h), S_h the mean over E[λ7293], E[λ7049], E[λ7337], E[λ6320], P(shed) of the normalized within-stratum sd in the plain run, floor min(50, n / 2K)): n_h = [168, 409, 596, 827], R_h = [52, 52, 112, 520] nominal (1316990 solves). Weights W_h / n_h; se by bootstrap within strata (1000, seed [20261950, 33]); sigma_dist net of inner noise (se_b^2 = s2_b / R_b). T rows use the k-group jackknife T_jk (groups of inner samples, see the tail text) with inner-noise variance v_jk, draws with T_jk undefined dropped. Units: $/MWh for E[λ], quantiles and T; P unitless.
+
+| statistic | draws | mean ± se | sigma_dist ± se | 95% quantile ± se |
+|---|---|---|---|---|
+| E[λ7293] | 2000 | 202 ± 0.26 | 14.3 ± 0.61 | 227 ± 1.4 |
+| E[λ7049] | 2000 | 42.4 ± 0.21 | 13 ± 0.58 | 65.1 ± 0.97 |
+| E[λ7337] | 2000 | 64.9 ± 0.2 | 12.2 ± 0.58 | 86 ± 1.2 |
+| E[λ6320] | 2000 | 44.4 ± 0.23 | 14.2 ± 0.63 | 70.1 ± 1.2 |
+| P(λ7293>231.18) | 2000 | 0.12 ± 0.0018 | 0.0594 ± 0.0013 | 0.238 ± 0.0035 |
+| P(λ7049>35.71) | 2000 | 0.13 ± 0.0019 | 0.0917 ± 0.0016 | 0.321 ± 0.0064 |
+| P(λ7337>60.77) | 2000 | 0.112 ± 0.00095 | 0.0602 ± 0.00096 | 0.226 ± 0.0018 |
+| P(λ6320>41.60) | 2000 | 0.0987 ± 0.0013 | 0.0606 ± 0.00097 | 0.217 ± 0.0036 |
+| P(shed) | 2000 | 0.000945 ± 3.2e-05 | 0.00182 ± 0.00011 | 0.00413 ± 0.0002 |
+| E[λ_up 7293] | 2000 | 202 ± 0.26 | 14.3 ± 0.64 | 227 ± 1.5 |
+| E[λ_dn 7293] | 2000 | 202 ± 0.26 | 14.3 ± 0.62 | 227 ± 1.4 |
+| E[λ_up−λ_dn 7293] | 2000 | 0 ± 0 | 0 ± 0 | 0 ± 0 |
+| E[(λ7293−231.18)+] | 2000 | 10.5 ± 0.23 | 14.1 ± 0.63 | 35.3 ± 1.1 |
+| E[(λ7049−35.71)+] | 2000 | 8.42 ± 0.22 | 12.9 ± 0.61 | 31.1 ± 0.98 |
+| E[(λ7337−60.77)+] | 2000 | 7.88 ± 0.21 | 12.3 ± 0.57 | 29.9 ± 1 |
+| E[(λ6320−41.60)+] | 2000 | 10.1 ± 0.25 | 13.9 ± 0.66 | 35.4 ± 1.1 |
+| T(λ7293>231.18) | 2000 | 314 ± 2.5 | 85 ± 5.4 | 509 ± 6.9 |
+| T(λ7049>35.71) | 2000 | 92 ± 1.3 | 53.8 ± 1.9 | 209 ± 7.7 |
+| T(λ7337>60.77) | 2000 | 117 ± 1.4 | 60.4 ± 2.3 | 245 ± 7.6 |
+| T(λ6320>41.60) | 2000 | 130 ± 1.6 | 72.6 ± 2.4 | 280 ± 5.9 |

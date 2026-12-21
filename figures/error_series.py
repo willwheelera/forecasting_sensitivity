@@ -73,25 +73,37 @@ def corr_figure(df, hours):
     return fig
 
 
-def tracking_year_figure(year, kind_labels):
-    """Per test season-year rms error of the best tracker against the noise level, zones pooled and total, one panel per kind."""
-    fig, axes = new_fig(1, 2, figsize=(6.5, 3.0))
-    for ax, (kind, (label, est)) in zip(axes, kind_labels.items()):
-        k = year[year.kind == kind]
-        for ser, col, lab in (("zones", C1, "zones pooled"), (TOTAL, C2, "total")):
-            r = k[k.series == ser].sort_values("year")
-            if r.empty:   # stale tracking output without the TOTAL series
-                continue
-            ax.plot(r.year, r.rms, "o-", color=col, lw=1.2, ms=3, label=f"{lab}: rms error")
-            ax.axhline(r.noise_sd.iloc[0], color=col, lw=0.9, ls="--", label=f"{lab}: noise sd")
-            ax.axhline(r.delta_all.iloc[0], color=col, lw=0.9, ls=":", label=f"{lab}: Delta, whole period")
-        ax.set_title(f"{kind}: {est} tracker", loc="left", fontsize=8)
-        ax.set_ylabel(label, fontsize=7)
-        ax.set_xlabel("test season-year (start year)")
-        ax.set_ylim(0, None)
-    h, l = axes[0].get_legend_handles_labels()
-    fig.legend(h, l, fontsize=6.5, loc="lower center", ncol=3)
-    fig.tight_layout(rect=(0, 0.17, 1, 1))
+TRACK_TITLES = {"bias": "bias", "log s": "log s", "rho": "correlation (Fisher z)", "1/nu": "1/\u03bd", "g": "g"}
+TRACK_GRIDS = (("nyiso", "NY", C1), ("ercot", "TX", C2))
+
+
+def tracking_year_figure(tracks):
+    """Noise-corrected per test-year Delta of each parameter, NY and TX on shared x, one panel per parameter, with the
+    pooled Delta and the noise sd of the later fit as horizontal lines; legend in the sixth cell. tracks: tidy table of
+    experiments.error_series.tracking_years for both grids. Grids are not pooled."""
+    fig, axes = new_fig(2, 3, figsize=(7.16, 4.0), sharex=True)
+    for ax, (par, title) in zip(axes.ravel(), TRACK_TITLES.items()):
+        for grid, _, col in TRACK_GRIDS:
+            r = tracks[(tracks.grid == grid) & (tracks.parameter == par)].sort_values("year")
+            plots.tracking_year_panel(ax, r, col)
+        ax.set_title(title, loc="left")
+        ax.set_ylabel(f"\u0394 ({tracks[tracks.parameter == par].units.iloc[0]})".replace("1/nu", "1/\u03bd"))
+        lo, hi = ax.get_ylim()
+        ax.set_ylim(min(lo, 0), hi)
+        ax.set_xlim(2007.5, 2025.5)
+        ax.set_xticks([2008, 2012, 2016, 2020, 2024])
+    for ax in list(axes[-1]) + [axes[0, 2]]:
+        ax.set_xlabel("test year")
+        ax.tick_params(labelbottom=True)
+    from matplotlib.lines import Line2D
+    h = [Line2D([], [], color=col, marker="o", ms=3, lw=1.2, label=f"{g} yearly \u0394") for _, g, col in TRACK_GRIDS]
+    from matplotlib.patches import Patch
+    h += [(Patch(color=INK2, alpha=0.2, lw=0), Line2D([], [], color=INK2, lw=1.2, ls="--"))]
+    lab = [x.get_label() for x in h[:2]] + ["pooled \u0394 \u00b1 se"]
+    lax = axes[1, 2]
+    lax.axis("off")
+    lax.legend(h, lab, loc="center", fontsize=8)
+    fig.tight_layout()
     return fig
 
 
@@ -132,9 +144,10 @@ def main(formats, blocks):
         for ext in formats:
             fig.savefig(OUT / f"error_series_corr_{hours}.{ext}", dpi=160)
     kind_labels = {"bias": ("rms error, bias/sd units", "EWMA 14"), "spread": ("rms error, log s units", "EWMA 60")}
-    fig = tracking_year_figure(pd.read_parquet(OUT / "tracking_year.parquet"), kind_labels)
+    ROOT_RES = OUT.parent
+    fig = tracking_year_figure(pd.concat([pd.read_parquet(ROOT_RES / f"{g}_errors" / "tracking_year.parquet") for g, _, _ in TRACK_GRIDS]))
     for ext in formats:
-        fig.savefig(OUT / f"tracking_year.{ext}", dpi=160)
+        fig.savefig(ROOT_RES / "nyiso_errors" / f"tracking_year.{ext}", dpi=160)
     fig = tracking_day_figure(pd.read_parquet(OUT / "tracking.parquet"), kind_labels)
     for ext in formats:
         fig.savefig(OUT / f"tracking_day.{ext}", dpi=160)

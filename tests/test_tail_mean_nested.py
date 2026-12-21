@@ -4,7 +4,7 @@ conditional form against brute force, including a few-exceeder case, and the col
 import numpy as np
 import pytest
 
-from experiments.grid_cases import exceeder_variance, tail_mean_draws
+from lmpsens.nested import exceeder_variance, tail_mean_draws
 
 
 def inner(lam, c):

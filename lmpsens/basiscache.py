@@ -124,6 +124,7 @@ class BasisCache:
     def __init__(self, net, pd0, idx, cap=50, tol=1e-6, keep=None):
         self.keep = np.arange(net.n_bus) if keep is None else np.asarray(keep)
         self.net, self.pd0, self.idx, self.cap, self.tol = net, np.asarray(pd0, float), np.asarray(idx), cap, tol
+        assert net.scarcity is None, "BasisCache needs the plain model (no scarcity)"
         self.A = net._model.getA().tocsc()
         self.regions, self.ghost = {}, {}
         self.lmp, self.info, self._lmp_key = [], [], {}

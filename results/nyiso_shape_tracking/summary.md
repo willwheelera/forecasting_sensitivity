@@ -1,16 +1,16 @@
 # Tracking the current skew-t shape (1/nu, g) of the NYISO day-ahead load-forecast error
 
-Hourly errors (actual - forecast, MW) standardised per (series, season-year, 4-h block) by the cell's mean and sd, as nyiso_skew_years (11 zones; NYCA = sum of the zones' hourly errors, standardised the same way); season-years 2005-2025, hours with every zone present; days with < 20 hours missing. Reference theta_0: the SkewT maximum-likelihood fit of the series on all hours (zones: fits_families.parquet; NYCA fitted here, nu = 6.80, g = +0.0210). Daily observation y_d = p_0 + mean over the day's hours of the influence N H^-1 s_h(theta_0) (p = 1/nu or g; mu and sigma projected out): a weighted mean of y over a set of days is the one-step Newton update of the SkewT fit on those hours. Parameters are dimensionless, at fixed mean and sd. Lag 2 (data through t-2), test years 2008-2025, rolling origin, year bootstrap (1000 replicates, seeds [20261221, param 0/1, noise method 0-3]), as nyiso_bias_tracking.
+Hourly errors (actual - forecast, MW) standardised per (series, season-year, 4-h block) by the cell's mean and sd, as skew_years (all zones; total = sum of the zones' hourly errors, standardised the same way); season-years 2005-2025, hours with every zone present; days with < 20 hours missing. Reference theta_0: the SkewT maximum-likelihood fit of the series on all hours (zones: fits_families.parquet; total fitted here, nu = 6.80, g = +0.0210). Daily observation y_d = p_0 + mean over the day's hours of the influence N H^-1 s_h(theta_0) (p = 1/nu or g; mu and sigma projected out): a weighted mean of y over a set of days is the one-step Newton update of the SkewT fit on those hours. Parameters are dimensionless, at fixed mean and sd. Lag 2 (data through t-2), test years 2008-2025, rolling origin, year bootstrap (1000 replicates, seeds [20261221, param 0/1, noise method 0-3]), as bias_tracking.
 
 Targets: (ii) the parameter of days t..t+29 (E of the 30-day mean of y; the one-step 30-day fit), the primary one, and (i) the parameter of day t. Delta^2 = MSE - noise + 2 Cov(estimate, target noise). Noise: autocovariance of y about its centred 61-day mean at lags <= 14, corrected for the centring (local_gamma). The slow part is removed locally instead of by the bias study's quadratic over lags 15-90: the daily noise variance is 100-300 times the slow variance, and 61 days is the shortest window that covers the 14-day noise memory on both sides (L >= 57), so the least slow variation is counted as noise. The robustness table gives the other choices; target (i) depends on them much more than (ii).
 
 ## One-step observation against refits
 
-p_0 + mean of y over a season-year (one-step from the all-years fit) against that year's maximum-likelihood refit (skew_years.parquet), 11 zones x 21 season-years.
+p_0 + mean of y over a season-year (one-step from the all-years fit) against that year's maximum-likelihood refit (skew_years.parquet), all zones x 21 season-years.
 
 | parameter | rms (one-step - refit) | rms se of refit | corr(one-step, refit) | sd of refits | mean (one-step - refit) |
 |---|---|---|---|---|---|
-| 1/nu | 0.0085 | 0.0314 | 0.993 | 0.0611 | +0.0046 |
+| 1/nu | 0.0085 | 0.0316 | 0.993 | 0.0611 | +0.0046 |
 | g | 0.0026 | 0.0145 | 0.995 | 0.0247 | -0.0000 |
 
 ## Noise of the daily observation
@@ -20,15 +20,15 @@ From the locally centred y (window 61 days, test years): noise variance gamma(0)
 | parameter | series | gamma(0) | r_1 | r_2 | r_7 | tau_int | 30-day noise var | kurtosis of y |
 |---|---|---|---|---|---|---|---|---|
 | 1/nu | zones | 0.3097 | 0.184 | 0.015 | -0.002 | 1.33 | 0.01383 | 380 |
-| 1/nu | NYCA | 0.3706 | 0.215 | 0.011 | -0.029 | 1.22 | 0.01570 | 291 |
+| 1/nu | total | 0.3706 | 0.215 | 0.011 | -0.029 | 1.22 | 0.01570 | 291 |
 | g | zones | 0.0540 | 0.274 | 0.041 | -0.007 | 1.70 | 0.00298 | 45 |
-| g | NYCA | 0.0621 | 0.284 | 0.014 | -0.005 | 1.50 | 0.00306 | 46 |
+| g | total | 0.0621 | 0.284 | 0.014 | -0.005 | 1.50 | 0.00306 | 46 |
 
 ## Delta for 1/nu
 
-Delta ± se (1/nu units); best (ii) per column in bold. 'vs long-run': Delta^2 minus the long-run estimator's Delta^2 (zones; negative = better than the long-run value), paired over the same bootstrap replicates. rbar: between-zone correlation of the tracking errors (mean off-diagonal / mean diagonal Delta^2 over the 11 zones; se: half the 16-84% range of the bootstrap, the ratio being heavy-tailed). MSE, noise, cov: zones pooled. all-years is the fit on all 21 season-years (uses the future): its Delta is the sd of the 30-day parameter about the all-years value, the parameter's own spread on this time scale.
+Delta ± se (1/nu units); best (ii) per column in bold. 'vs long-run': Delta^2 minus the long-run estimator's Delta^2 (zones; negative = better than the long-run value), paired over the same bootstrap replicates. rbar: between-zone correlation of the tracking errors (mean off-diagonal / mean diagonal Delta^2 over the all zones; se: half the 16-84% range of the bootstrap, the ratio being heavy-tailed). MSE, noise, cov: zones pooled. all-years is the fit on all 21 season-years (uses the future): its Delta is the sd of the 30-day parameter about the all-years value, the parameter's own spread on this time scale.
 
-| estimator | (ii) zones | (ii) NYCA | (ii) Delta^2 vs long-run | (ii) rbar | (i) zones | (i) NYCA | (i) Delta^2 vs long-run | (ii) MSE | (ii) noise | (ii) cov |
+| estimator | (ii) zones | (ii) total | (ii) Delta^2 vs long-run | (ii) rbar | (i) zones | (i) total | (i) Delta^2 vs long-run | (ii) MSE | (ii) noise | (ii) cov |
 |---|---|---|---|---|---|---|---|---|---|---|
 | all-years | 0.0604 ± 0.0084 | 0.0772 ± 0.0202 | -0.00034 ± 0.00010 | 0.30 ± 0.10 | 0.0571 ± 0.0096 | 0.0752 ± 0.0219 | -0.00031 ± 0.00011 | 0.01748 | 0.01383 | 0.000000 |
 | long-run | 0.0631 ± 0.0075 | 0.0788 ± 0.0174 | +0.00000 ± 0.00000 | 0.29 ± 0.09 | 0.0598 ± 0.0088 | 0.0765 ± 0.0189 | +0.00000 ± 0.00000 | 0.01782 | 0.01383 | -0.000002 |
@@ -54,32 +54,32 @@ Year-to-year references (skew_steps.parquet, pooled over zones): one-year change
 
 | cell | sigma_D ± se | separable from noise | 95% bound | sigma_yr | se of one cell |
 |---|---|---|---|---|---|
-| year | 0.0422 ± 0.0084 | yes | 0.0539 | 0.0344 | 0.0314 |
-| season | 0.0691 ± 0.0073 | yes | 0.0801 | 0.0519 | 0.0553 |
+| year | 0.0419 ± 0.0086 | yes | 0.0537 | 0.0342 | 0.0316 |
+| season | 0.0692 ± 0.0072 | yes | 0.0803 | 0.0520 | 0.0552 |
 
 **Delta per zone** (± se), 1/nu, target ii; zones pooled without MHKVL in the last row.
 
 | zone | all-years | long-run | ewma 365 |
 |---|---|---|---|
-| WEST | 0.0420 ± 0.0114 | 0.0523 ± 0.0079 | 0.0472 ± 0.0118 |
-| GENESE | 0.0576 ± 0.0346 | 0.0598 ± 0.0351 | 0.0578 ± 0.0298 |
-| CENTRL | 0.0000 ± 0.0133 | 0.0000 ± 0.0141 | 0.0141 ± 0.0157 |
-| NORTH | 0.0662 ± 0.0106 | 0.0684 ± 0.0103 | 0.0665 ± 0.0098 |
-| MHKVL | 0.0553 ± 0.0156 | 0.0571 ± 0.0153 | 0.0550 ± 0.0138 |
 | CAPITL | 0.0375 ± 0.0167 | 0.0419 ± 0.0117 | 0.0395 ± 0.0152 |
-| HUDVL | 0.0813 ± 0.0147 | 0.0826 ± 0.0130 | 0.0803 ± 0.0146 |
-| MILLWD | 0.0648 ± 0.0172 | 0.0695 ± 0.0144 | 0.0670 ± 0.0188 |
+| CENTRL | 0.0000 ± 0.0133 | 0.0000 ± 0.0141 | 0.0141 ± 0.0157 |
 | DUNWOD | 0.0559 ± 0.0128 | 0.0573 ± 0.0143 | 0.0564 ± 0.0143 |
-| NYC | 0.0832 ± 0.0209 | 0.0848 ± 0.0204 | 0.0866 ± 0.0182 |
+| GENESE | 0.0576 ± 0.0346 | 0.0598 ± 0.0351 | 0.0578 ± 0.0298 |
+| HUDVL | 0.0813 ± 0.0147 | 0.0826 ± 0.0130 | 0.0803 ± 0.0146 |
 | LONGIL | 0.0743 ± 0.0220 | 0.0762 ± 0.0208 | 0.0776 ± 0.0179 |
-| NYCA | 0.0772 ± 0.0202 | 0.0788 ± 0.0174 | 0.0754 ± 0.0180 |
+| MHKVL | 0.0553 ± 0.0156 | 0.0571 ± 0.0153 | 0.0550 ± 0.0138 |
+| MILLWD | 0.0648 ± 0.0172 | 0.0695 ± 0.0144 | 0.0670 ± 0.0188 |
+| NORTH | 0.0662 ± 0.0106 | 0.0684 ± 0.0103 | 0.0665 ± 0.0098 |
+| NYC | 0.0832 ± 0.0209 | 0.0848 ± 0.0204 | 0.0866 ± 0.0182 |
+| WEST | 0.0420 ± 0.0114 | 0.0523 ± 0.0079 | 0.0472 ± 0.0118 |
+| total | 0.0772 ± 0.0202 | 0.0788 ± 0.0174 | 0.0754 ± 0.0180 |
 | zones ex MHKVL | 0.0609 | 0.0637 | 0.0628 |
 
 ## Delta for g
 
-Delta ± se (g units); best (ii) per column in bold. 'vs long-run': Delta^2 minus the long-run estimator's Delta^2 (zones; negative = better than the long-run value), paired over the same bootstrap replicates. rbar: between-zone correlation of the tracking errors (mean off-diagonal / mean diagonal Delta^2 over the 11 zones; se: half the 16-84% range of the bootstrap, the ratio being heavy-tailed). MSE, noise, cov: zones pooled. all-years is the fit on all 21 season-years (uses the future): its Delta is the sd of the 30-day parameter about the all-years value, the parameter's own spread on this time scale.
+Delta ± se (g units); best (ii) per column in bold. 'vs long-run': Delta^2 minus the long-run estimator's Delta^2 (zones; negative = better than the long-run value), paired over the same bootstrap replicates. rbar: between-zone correlation of the tracking errors (mean off-diagonal / mean diagonal Delta^2 over the all zones; se: half the 16-84% range of the bootstrap, the ratio being heavy-tailed). MSE, noise, cov: zones pooled. all-years is the fit on all 21 season-years (uses the future): its Delta is the sd of the 30-day parameter about the all-years value, the parameter's own spread on this time scale.
 
-| estimator | (ii) zones | (ii) NYCA | (ii) Delta^2 vs long-run | (ii) rbar | (i) zones | (i) NYCA | (i) Delta^2 vs long-run | (ii) MSE | (ii) noise | (ii) cov |
+| estimator | (ii) zones | (ii) total | (ii) Delta^2 vs long-run | (ii) rbar | (i) zones | (i) total | (i) Delta^2 vs long-run | (ii) MSE | (ii) noise | (ii) cov |
 |---|---|---|---|---|---|---|---|---|---|---|
 | all-years | 0.0236 ± 0.0030 | 0.0263 ± 0.0098 | -0.00007 ± 0.00003 | 0.32 ± 0.08 | 0.0238 ± 0.0034 | 0.0288 ± 0.0095 | -0.00007 ± 0.00003 | 0.00354 | 0.00298 | 0.000000 |
 | long-run | 0.0251 ± 0.0028 | **0.0275 ± 0.0095** | +0.00000 ± 0.00000 | 0.31 ± 0.08 | 0.0251 ± 0.0031 | 0.0298 ± 0.0091 | +0.00000 ± 0.00000 | 0.00361 | 0.00298 | 0.000000 |
@@ -105,30 +105,30 @@ Year-to-year references (skew_steps.parquet, pooled over zones): one-year change
 
 | cell | sigma_D ± se | separable from noise | 95% bound | sigma_yr | se of one cell |
 |---|---|---|---|---|---|
-| year | 0.0156 ± 0.0042 | no | 0.0211 | 0.0157 | 0.0145 |
-| season | 0.0284 ± 0.0096 | no | 0.0407 | 0.0246 | 0.0290 |
+| year | 0.0155 ± 0.0042 | no | 0.0211 | 0.0157 | 0.0145 |
+| season | 0.0285 ± 0.0093 | no | 0.0406 | 0.0247 | 0.0290 |
 
 **Delta per zone** (± se), g, target ii; zones pooled without MHKVL in the last row.
 
 | zone | all-years | long-run | ewma 365 |
 |---|---|---|---|
-| WEST | 0.0170 ± 0.0064 | 0.0178 ± 0.0063 | 0.0160 ± 0.0073 |
-| GENESE | 0.0282 ± 0.0038 | 0.0287 ± 0.0035 | 0.0293 ± 0.0031 |
-| CENTRL | 0.0201 ± 0.0033 | 0.0205 ± 0.0030 | 0.0180 ± 0.0027 |
-| NORTH | 0.0397 ± 0.0085 | 0.0419 ± 0.0086 | 0.0370 ± 0.0079 |
-| MHKVL | 0.0000 ± 0.0051 | 0.0000 ± 0.0053 | 0.0000 ± 0.0049 |
 | CAPITL | 0.0086 ± 0.0064 | 0.0101 ± 0.0064 | 0.0085 ± 0.0062 |
-| HUDVL | 0.0284 ± 0.0066 | 0.0307 ± 0.0059 | 0.0302 ± 0.0060 |
-| MILLWD | 0.0000 ± 0.0049 | 0.0000 ± 0.0071 | 0.0000 ± 0.0052 |
+| CENTRL | 0.0201 ± 0.0033 | 0.0205 ± 0.0030 | 0.0180 ± 0.0027 |
 | DUNWOD | 0.0303 ± 0.0062 | 0.0311 ± 0.0062 | 0.0314 ± 0.0068 |
-| NYC | 0.0187 ± 0.0109 | 0.0202 ± 0.0106 | 0.0207 ± 0.0112 |
+| GENESE | 0.0282 ± 0.0038 | 0.0287 ± 0.0035 | 0.0293 ± 0.0031 |
+| HUDVL | 0.0284 ± 0.0066 | 0.0307 ± 0.0059 | 0.0302 ± 0.0060 |
 | LONGIL | 0.0361 ± 0.0077 | 0.0368 ± 0.0075 | 0.0371 ± 0.0075 |
-| NYCA | 0.0263 ± 0.0098 | 0.0275 ± 0.0095 | 0.0291 ± 0.0090 |
+| MHKVL | 0.0000 ± 0.0051 | 0.0000 ± 0.0053 | 0.0000 ± 0.0049 |
+| MILLWD | 0.0000 ± 0.0049 | 0.0000 ± 0.0071 | 0.0000 ± 0.0052 |
+| NORTH | 0.0397 ± 0.0085 | 0.0419 ± 0.0086 | 0.0370 ± 0.0079 |
+| NYC | 0.0187 ± 0.0109 | 0.0202 ± 0.0106 | 0.0207 ± 0.0112 |
+| WEST | 0.0170 ± 0.0064 | 0.0178 ± 0.0063 | 0.0160 ± 0.0073 |
+| total | 0.0263 ± 0.0098 | 0.0275 ± 0.0095 | 0.0291 ± 0.0090 |
 | zones ex MHKVL | 0.0249 | 0.0264 | 0.0252 |
 
 ## Robustness to the noise estimate
 
-Delta (zones / NYCA) by noise method: local centring with windows of 61, 121 and 241 days (a longer window leaves more slow variation in the 'noise', lowering Delta), and the bias study's quadratic slow part over lags 15-90. Target ii unless marked.
+Delta (zones / total) by noise method: local centring with windows of 61, 121 and 241 days (a longer window leaves more slow variation in the 'noise', lowering Delta), and the bias study's quadratic slow part over lags 15-90. Target ii unless marked.
 
 | parameter | noise method | all-years | long-run | ewma 365 | long-run, target i |
 |---|---|---|---|---|---|
@@ -172,4 +172,4 @@ Delta (zones / NYCA) by noise method: local centring with windows of 61, 121 and
 | g | ewma 365 | i | 0.0144 | 0.0155 | +0.000032 ± 0.000029 | 0.000160 | 0.000143 | 0.280 | 0.136 |
 | g | ewma 365 | ii | 0.0145 | 0.0153 | +0.000024 ± 0.000014 | 0.000085 | 0.000086 | 0.280 | 0.173 |
 
-Run time: 233 s (synthetic check 221 s).
+Run time: 432 s (synthetic check 404 s).

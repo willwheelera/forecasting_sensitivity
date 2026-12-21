@@ -4,9 +4,13 @@ import pytest
 
 import lmpsens.importance as li
 from lmpsens import distributions
-from experiments import case118_nested as cn
-from experiments import grid_cases as gc
 from tests.test_grid_cases import toy_model
+from experiments import nested as nest
+from lmpsens import copula as cop
+from lmpsens import inner_is as iis
+from lmpsens import nested as lnest
+from lmpsens import opfpool as opool
+from lmpsens import zone_theta as zth
 
 
 def _setup(seed_model=3):
@@ -15,7 +19,7 @@ def _setup(seed_model=3):
     g = 0.3 / nu * np.array([1, -1, 1, 1, -1, 1, -1, 1, 1])
     m = {**m, "nu": nu, "g": g, "family": "skewt"}
     S = np.array([0, 4])
-    va = gc.common_direction(m["sd"], m["R"])
+    va = iis.common_direction(m["sd"], m["R"])
     prop = dict(S=S, loc=3.0, scale=0.7, va0=va)
     return m, prop
 
@@ -23,8 +27,8 @@ def _setup(seed_model=3):
 def test_common_mix_log_w_matches_sampler():
     """seed 5: log p0/g from (x, z_p) alone equals the lw the sampler returns for its own draws."""
     m, prop = _setup()
-    x, lw, zp, _ = gc.sample_common_mix(np.random.default_rng(5), 2000, m, prop["S"], 4.0, 3.0, 0.7, gc.ALPHA_C, prop["va0"])
-    lw2 = gc.common_mix_log_w(x, zp, m, prop["S"], 4.0, 3.0, 0.7, gc.ALPHA_C, prop["va0"])
+    x, lw, zp, _ = iis.sample_common_mix(np.random.default_rng(5), 2000, m, prop["S"], 4.0, 3.0, 0.7, iis.ALPHA_C, prop["va0"])
+    lw2 = iis.common_mix_log_w(x, zp, m, prop["S"], 4.0, 3.0, 0.7, iis.ALPHA_C, prop["va0"])
     assert np.allclose(lw, lw2, atol=1e-8)
 
 
@@ -32,7 +36,7 @@ def test_copula_density_ratio_has_mean_one():
     """seed 6: E_p0[p_theta / p0] = 1 for a shifted, rescaled theta (copula_logdens, constants cancel)."""
     m, _ = _setup()
     Rinv = np.linalg.inv(m["R"])
-    x = gc.draw_errors(np.random.default_rng(6), m, m["b"], 1.0, cn.shape_table(m["nu"], m["g"]), np.linalg.cholesky(m["R"]), 200_000)
+    x = zth.draw_errors(np.random.default_rng(6), m, m["b"], 1.0, cop.shape_table(m["nu"], m["g"]), np.linalg.cholesky(m["R"]), 200_000)
     b1, s1 = m["b"] + 0.3, 1.2
     lp0, _ = li.copula_logdens(x, m["b"], 1.0, m["sd"], m["nu"], m["g"], Rinv)
     lp1, _ = li.copula_logdens(x, b1, s1, m["sd"], m["nu"], m["g"], Rinv)
@@ -53,9 +57,9 @@ def test_inner_is_unbiased_shifted_theta_and_weight_bound(shift):
         b, s, nu, g = m["b"] + 0.8, 1.3, m["nu"], m["g"]
     else:
         b, s, nu, g = m["b"] + 0.3, 0.9, 0.7 * m["nu"], -0.8 * m["g"]
-    tab = cn.shape_table(nu, g)
+    tab = cop.shape_table(nu, g)
     Lc = np.linalg.cholesky(m["R"])
-    x, w, comp = gc.inner_is_draw(np.random.default_rng(7), m, (b, s, nu, g), tab, Lc, 400_000, prop, alpha)
+    x, w, comp = iis.inner_is_draw(np.random.default_rng(7), m, (b, s, nu, g), tab, Lc, 400_000, prop, alpha)
     assert w.max() <= 1 / alpha + 1e-9
     assert abs((comp == 0).mean() - alpha) < 0.005
     e = (x - b * m["sd"]) / (s * m["sd"])
@@ -71,13 +75,13 @@ def test_inner_is_unbiased_shifted_theta_and_weight_bound(shift):
 def test_inner_is_alpha_one_and_range():
     """seed 11: alpha = 1 draws only from p_theta (no g draws, weights 1; n = 0 of sample_common_mix); alpha outside (0, 1] raises."""
     m, prop = _setup()
-    tab = cn.shape_table(m["nu"], m["g"])
+    tab = cop.shape_table(m["nu"], m["g"])
     Lc = np.linalg.cholesky(m["R"])
-    x, w, comp = gc.inner_is_draw(np.random.default_rng(11), m, (m["b"], 1.0, m["nu"], m["g"]), tab, Lc, 50, prop, 1.0)
+    x, w, comp = iis.inner_is_draw(np.random.default_rng(11), m, (m["b"], 1.0, m["nu"], m["g"]), tab, Lc, 50, prop, 1.0)
     assert x.shape == (50, 9) and np.allclose(w, 1.0) and (comp == 0).all()
     for bad in (0.0, 1.2):
         with pytest.raises(ValueError):
-            gc.inner_is_draw(np.random.default_rng(11), m, (m["b"], 1.0, m["nu"], m["g"]), tab, Lc, 50, prop, bad)
+            iis.inner_is_draw(np.random.default_rng(11), m, (m["b"], 1.0, m["nu"], m["g"]), tab, Lc, 50, prop, bad)
 
 
 def test_weighted_tail_mean_exponential():
@@ -114,9 +118,9 @@ def test_log_p_exact_matches_direct_evaluation():
     R2 = R2 / np.outer(d, d)
     mi = {**m, "R": R2, "sd": m["sd"] * 1.3}
     b, s = m["b"] + 0.2, 1.1
-    tab = cn.shape_table(m["nu"], m["g"])
-    x = gc.draw_errors(rng, mi, b, s, tab, None, 500)
-    lp, z = gc.log_p_exact(x, mi, b, s, m["nu"], m["g"])
+    tab = cop.shape_table(m["nu"], m["g"])
+    x = zth.draw_errors(rng, mi, b, s, tab, None, 500)
+    lp, z = iis.log_p_exact(x, mi, b, s, m["nu"], m["g"])
     _, z2, lf = li.jf_parts((x - b * mi["sd"]) / (s * mi["sd"]), m["nu"], m["g"])
     z2 = np.clip(z2, -38.5, 38.5)
     direct = (scipy.stats.multivariate_normal(np.zeros(9), R2).logpdf(z2) - scipy.stats.norm.logpdf(z2).sum(1)
@@ -130,17 +134,17 @@ def test_tail_tilt_log_ratio_and_sampler():
     import scipy.stats
 
     m, _ = _setup()
-    X0 = gc.draw_errors(np.random.default_rng(22), m, m["b"], 1.0, cn.shape_table(m["nu"], m["g"]), None, 20_000)
+    X0 = zth.draw_errors(np.random.default_rng(22), m, m["b"], 1.0, cop.shape_table(m["nu"], m["g"]), None, 20_000)
     lam0 = X0.sum(1)
-    prop = gc.tail_proposal(X0, (lam0 > np.quantile(lam0, 0.9))[:, None], m, 4.0)
+    prop = iis.tail_proposal(X0, (lam0 > np.quantile(lam0, 0.9))[:, None], m, 4.0)
     assert prop["U"].shape == (1, 9) and np.isclose(np.linalg.norm(prop["U"][0]), 1)
     rng = np.random.default_rng(23)
-    w = gc.tail_tilt_w(rng, prop, rng.standard_normal((200_000, 9)))
+    w = iis.tail_tilt_w(rng, prop, rng.standard_normal((200_000, 9)))
     u = prop["U"][0]
     s = w @ u
     assert abs(s.mean() - prop["loc"][0]) < 0.02 and abs(s.std() - prop["scale"][0] * np.sqrt(2.0)) < 0.03  # t_4 sd = scale sqrt(2)
     assert np.allclose(np.cov(w - np.outer(s, u), rowvar=False), np.eye(9) - np.outer(u, u), atol=0.03)
-    lr = gc.tail_log_ratio(w, prop)
+    lr = iis.tail_log_ratio(w, prop)
     ref = scipy.stats.t.logpdf((s - prop["loc"][0]) / prop["scale"][0], 4.0) - np.log(prop["scale"][0]) - scipy.stats.norm.logpdf(s)
     assert np.allclose(lr, ref, atol=1e-8)
     r = np.exp(-lr)
@@ -153,10 +157,10 @@ def test_tail_is_weights_mean_one_and_match_plain(own_R):
     to the theta0 exceeders: E_q[w] = 1 and the weighted P = E_q[w 1{lam > c}], E = E_q[w (lam - c)+], T agree with plain sampling at the draw's theta
     (shifted bias, scale, shapes; with own_R also its own correlation and sd) within 5 se."""
     m, _ = _setup()
-    X0 = gc.draw_errors(np.random.default_rng(24), m, m["b"], 1.0, cn.shape_table(m["nu"], m["g"]), None, 40_000)
+    X0 = zth.draw_errors(np.random.default_rng(24), m, m["b"], 1.0, cop.shape_table(m["nu"], m["g"]), None, 40_000)
     lam0 = X0.sum(1)
     c = np.quantile(lam0, 0.9)
-    prop = gc.tail_proposal(X0, (lam0 > c)[:, None], m, 4.0)
+    prop = iis.tail_proposal(X0, (lam0 > c)[:, None], m, 4.0)
     mi, b, s, nu, g = m, m["b"] + 0.2, 1.15, 0.8 * m["nu"], m["g"]
     if own_R:
         rng = np.random.default_rng(26)
@@ -164,11 +168,11 @@ def test_tail_is_weights_mean_one_and_match_plain(own_R):
         R2 = m["R"] + A @ A.T
         d = np.sqrt(np.diag(R2))
         mi = {**m, "R": R2 / np.outer(d, d), "sd": m["sd"] * 1.2}
-    tab = cn.shape_table(nu, g)
-    xp = gc.draw_errors(np.random.default_rng(24), mi, b, s, tab, None, 400_000)
+    tab = cop.shape_table(nu, g)
+    xp = zth.draw_errors(np.random.default_rng(24), mi, b, s, tab, None, 400_000)
     lp = xp.sum(1)
     for alpha in (0.5, 0.8):
-        x, w, comp = gc.inner_is_draw(np.random.default_rng(25), m, (b, s, nu, g), tab, np.linalg.cholesky(m["R"]), 400_000, prop, alpha, mi=mi)
+        x, w, comp = iis.inner_is_draw(np.random.default_rng(25), m, (b, s, nu, g), tab, np.linalg.cholesky(m["R"]), 400_000, prop, alpha, mi=mi)
         assert w.max() <= 1 / alpha + 1e-9
         assert abs(w.mean() - 1) < 5 * w.std(ddof=1) / np.sqrt(len(w))
         lam = x.sum(1)
@@ -185,24 +189,24 @@ def test_tail_mixture_of_clusters_ratio_exact_and_matches_plain():
     import scipy.stats
 
     m, _ = _setup()
-    X0 = gc.draw_errors(np.random.default_rng(27), m, m["b"], 1.0, cn.shape_table(m["nu"], m["g"]), None, 40_000)
+    X0 = zth.draw_errors(np.random.default_rng(27), m, m["b"], 1.0, cop.shape_table(m["nu"], m["g"]), None, 40_000)
     l0 = np.stack([X0.sum(1), X0[:, :4].sum(1)], 1)
     c = np.quantile(l0, 0.9, axis=0)
-    prop = gc.tail_proposal(X0, l0 > c, m, 4.0, clusters=4, seed=27)
+    prop = iis.tail_proposal(X0, l0 > c, m, 4.0, clusters=4, seed=27)
     J = len(prop["loc"])
     assert J == 4 and prop["U"].shape == (4, 9) and np.allclose(np.linalg.norm(prop["U"], axis=1), 1)
     rng = np.random.default_rng(28)
-    w = gc.tail_tilt_w(rng, prop, rng.standard_normal((300_000, 9)))
-    lr = gc.tail_log_ratio(w, prop)
+    w = iis.tail_tilt_w(rng, prop, rng.standard_normal((300_000, 9)))
+    lr = iis.tail_log_ratio(w, prop)
     s = w @ prop["U"].T
     ref = scipy.special.logsumexp(scipy.stats.t.logpdf((s - prop["loc"]) / prop["scale"], 4.0) - np.log(prop["scale"]) - scipy.stats.norm.logpdf(s), axis=1) - np.log(J)
     assert np.allclose(lr, ref, atol=1e-8)
     r = np.exp(-lr)
     assert abs(r.mean() - 1) < 5 * r.std() / np.sqrt(len(r))
-    xp = gc.draw_errors(np.random.default_rng(29), m, m["b"], 1.0, cn.shape_table(m["nu"], m["g"]), None, 400_000)
+    xp = zth.draw_errors(np.random.default_rng(29), m, m["b"], 1.0, cop.shape_table(m["nu"], m["g"]), None, 400_000)
     lp = xp.sum(1)
     for alpha in (0.5, 0.8):
-        x, wt, _ = gc.inner_is_draw(np.random.default_rng(30), m, (m["b"], 1.0, m["nu"], m["g"]), cn.shape_table(m["nu"], m["g"]), np.linalg.cholesky(m["R"]),
+        x, wt, _ = iis.inner_is_draw(np.random.default_rng(30), m, (m["b"], 1.0, m["nu"], m["g"]), cop.shape_table(m["nu"], m["g"]), np.linalg.cholesky(m["R"]),
                                     400_000, prop, alpha, mi=m)
         lam = x.sum(1)
         assert wt.max() <= 1 / alpha + 1e-9 and abs(wt.mean() - 1) < 5 * wt.std(ddof=1) / np.sqrt(len(wt))
@@ -216,7 +220,7 @@ def _mix_setup():
     m, _ = _setup()
     m = {**m, "bus_ids": np.arange(9), "zones": ["A", "B", "C"], "loaded": np.arange(9)}
     P = np.random.default_rng(40).normal(size=(4, 9))
-    U, names = gc.scan_directions(m, P, [0, 2])
+    U, names = iis.scan_directions(m, P, [0, 2])
     return m, U, names
 
 
@@ -234,7 +238,7 @@ def test_mix_gaussian_component_ratio_exact():
     loc, scale = np.linspace(1.0, 3.0, len(U)), 0.5 * sig
     rng = np.random.default_rng(41)
     z = rng.standard_normal((500, 9)) @ np.linalg.cholesky(R).T * 1.5
-    L = gc.mix_log_ratios(z, U, sig, loc, scale, np.inf)
+    L = iis.mix_log_ratios(z, U, sig, loc, scale, np.inf)
     lp = scipy.stats.multivariate_normal(np.zeros(9), R).logpdf(z)
     for k in (0, 9, 10, 13, 16):
         u, Ru = U[k], RU[k]
@@ -242,7 +246,7 @@ def test_mix_gaussian_component_ratio_exact():
         lg = scipy.stats.multivariate_normal(Ru * loc[k] / sig[k] ** 2, cov).logpdf(z)
         assert np.allclose(L[:, k], lg - lp, atol=1e-8), names[k]
         z0 = rng.standard_normal((200_000, 9)) @ np.linalg.cholesky(R).T
-        zk = gc.mix_shift(rng, z0, np.full(len(z0), k), U, RU, sig, loc, scale, np.inf)
+        zk = iis.mix_shift(rng, z0, np.full(len(z0), k), U, RU, sig, loc, scale, np.inf)
         y = zk @ u
         assert abs(y.mean() - loc[k]) < 5 * scale[k] / np.sqrt(len(y)) and abs(y.std() / scale[k] - 1) < 0.01
         assert np.allclose(zk - np.outer(y, Ru / sig[k] ** 2), z0 - np.outer(z0 @ u, Ru / sig[k] ** 2))
@@ -262,7 +266,7 @@ def test_mix_onesided_component_ratio_exact_and_weights_mean_one():
     start, scale = np.linspace(1.0, 3.0, len(U)) * sig, 0.5 * sig
     rng = np.random.default_rng(46)
     z = rng.standard_normal((500, 9)) @ np.linalg.cholesky(R).T * 1.5
-    L = gc.mix_log_ratios(z, U, sig, start, scale, np.inf, onesided=True)
+    L = iis.mix_log_ratios(z, U, sig, start, scale, np.inf, onesided=True)
     lp = scipy.stats.multivariate_normal(np.zeros(9), R).logpdf(z)
     for k in (0, 9, 10, 13, 16):
         cov = R - np.outer(RU[k], RU[k]) / sig[k] ** 2 * (1 - scale[k] ** 2 / sig[k] ** 2)
@@ -271,14 +275,14 @@ def test_mix_onesided_component_ratio_exact_and_weights_mean_one():
         assert 0 < above.sum() < len(z), names[k]
         assert np.allclose(L[above, k], lg[above] - lp[above], atol=1e-8) and np.all(np.isneginf(L[~above, k])), names[k]
         z0 = rng.standard_normal((200_000, 9)) @ np.linalg.cholesky(R).T
-        y = gc.mix_shift(rng, z0, np.full(len(z0), k), U, RU, sig, start, scale, np.inf, onesided=True) @ U[k]
+        y = iis.mix_shift(rng, z0, np.full(len(z0), k), U, RU, sig, start, scale, np.inf, onesided=True) @ U[k]
         assert y.min() >= start[k] - 1e-9
         assert abs(y.mean() - start[k] - scale[k] * np.sqrt(2 / np.pi)) < 5 * scale[k] / np.sqrt(len(y))
     omega = np.linspace(1.0, 2.0, len(U))
     omega /= omega.sum()
     loc = 2.0 * sig
     alpha, n = 0.5, 400_000
-    z, comp, lw = gc.mix_sample_z(np.random.default_rng(47), n, np.linalg.cholesky(R), U, RU, sig, loc - 0.5 * sig, sig, 4.0, omega, alpha,
+    z, comp, lw = iis.mix_sample_z(np.random.default_rng(47), n, np.linalg.cholesky(R), U, RU, sig, loc - 0.5 * sig, sig, 4.0, omega, alpha,
                                   onesided=True)
     w = np.exp(lw)
     assert w.max() <= 1 / alpha + 1e-9 and (comp > 0).any()
@@ -287,7 +291,7 @@ def test_mix_onesided_component_ratio_exact_and_weights_mean_one():
     exact = scipy.stats.norm.sf(2.0)  # z_0 ~ N(0, 1): R is a correlation matrix
     assert abs(h.mean() - exact) < 5 * h.std(ddof=1) / np.sqrt(n)
     # pilot update with rows below every start (all L = -inf, left out of the hits) stays finite
-    om = gc.pilot_weights(np.array([[-np.inf, -np.inf], [0.0, -1.0]]), np.zeros(2), np.array([False, True]), np.full(2, 0.5), 0.05)
+    om = iis.pilot_weights(np.array([[-np.inf, -np.inf], [0.0, -1.0]]), np.zeros(2), np.array([False, True]), np.full(2, 0.5), 0.05)
     assert np.isfinite(om).all() and abs(om.sum() - 1) < 1e-12
 
 
@@ -296,10 +300,10 @@ def test_mix_scan_finds_threshold_of_linear_event():
     closed form, sum of x on the path linear in y, within the bisection tolerance; directions that never reach c within cmax get inf."""
     m, U, _ = _mix_setup()
     m = {**m, "nu": np.full(9, 1e6), "g": np.zeros(9)}
-    tab = cn.shape_table(m["nu"], m["g"])
-    xz = lambda z: gc.x_from_z(z, m["b"], 1.0, m["sd"], tab)  # noqa: E731
+    tab = cop.shape_table(m["nu"], m["g"])
+    xz = lambda z: iis.x_from_z(z, m["b"], 1.0, m["sd"], tab)  # noqa: E731
     c = m["b"] @ m["sd"] + 2.0 * np.sqrt(m["sd"] @ m["R"] @ m["sd"])
-    y, solves = gc.mix_scan(lambda x: x.sum(1) > c, U, m["R"], xz, cmax=8.0, iters=20)
+    y, solves = iis.mix_scan(lambda x: x.sum(1) > c, U, m["R"], xz, cmax=8.0, iters=20)
     RU = U @ m["R"]
     sig = np.sqrt((RU * U).sum(1))
     slope = (RU / sig[:, None] ** 2) @ m["sd"]  # d sum(x) / dy on the path (x = b sd + sd z for nu -> inf)
@@ -317,25 +321,25 @@ def test_mix_is_weights_mean_one_and_match_plain():
     0.9 quantile scan points of lambda = sum x, omega uneven. At a shifted theta_b with its own R and sd: w <= 1 / alpha, E_q[w] = 1, and the
     weighted P, E agree with plain sampling within 5 se."""
     m, U, names = _mix_setup()
-    tab0 = cn.shape_table(m["nu"], m["g"])
-    X0 = gc.draw_errors(np.random.default_rng(42), m, m["b"], 1.0, tab0, None, 40_000)
+    tab0 = cop.shape_table(m["nu"], m["g"])
+    X0 = zth.draw_errors(np.random.default_rng(42), m, m["b"], 1.0, tab0, None, 40_000)
     c = np.quantile(X0.sum(1), 0.9)
-    xz = lambda z: gc.x_from_z(z, m["b"], 1.0, m["sd"], tab0)  # noqa: E731
-    y, _ = gc.mix_scan(lambda x: x.sum(1) > c, U, m["R"], xz)
-    keep = gc.mix_select(y, names, nbus=3)
+    xz = lambda z: iis.x_from_z(z, m["b"], 1.0, m["sd"], tab0)  # noqa: E731
+    y, _ = iis.mix_scan(lambda x: x.sum(1) > c, U, m["R"], xz)
+    keep = iis.mix_select(y, names, nbus=3)
     Uk, yk = U[keep], y[keep]
     omega = np.linspace(1.0, 2.0, len(keep))
-    prop = dict(kind="mix", U=Uk, xs=gc.mix_points(Uk, yk, m["R"], xz), omega=omega / omega.sum(), nu=4.0, sc=0.5)
+    prop = dict(kind="mix", U=Uk, xs=iis.mix_points(Uk, yk, m["R"], xz), omega=omega / omega.sum(), nu=4.0, sc=0.5)
     rng = np.random.default_rng(45)
     A = rng.normal(size=(9, 9)) * 0.1
     R2 = m["R"] + A @ A.T
     d = np.sqrt(np.diag(R2))
     mi = {**m, "R": R2 / np.outer(d, d), "sd": m["sd"] * 1.2}
     b, s, nu, g = m["b"] + 0.2, 1.15, 0.8 * m["nu"], m["g"]
-    tab = cn.shape_table(nu, g)
-    lp = gc.draw_errors(np.random.default_rng(43), mi, b, s, tab, None, 400_000).sum(1)
+    tab = cop.shape_table(nu, g)
+    lp = zth.draw_errors(np.random.default_rng(43), mi, b, s, tab, None, 400_000).sum(1)
     for alpha in (0.5, 0.8):
-        x, w, comp = gc.inner_is_draw(np.random.default_rng(44), m, (b, s, nu, g), tab, None, 400_000, prop, alpha, mi=mi)
+        x, w, comp = iis.inner_is_draw(np.random.default_rng(44), m, (b, s, nu, g), tab, None, 400_000, prop, alpha, mi=mi)
         assert w.max() <= 1 / alpha + 1e-9 and set(np.unique(comp)) <= {0, 1}
         assert abs(w.mean() - 1) < 5 * w.std(ddof=1) / np.sqrt(len(w))
         lam = x.sum(1)
@@ -351,10 +355,10 @@ def test_mix_event_shed_option_and_scan_iters(monkeypatch):
     lam = np.array([[1.0, 5.0], [4000.0, 0.0], [1.0, 1.0], [2.0, 3500.0]])
     shed = np.array([0.0, 0.0, 1.0, 0.0])
     thr = np.array([3.0, 3.0])
-    assert gc.mix_event(lam, shed, thr).tolist() == [True, True, False, True]
-    assert gc.mix_event(lam, shed, thr, bus=0).tolist() == [False, True, False, False]
-    assert gc.mix_event(lam, shed, thr, shed_event=True).tolist() == [False, True, True, True]
-    assert gc.mix_event(lam, shed, thr, bus=0, shed_event=True).tolist() == [False, True, True, False]
+    assert iis.mix_event(lam, shed, thr).tolist() == [True, True, False, True]
+    assert iis.mix_event(lam, shed, thr, bus=0).tolist() == [False, True, False, False]
+    assert iis.mix_event(lam, shed, thr, shed_event=True).tolist() == [False, True, True, True]
+    assert iis.mix_event(lam, shed, thr, bus=0, shed_event=True).tolist() == [False, True, True, False]
     m, U, names = _mix_setup()
     m = {**m, "nu": np.full(9, 1e6), "g": np.zeros(9)}
     c_lam, c_shed = 1.0, 3.0 * np.sqrt(m["sd"] @ m["R"] @ m["sd"]) + m["b"] @ m["sd"]
@@ -364,12 +368,12 @@ def test_mix_event_shed_option_and_scan_iters(monkeypatch):
         s_ = x.sum(1)
         return np.stack([s_, s_], 1), np.where(s_ > c_shed, 1.0, 0.0), None, None
 
-    monkeypatch.setattr(gc, "_solve_chunk", fake)
+    monkeypatch.setattr(opool, "_solve_chunk", fake)
     kw = dict(pool=None, m=m, P=np.random.default_rng(40).normal(size=(4, 9)), lines=[0, 2], cols=np.array([0, 1]), thr=np.array([c_lam, c_lam]),
               seed=5, alpha=0.8, n_pilot=200, nbus=3)
-    sd = gc.mix_proposal(**kw, scan_iters=4, shed_event=True)
-    base = gc.mix_proposal(**kw)
-    assert (sd["n_scan"] - sd["n_cand"]) % 4 == 0 and (base["n_scan"] - base["n_cand"]) % gc.MIX_ITERS == 0
+    sd = iis.mix_proposal(**kw, scan_iters=4, shed_event=True)
+    base = iis.mix_proposal(**kw)
+    assert (sd["n_scan"] - sd["n_cand"]) % 4 == 0 and (base["n_scan"] - base["n_cand"]) % iis.MIX_ITERS == 0
     # the shed crossing is further out than the lam > c_lam crossing, direction by direction
     common = [n for n in sd["names"] if n in base["names"]]
     assert common
@@ -398,11 +402,11 @@ def _two_bus_gauss(d=40, c=2.5):
 
 def test_mix_bus_counts():
     """Fixed counts: n0 = round(alpha R), equal n_j = R - n0 by default, fractions split m (R - n0) with the remainder on the last bus."""
-    n0, ns = gc.mix_bus_counts(1000, 0.5, 2)
+    n0, ns = iis.mix_bus_counts(1000, 0.5, 2)
     assert n0 == 500 and ns.tolist() == [500, 500]
-    n0, ns = gc.mix_bus_counts(1000, 0.5, 2, [0.7, 0.3])
+    n0, ns = iis.mix_bus_counts(1000, 0.5, 2, [0.7, 0.3])
     assert n0 == 500 and ns.tolist() == [700, 300]
-    n0, ns = gc.mix_bus_counts(101, 0.5, 3, [1, 1, 1])
+    n0, ns = iis.mix_bus_counts(101, 0.5, 3, [1, 1, 1])
     assert ns.sum() == 3 * (101 - n0)
 
 
@@ -410,7 +414,7 @@ def test_strat_tail_mean_one_stratum_matches_weighted_tail_mean():
     """seed 50: with one stratum, strat_tail_mean's T equals li.weighted_tail_mean's and N var(T) its per-sample s2."""
     rng = np.random.default_rng(50)
     W, lam, c = rng.exponential(size=(3, 400)), rng.normal(size=(3, 400, 2)), np.array([0.5, 1.0])
-    T, vT, k = gc.strat_tail_mean(W, lam, c, np.zeros(400, int))
+    T, vT, k = lnest.strat_tail_mean(W, lam, c, np.zeros(400, int))
     T2, s2, k2 = li.weighted_tail_mean(W.T[..., None], np.moveaxis(lam, 1, 0), c)
     assert np.allclose(T, T2) and np.allclose(400 * vT, s2) and np.array_equal(k, k2)
 
@@ -426,13 +430,13 @@ def test_shared_design_unbiased_and_stratified_noise():
     N = n0 + ns.sum()
     P, T, vP, vT, viid, wm = [], [], [], [], [], []
     for r in range(nrep):
-        z, strat, lw = gc.shared_sample_z(np.random.default_rng([51, r]), n0, ns, np.eye(40), places, omegas, 4.0)
+        z, strat, lw = iis.shared_sample_z(np.random.default_rng([51, r]), n0, ns, np.eye(40), places, omegas, 4.0)
         w = np.exp(lw)
         assert w.max() <= N / n0 * (1 + 1e-12) and np.array_equal(np.bincount(strat), [500, 500, 500])
         lam = z @ Us.T  # (N, 2)
         f = w[:, None] * (lam > c)
-        P.append(f.mean(0)), vP.append(gc.strat_mean_var(f[None], strat)[0]), viid.append(f.var(0, ddof=1) / N), wm.append(w.mean())
-        t_, v_, _ = gc.strat_tail_mean(w[None], lam[None], np.full(2, c), strat)
+        P.append(f.mean(0)), vP.append(lnest.strat_mean_var(f[None], strat)[0]), viid.append(f.var(0, ddof=1) / N), wm.append(w.mean())
+        t_, v_, _ = lnest.strat_tail_mean(w[None], lam[None], np.full(2, c), strat)
         T.append(t_[0]), vT.append(v_[0])
     P, T, vP, vT, viid, wm = map(np.array, (P, T, vP, vT, viid, wm))
     assert abs(wm.mean() - 1) < 4 * wm.std(ddof=1) / np.sqrt(nrep)
@@ -447,17 +451,17 @@ def test_shared_design_unbiased_and_stratified_noise():
 def _mix_bus_props(m, U, names, cs, nbus=3):
     """Per-bus props (seed 42 draws at theta0): bus j's event is lambda_j = x[:, S_j].sum() > c_j (S_0 all buses, S_1 the first three),
     c_j the 0.9 quantile; scan by mix_scan, kept by mix_select, omega uneven."""
-    tab0 = cn.shape_table(m["nu"], m["g"])
-    X0 = gc.draw_errors(np.random.default_rng(42), m, m["b"], 1.0, tab0, None, 40_000)
-    xz = lambda z: gc.x_from_z(z, m["b"], 1.0, m["sd"], tab0)  # noqa: E731
+    tab0 = cop.shape_table(m["nu"], m["g"])
+    X0 = zth.draw_errors(np.random.default_rng(42), m, m["b"], 1.0, tab0, None, 40_000)
+    xz = lambda z: iis.x_from_z(z, m["b"], 1.0, m["sd"], tab0)  # noqa: E731
     props, lams = [], [slice(None), slice(0, 3)]
     for sl in lams:
         c = np.quantile(X0[:, sl].sum(1), 0.9)
         cs.append(c)
-        y, _ = gc.mix_scan(lambda x: x[:, sl].sum(1) > c, U, m["R"], xz)
-        keep = gc.mix_select(y, names, nbus=nbus)
+        y, _ = iis.mix_scan(lambda x: x[:, sl].sum(1) > c, U, m["R"], xz)
+        keep = iis.mix_select(y, names, nbus=nbus)
         om = np.linspace(1.0, 2.0, len(keep))
-        props.append(dict(U=U[keep], xs=gc.mix_points(U[keep], y[keep], m["R"], xz), omega=om / om.sum(), nu=4.0, sc=1.0))
+        props.append(dict(U=U[keep], xs=iis.mix_points(U[keep], y[keep], m["R"], xz), omega=om / om.sum(), nu=4.0, sc=1.0))
     return props, lams
 
 
@@ -475,15 +479,15 @@ def test_mix_bus_is_draw_weights_mean_one_and_match_plain():
     d = np.sqrt(np.diag(R2))
     mi = {**m, "R": R2 / np.outer(d, d), "sd": m["sd"] * 1.2}
     b, s, nu, g = m["b"] + 0.2, 1.15, 0.8 * m["nu"], 0.8 * m["g"]
-    tab = cn.shape_table(nu, g)
+    tab = cop.shape_table(nu, g)
     Rn, alpha = 100_000, 0.5
     prop = dict(kind="mix_bus", props=props, fracs=None)
-    x, w, strat = gc.inner_is_draw(np.random.default_rng(44), m, (b, s, nu, g), tab, None, Rn, prop, alpha, mi=mi)
-    n0, ns = gc.mix_bus_counts(Rn, alpha, 2)
+    x, w, strat = iis.inner_is_draw(np.random.default_rng(44), m, (b, s, nu, g), tab, None, Rn, prop, alpha, mi=mi)
+    n0, ns = iis.mix_bus_counts(Rn, alpha, 2)
     assert len(x) == n0 + ns.sum() and np.bincount(strat).tolist() == [n0, *ns.tolist()]
     assert w.max() <= len(x) / n0 + 1e-9
     assert abs(w.mean() - 1) < 5 * w.std(ddof=1) / np.sqrt(len(w))
-    xp = gc.draw_errors(np.random.default_rng(43), mi, b, s, tab, None, 400_000)
+    xp = zth.draw_errors(np.random.default_rng(43), mi, b, s, tab, None, 400_000)
     for sl, c in zip(lams, cs):
         lam, lp = x[:, sl].sum(1), xp[:, sl].sum(1)
         for h_is, h_pl in ((w * (lam > c), lp > c), (w * np.maximum(lam - c, 0), np.maximum(lp - c, 0))):
@@ -493,9 +497,9 @@ def test_mix_bus_is_draw_weights_mean_one_and_match_plain():
 
 def test_mix_bus_counts_assertion():
     with pytest.raises(AssertionError, match="n0 >= 2"):
-        gc.mix_bus_counts(3, 0.2, 2)
+        iis.mix_bus_counts(3, 0.2, 2)
     with pytest.raises(AssertionError, match="n_j"):
-        gc.mix_bus_counts(10, 0.5, 2, [1, 0.05])  # n_1 rounds to 0 or 1
+        iis.mix_bus_counts(10, 0.5, 2, [1, 0.05])  # n_1 rounds to 0 or 1
 
 
 def test_nested_inner_mix_bus_strat_scaling_and_columns():
@@ -510,14 +514,14 @@ def test_nested_inner_mix_bus_strat_scaling_and_columns():
     props = [dict(U=np.ones((1, 1)), xs=xs, omega=np.ones(1), nu=4.0, sc=1.0, names=["bus0"]) for _ in range(2)]
     ist = dict(prop=dict(kind="mix_bus", props=props, fracs=None), alpha=alpha, nu_q=4.0, ref=0.0)
     loaded, cols, thr = np.array([2]), np.array([0, 2]), np.array([0.0, 0.0])
-    gc._pool_init(case)
+    opool._pool_init(case)
     try:
-        th = gc.zone_theta(np.random.default_rng([7, 11, 0]), m, rc, ("bias",), B)
+        th = zth.zone_theta(np.random.default_rng([7, 11, 0]), m, rc, ("bias",), B)
         smp = []
-        Qb, S2, n, ex = gc.nested_inner(None, m, th, ("bias",), [7, 12, 0], R, thr, loaded, cols, 2, ist=ist, samples=smp)
+        Qb, S2, n, ex = nest.nested_inner(None, m, th, ("bias",), [7, 12, 0], R, thr, loaded, cols, 2, ist=ist, samples=smp)
     finally:
-        gc._W.clear()
-    n0, ns = gc.mix_bus_counts(R, alpha, 2)
+        opool._W.clear()
+    n0, ns = iis.mix_bus_counts(R, alpha, 2)
     N = n0 + ns.sum()
     assert n == B * N and ex["frac"].shape == (B, 3)
     np.testing.assert_allclose(ex["frac"].sum(1), 1.0)
@@ -525,6 +529,71 @@ def test_nested_inner_mix_bus_strat_scaling_and_columns():
     idx, lmp, up, dn, shed, lw = (np.concatenate([s_[k] for s_ in smp]) for k in range(6))
     strat = np.repeat(np.arange(3), [n0, *ns])
     W = np.exp(lw)
-    F = np.stack([gc.statistic_matrix(lmp[i], shed[i], up[i], dn[i], thr, excess=True) * W[i][:, None] for i in range(B)])
-    np.testing.assert_allclose(S2, R * gc.strat_mean_var(F, strat), rtol=1e-9)
+    F = np.stack([lnest.statistic_matrix(lmp[i], shed[i], up[i], dn[i], thr, excess=True) * W[i][:, None] for i in range(B)])
+    np.testing.assert_allclose(S2, R * lnest.strat_mean_var(F, strat), rtol=1e-9)
     np.testing.assert_allclose(Qb, F.mean(1), rtol=1e-9)
+
+
+@pytest.mark.parametrize("use_ist", [False, True])
+def test_nested_inner_pool_matches_serial(use_ist):
+    """seed 7 (draws), the one-latent t model on the three-bus OPF: nested_inner on a 2-process pool (ctx shipped once per worker
+    through a pickle file) gives exactly the serial Qbar, s2, solves and saved samples, plain and with mix_bus inner IS."""
+    from tests.test_grid_cases import nested_toy
+
+    m, rc, case = nested_toy()
+    m = {**m, "family": "t"}
+    B, R = 5, 20
+    props = [dict(U=np.ones((1, 1)), xs=np.array([[270.0]]), omega=np.ones(1), nu=4.0, sc=1.0, names=["bus0"]) for _ in range(2)]
+    ist = dict(prop=dict(kind="mix_bus", props=props, fracs=None), alpha=0.5, nu_q=4.0, ref=0.0) if use_ist else None
+    loaded, cols, thr = np.array([2]), np.array([0, 2]), np.array([0.0, 0.0])
+    th = zth.zone_theta(np.random.default_rng([7, 11, 0]), m, rc, ("bias",), B)
+    run = lambda pool, smp: nest.nested_inner(pool, m, th, ("bias",), [7, 12, 0], R, thr, loaded, cols, 2, ist=ist, samples=smp)  # noqa: E731
+    opool._pool_init(case)
+    pool = opool.make_pool(case, 2)
+    try:
+        s_ser, s_par = [], []
+        ser, par = run(None, s_ser), run(pool, s_par)
+    finally:
+        pool.terminate()
+        opool._W.clear()
+    for a_, b_ in zip(ser[:2], par[:2]):
+        np.testing.assert_array_equal(a_, b_)
+    assert ser[2] == par[2] == B * (R if ist is None else sum(len(s_[1][0]) for s_ in s_ser[:1]))
+    if use_ist:
+        for k_ in ser[3]:
+            np.testing.assert_array_equal(ser[3][k_], par[3][k_])
+    for g_ser, g_par in zip(s_ser, s_par, strict=True):
+        for a_, b_ in zip(g_ser, g_par):
+            assert (a_ is None and b_ is None) or np.array_equal(a_, b_)
+
+
+@pytest.mark.parametrize("use_ist", [False, True])
+def test_nested_inner_per_draw_R_matches_scalar_runs(use_ist):
+    """seed 7 (draws), the one-latent t model on the three-bus OPF: nested_inner with a per-draw R (20, 40, 20, 40) gives, draw by
+    draw, exactly the Qbar and s2 of scalar-R runs at that draw's R (draw i keeps its seed [7, 12, 0, i]), and solves add up;
+    plain and with mix_bus inner IS (ex["n"] = that draw's N)."""
+    from tests.test_grid_cases import nested_toy
+
+    m, rc, case = nested_toy()
+    m = {**m, "family": "t"}
+    B, Rd = 4, np.array([20, 40, 20, 40])
+    props = [dict(U=np.ones((1, 1)), xs=np.array([[270.0]]), omega=np.ones(1), nu=4.0, sc=1.0, names=["bus0"]) for _ in range(2)]
+    ist = dict(prop=dict(kind="mix_bus", props=props, fracs=None), alpha=0.5, nu_q=4.0, ref=0.0) if use_ist else None
+    loaded, cols, thr = np.array([2]), np.array([0, 2]), np.array([0.0, 0.0])
+    th = zth.zone_theta(np.random.default_rng([7, 11, 0]), m, rc, ("bias",), B)
+    run = lambda R: nest.nested_inner(None, m, th, ("bias",), [7, 12, 0], R, thr, loaded, cols, 2, ist=ist)  # noqa: E731
+    opool._pool_init(case)
+    try:
+        mix, r20, r40 = run(Rd), run(20), run(40)
+    finally:
+        opool._W.clear()
+    for i, R in enumerate(Rd):
+        ref = r20 if R == 20 else r40
+        np.testing.assert_array_equal(mix[0][i], ref[0][i])
+        np.testing.assert_array_equal(mix[1][i], ref[1][i])
+    if use_ist:
+        N = {R: sum(iis.mix_bus_counts(R, 0.5, 2)[0:1]) + iis.mix_bus_counts(R, 0.5, 2)[1].sum() for R in (20, 40)}
+        np.testing.assert_array_equal(mix[3]["n"], [N[R] for R in Rd])
+        assert mix[2] == sum(N[R] for R in Rd)
+    else:
+        assert mix[2] == Rd.sum()

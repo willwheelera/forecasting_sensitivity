@@ -2,7 +2,9 @@
 
 Data: 1932 summer (Jun-Aug) days x hours 16-19 = 7728 hours, season-years 2005-2025 (21 years, 92-92 days each), complete days only, hours pooled raw. Zone error scaled by L_z / mean actual load of the zone's season-year cell (the parametric convention). Bus draw: Gaussian base-model covariance (nug 0.12) conditioned on the zone sums; seed 20262100. Bootstrap: B = 2000 replicates, seeds 20262101 (two-level), 20262102 (predictive). Costs: shed 2000 $/MWh, spill 30 $/MWh. Solver: MonitoredOPF (seed 20263100 pilot).
 
-OPF solves: 7728 (bootstrap, one per historical hour) vs 100000 (parametric theta0 samples, results/ny_nested/nested_all_T_corr3). LP solves of the bootstrap: 7746 (19 s, 2.42 ms per hour; data 0.6 s, spreading 0.5 s); reweighting is free. Sample shed > 0 in 4 hours, spill > 0 in 48.
+Prices: every statistic uses the capped price min(lmp, VOLL = 2000 $/MWh) (lmpsens.dcopf.capped_lmp, grid_cases.capped_statistics); samples.parquet holds the raw solver LMP. Parametric reference: results/ny_nested/mixbus_T_B2000_ml (capped). Recomputed from the saved samples on 2026-12-11 (--recap, 0 new solves; the solve counts and times below are of the original run).
+
+OPF solves: 7728 (bootstrap, one per historical hour) vs 100000 (parametric theta0 samples, results/ny_nested/mixbus_T_B2000_ml). LP solves of the bootstrap: 7746 (19 s, 2.46 ms per hour; data 0.6 s, spreading 0.5 s); reweighting is free. Sample shed > 0 in 4 hours, spill > 0 in 48.
 
 What the intervals mean. The parametric B uses the tracking Deltas: how far next period's parameters move from the ones fitted now (delta method on the theta0 samples). The two-level bootstrap is the sampling uncertainty of the 21-year pooled mean (year weights, then day weights within year). They answer different questions, so their widths are not expected to agree. The predictive column draws one year uniformly and Dirichlet day weights within it: the spread of a single future year's mean, if years are exchangeable.
 
@@ -10,18 +12,32 @@ Plain mean: equal weights over hours; se clustered by year (headline: years are 
 
 | quantity | plain mean ± se (year; day) | bootstrap mean [5%, 95%] | predictive [5%, 95%] | parametric Q0 ± se [B interval] | [B+ interval] | B_bias / B_spread / B_rho |
 |---|---|---|---|---|---|---|
-| E[λ1486] | 34.06 ± 0.83; 0.84 | 34.1 [32.82, 36.78] | [32.21, 42.09] | 34.34 ± 0.18 [30.33, 38.34] | [30.96, 37.71] | 1.85 / 1.41 / 0.714 |
-| E[λ1493] | 33.16 ± 0.77; 0.77 | 33.19 [32.01, 35.67] | [31.46, 40.63] | 33.42 ± 0.17 [29.7, 37.14] | [30.35, 36.48] | 1.73 / 1.3 / 0.66 |
-| P(λ1486>32.49) | 0.107 ± 0.012; 0.0063 | 0.107 [0.08501, 0.1314] | [0.02819, 0.227] | 0.09978 ± 0.00095 [0.03114, 0.1684] | [0.03181, 0.1678] | 0.0348 / 0.021 / 0.00964 |
-| P(λ1493>31.50) | 0.1057 ± 0.011; 0.0062 | 0.1059 [0.08579, 0.128] | [0.02641, 0.2092] | 0.09217 ± 0.00091 [-0.0008568, 0.1852] | [-0.0006998, 0.185] | 0.0501 / 0.0257 / 0.00508 |
-| P(shed) | 0.0005176 ± 0.00036; 0.00037 | 0.0005329 [3.5e-05, 0.0017] | [0, 0.004219] | 0.00073 ± 8.5e-05 [-0.0007752, 0.002235] | [-0.0007871, 0.002247] | 0.000733 / 0.000477 / 0.000267 |
-| E[λ_up 1486] | 34.06 ± 0.83; 0.84 | 34.1 [32.82, 36.78] | [32.21, 42.09] | 34.34 ± 0.18 [30.33, 38.34] | [30.96, 37.71] | 1.85 / 1.41 / 0.714 |
-| E[λ_dn 1486] | 34.06 ± 0.83; 0.84 | 34.1 [32.82, 36.78] | [32.21, 42.09] | 34.34 ± 0.18 [30.33, 38.34] | [30.96, 37.71] | 1.85 / 1.41 / 0.714 |
-| E[λ_up−λ_dn 1486] | 8.167e-08 ± 6.5e-08; 6.6e-08 | 8.508e-08 [5.226e-09, 2.932e-07] | [0, 4.698e-07] | 3.161e-07 ± 1.2e-07 [-4.325e-07, 1.065e-06] | [-4e-06, 4.632e-06] | 2.31e-07 / 3.92e-07 / 0 |
-| E[(λ1486−32.49)+] | 1.819 ± 0.83; 0.84 | 1.857 [0.573, 4.537] | [0.00338, 9.853] | 2.078 ± 0.18 [-1.936, 6.092] | [-1.283, 5.439] | 1.85 / 1.42 / 0.717 |
-| E[(λ1493−31.50)+] | 1.679 ± 0.77; 0.77 | 1.714 [0.5251, 4.201] | [0.002485, 9.143] | 1.925 ± 0.17 [-1.797, 5.647] | [-1.146, 4.996] | 1.72 / 1.31 / 0.663 |
+| E[λ1486] | 33.99 ± 0.77; 0.78 | 34.02 [32.8, 36.52] | [32.21, 41.48] | 34.58 ± 0.19 [30.77, 38.4] | [31.12, 38.04] | 1.69 / 1.36 / 0.823 |
+| E[λ1493] | 33.16 ± 0.77; 0.77 | 33.19 [32.01, 35.67] | [31.46, 40.63] | 33.76 ± 0.18 [30.03, 37.49] | [30.42, 37.1] | 1.67 / 1.3 / 0.803 |
+| P(λ1486>32.49) | 0.1062 ± 0.012; 0.0063 | 0.1062 [0.08433, 0.1306] | [0.02819, 0.223] | 0.09944 ± 0.00095 [0.03183, 0.167] | [0.03256, 0.1663] | 0.0346 / 0.02 / 0.00967 |
+| P(λ1493>31.50) | 0.1003 ± 0.011; 0.0061 | 0.1005 [0.08081, 0.1225] | [0.02351, 0.2011] | 0.0966 ± 0.00093 [0.002434, 0.1908] | [0.002666, 0.1905] | 0.0515 / 0.0245 / 0.00474 |
+| P(shed) | 0.0005176 ± 0.00036; 0.00037 | 0.0005329 [3.5e-05, 0.0017] | [0, 0.004219] | 0.00085 ± 9.2e-05 [-0.0004864, 0.002186] | [-0.0002659, 0.001966] | 0.000656 / 0.000352 / 0.000326 |
+| E[λ_up 1486] | 33.99 ± 0.77; 0.78 | 34.02 [32.8, 36.52] | [32.21, 41.48] | 34.58 ± 0.19 [30.77, 38.4] | [31.12, 38.04] | 1.69 / 1.36 / 0.823 |
+| E[λ_dn 1486] | 33.99 ± 0.77; 0.78 | 34.02 [32.8, 36.52] | [32.21, 41.48] | 34.58 ± 0.19 [30.77, 38.4] | [31.12, 38.04] | 1.69 / 1.36 / 0.823 |
+| E[λ_up−λ_dn 1486] | 0 ± 0; 0 | 0 [0, 0] | [0, 0] | 0 ± 0 [0, 0] | [0, 0] | 0 / 0 / 0 |
+| E[(λ1486−32.49)+] | 1.742 ± 0.78; 0.78 | 1.777 [0.5632, 4.273] | [0.003314, 9.236] | 2.326 ± 0.19 [-1.498, 6.149] | [-1.143, 5.795] | 1.69 / 1.36 / 0.826 |
+| E[(λ1493−31.50)+] | 1.679 ± 0.77; 0.77 | 1.714 [0.5251, 4.201] | [0.002485, 9.143] | 2.27 ± 0.18 [-1.46, 6.001] | [-1.068, 5.609] | 1.66 / 1.31 / 0.806 |
 
 Thresholds ($/MWh, 0.9 quantile of the nested samples): 1486: 32.49, 1493: 31.50. E[lambda] in $/MWh, P unitless. Mean of E_w over replicates is the year-balanced mean (equal to the plain mean only for equal days per year).
+
+## Shifted-log and logit intervals of the data sampling statistics
+
+Plain mean Q0 with the two-level bootstrap sd B of each statistic: log interval floor 0 for E and the excess (lmpsens.transform.log_interval, sd of log Q = B / Q0), logit interval for P (lmpsens.transform.logit_interval); 5-95%, $/MWh or probability. Beside them the bootstrap 5-95% interval (the percentile interval, which needs no transform) and the linear Q0 -/+ 1.645 B.
+
+| quantity | Q0 | B (bootstrap sd) | linear | shifted log / logit | bootstrap percentile |
+|---|---|---|---|---|---|
+| E[λ1486] | 33.99 | 1.25 | [31.93, 36.04] | [31.99, 36.1] | [32.8, 36.52] |
+| E[λ1493] | 33.16 | 1.24 | [31.12, 35.19] | [31.19, 35.25] | [32.01, 35.67] |
+| P(λ1486>32.49) | 0.1062 | 0.014 | [0.08323, 0.1292] | [0.08533, 0.1315] | [0.08433, 0.1306] |
+| P(λ1493>31.50) | 0.1003 | 0.0128 | [0.07923, 0.1213] | [0.0811, 0.1234] | [0.08081, 0.1225] |
+| P(shed) | 0.0005176 | 0.000578 | [-0.0004327, 0.001468] | [8.251e-05, 0.00324] | [3.5e-05, 0.0017] |
+| E[(λ1486−32.49)+] | 1.742 | 1.25 | [-0.3121, 3.796] | [0.5357, 5.663] | [0.5632, 4.273] |
+| E[(λ1493−31.50)+] | 1.679 | 1.23 | [-0.3519, 3.711] | [0.5011, 5.629] | [0.5251, 4.201] |
 
 ## Tail mean (data-sampling bar)
 
@@ -29,13 +45,13 @@ Excess E[(lambda - c)+] ($/MWh), P(lambda > c) and T = c + E[(lambda - c)+] / P(
 
 | bus | statistic | plain | bootstrap mean | bootstrap sd | bootstrap [5%, 95%] | predictive sd [5%, 95%] |
 |---|---|---|---|---|---|---|
-| 1486 | E[(lambda-c)+] | 1.819 | 1.857 | 1.33 | [0.573, 4.537] | 5.28 [0.00338, 9.853] |
-| 1486 | P(lambda>c) | 0.107 | 0.107 | 0.0141 | [0.08501, 0.1314] | 0.0603 [0.02819, 0.227] |
-| 1486 | T | 49.48 | 49.99 | 12.6 | [37.93, 74.85] | 56.5 [32.55, 137.9] |
+| 1486 | E[(lambda-c)+] | 1.742 | 1.777 | 1.25 | [0.5632, 4.273] | 4.94 [0.003314, 9.236] |
+| 1486 | P(lambda>c) | 0.1062 | 0.1062 | 0.014 | [0.08433, 0.1306] | 0.0595 [0.02819, 0.223] |
+| 1486 | T | 48.88 | 49.35 | 11.8 | [37.88, 72.55] | 52.9 [32.55, 132.3] |
 | 1486 | T undefined (P = 0) | | 0 of 2000 | | | 0 |
 | 1493 | E[(lambda-c)+] | 1.679 | 1.714 | 1.23 | [0.5251, 4.201] | 4.9 [0.002485, 9.143] |
-| 1493 | P(lambda>c) | 0.1057 | 0.1059 | 0.0131 | [0.08579, 0.128] | 0.0553 [0.02641, 0.2092] |
-| 1493 | T | 47.39 | 47.68 | 11.3 | [36.58, 69.5] | 39.2 [31.55, 113.1] |
+| 1493 | P(lambda>c) | 0.1003 | 0.1005 | 0.0128 | [0.08081, 0.1225] | 0.0541 [0.02351, 0.2011] |
+| 1493 | T | 48.25 | 48.53 | 11.8 | [36.92, 71.63] | 39.6 [31.55, 118.9] |
 | 1493 | T undefined (P = 0) | | 0 of 2000 | | | 0 |
 
 ## Tail check of the summed error (no OPF)

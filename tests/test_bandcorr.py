@@ -1,6 +1,6 @@
 import numpy as np
 
-from experiments.case118_nested import scores
+from lmpsens.estimators import scores
 from lmpsens.bandcorr import cross_covariance, cross_term, cross_term_exact, joint_covariance
 
 

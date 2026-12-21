@@ -4,6 +4,7 @@ Reads results/texas2k_bootstrap/samples.parquet and results/texas2k_nested/neste
 Writes results/texas2k_bootstrap/tail.parquet and appends a section to its summary.md.
 Seeds: model draws ny_bootstrap.TAIL_SEED, nested regenerated from CASES['texas2k']['seed'], bootstrap weights SEED+1, logistic subsample 0."""
 import os
+from lmpsens import opfpool as opool
 os.environ["DATASET"] = "ercot"
 import time
 
@@ -54,13 +55,13 @@ def main():
     tgt = nb.scale_to_case(err, cell, np.bincount(m["zone"], m["load"], minlength=m["Z"]))
     bs_ = pd.read_parquet(OUT / "samples.parquet")
     assert (bs_.day.to_numpy() == meta.day.to_numpy()).all() and (bs_.hour.to_numpy() == meta.hour.to_numpy()).all()
-    shed_d, lmp_d = bs_.shed_mw.to_numpy() > gc.SHED_TOL, bs_[f"lmp_{BUS}"].to_numpy()
+    shed_d, lmp_d = bs_.shed_mw.to_numpy() > opool.SHED_TOL, bs_[f"lmp_{BUS}"].to_numpy()
     days = pd.factorize(meta.day)[0]
     D = days.max() + 1
     day_year = pd.Series(meta.year.to_numpy()).groupby(days).first().to_numpy()
     ns = pd.read_parquet(nb.ROOT / "results" / f"{CASE}_nested" / "nested_all_T2" / "samples.parquet")
     nz = nb.model_zone_sums(m, np.random.default_rng(gc.CASES[CASE]["seed"]), len(ns))
-    shed_n, lmp_n = ns.shed_mw.to_numpy() > gc.SHED_TOL, ns[f"lmp_{BUS}"].to_numpy()
+    shed_n, lmp_n = ns.shed_mw.to_numpy() > opool.SHED_TOL, ns[f"lmp_{BUS}"].to_numpy()
     mz = nb.model_zone_sums(m, np.random.default_rng(nb.TAIL_SEED), nb.TAIL_N)
     tot_n, tot_d, tot_m = nz.sum(1), tgt.sum(1), mz.sum(1)
     cth = np.quantile(lmp_n, 0.9)

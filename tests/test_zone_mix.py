@@ -9,6 +9,7 @@ import scipy.stats
 from experiments import grid_cases as gc
 from lmpsens import importance as li
 from tests.test_grid_cases import toy_model
+from lmpsens import inner_is as iis
 
 S = np.array([0, 4])
 LOC_C, SC_C = 3.0, 0.7
@@ -25,15 +26,15 @@ def directions(m, zone_loc=4.3, zone_scale=0.7):
     """Common direction (loc 3, scale 0.7) plus the three zone directions, as mix_directions builds them."""
     P = dict(loc=LOC_C, scale=SC_C, pa=-10.0, pb=3.0)
     zs = gc.pd.DataFrame(dict(j=[0, 1, 2], zone=["a", "b", "c"], loc=zone_loc, scale=zone_scale, mass=[1e-5, 2e-5, 3e-5]))
-    return gc.mix_directions(m, P, zs)
+    return iis.mix_directions(m, P, zs)
 
 
 def events(m, x):
     """Synthetic events on the exact normal scores of x: A = s_c > 3 (common), B = s_z0 > 4 and s_c < 1 (zone 0 high while
     the total is ordinary; the common direction does not reach it), with exact probabilities."""
     zx = li.jf_parts((x - m["mu"]) / m["sd"], m["nu"], m["g"])[1]
-    vc = gc.common_direction(m["sd"], m["R"])[0]
-    v0 = gc.zone_direction(m, 0)[0]
+    vc = iis.common_direction(m["sd"], m["R"])[0]
+    v0 = iis.zone_direction(m, 0)[0]
     rho = v0 @ m["R"] @ vc
     pB = scipy.stats.norm.cdf(1.0) - scipy.stats.multivariate_normal([0, 0], [[1, rho], [rho, 1]]).cdf([4.0, 1.0])
     sc, s0 = zx @ vc, zx @ v0
@@ -41,18 +42,18 @@ def events(m, x):
 
 
 def draw(m, D, omega, n, seed):
-    out = list(gc.sample_zone_mix_blocks(np.random.default_rng(seed), n, m, S, 4.0, D, omega, block=7000))
+    out = list(iis.sample_zone_mix_blocks(np.random.default_rng(seed), n, m, S, 4.0, D, omega, block=7000))
     return tuple(np.concatenate([o[j] for o in out]) for j in range(4))
 
 
 def test_zone_mix_matches_common_mix_density():
     """With only the common direction, mix_log_w(zone_mix_log_parts) equals common_mix_log_w (same mixture) on its draws."""
     m = model()
-    va = gc.common_direction(m["sd"], m["R"])
-    x, lw, zp, _ = gc.sample_common_mix(np.random.default_rng(4), 3000, m, S, 4.0, LOC_C, SC_C, 0.5, va)
+    va = iis.common_direction(m["sd"], m["R"])
+    x, lw, zp, _ = iis.sample_common_mix(np.random.default_rng(4), 3000, m, S, 4.0, LOC_C, SC_C, 0.5, va)
     D = dict(V=va[0][:, None], A=va[1][:, None], loc=np.array([LOC_C]), scale=np.array([SC_C]))
-    L = gc.zone_mix_log_parts(x, zp, m, S, 4.0, D)
-    assert np.allclose(gc.mix_log_w(L, np.array([0.5, 0.5])), lw, atol=1e-9)
+    L = iis.zone_mix_log_parts(x, zp, m, S, 4.0, D)
+    assert np.allclose(iis.mix_log_w(L, np.array([0.5, 0.5])), lw, atol=1e-9)
 
 
 def test_zone_mix_unbiased_and_reaches_zone_event():
@@ -61,11 +62,11 @@ def test_zone_mix_unbiased_and_reaches_zone_event():
     misses B: its se for B is over 5x larger (it has few or no B hits) while the zone mixture's is < 10% of P(B)."""
     m = model()
     D = directions(m)
-    om = gc.seed_weights(D, "equal")
+    om = iis.seed_weights(D, "equal")
     assert np.allclose(om, [0.5, 0.25, 0.25 / 3, 0.25 / 3, 0.25 / 3])
     n = 40_000
     x, L, zp, comp = draw(m, D, om, n, 11)
-    w = np.exp(gc.mix_log_w(L, om))
+    w = np.exp(iis.mix_log_w(L, om))
     zx, ev = events(m, x)
     assert np.allclose(zx, zp, atol=1e-6)
     ez = lambda j: scipy.stats.norm.sf(li.jf_parts(np.array([[4.0]]), m["nu"][j], m["g"][j])[1][0, 0])  # noqa: E731
@@ -76,11 +77,11 @@ def test_zone_mix_unbiased_and_reaches_zone_event():
         h = w * f
         se[name] = h.std(ddof=1) / np.sqrt(n)
         assert abs(h.mean() - exact) < 4 * se[name] + 1e-12, (name, h.mean(), se[name], exact)
-    assert w.max() <= 1 / gc.DELTA_D + 1e-9
+    assert w.max() <= 1 / iis.DELTA_D + 1e-9
     assert np.allclose(np.bincount(comp, minlength=6) / n, np.r_[0.9 * om, 0.1], atol=0.01)
     assert se["B"] < 0.1 * ev["B"][1]
-    va = gc.common_direction(m["sd"], m["R"])
-    xo, lwo, _, _ = gc.sample_common_mix(np.random.default_rng(12), n, m, S, 4.0, LOC_C, SC_C, 0.5, va)
+    va = iis.common_direction(m["sd"], m["R"])
+    xo, lwo, _, _ = iis.sample_common_mix(np.random.default_rng(12), n, m, S, 4.0, LOC_C, SC_C, 0.5, va)
     fo = events(m, xo)[1]["B"][0]
     ho = np.exp(lwo) * fo
     se_old = ho.std(ddof=1) / np.sqrt(n)
@@ -93,21 +94,21 @@ def test_responsibilities_and_floor():
     floor (also for a component with no hits) and moves weight to the component that carries the hits."""
     m = model()
     D = directions(m)
-    om = gc.seed_weights(D, "equal")
+    om = iis.seed_weights(D, "equal")
     x, L, zp, comp = draw(m, D, om, 5000, 13)
-    r = gc.responsibilities(L, om)
+    r = iis.responsibilities(L, om)
     assert np.allclose(r.sum(1), 1.0)
     q = om * np.exp(L)
     assert np.allclose(r, q / q.sum(1, keepdims=True))
     zx, ev = events(m, x)
     f = ev["B"][0]
-    om2 = gc.pilot_weights(L, gc.mix_log_w(L, om), f, om, floor=0.02)
+    om2 = iis.pilot_weights(L, iis.mix_log_w(L, om), f, om, floor=0.02)
     assert om2.sum() == pytest.approx(1.0) and (om2 >= 0.02 - 1e-15).all()
     assert om2[2] > 0.5  # zone a (column 2) carries B
-    assert np.allclose(gc.pilot_weights(L, gc.mix_log_w(L, om), np.zeros(len(f), bool), om), om)
+    assert np.allclose(iis.pilot_weights(L, iis.mix_log_w(L, om), np.zeros(len(f), bool), om), om)
     with pytest.raises(ValueError):
-        gc.floor_weights(np.full(5, 0.2), 0.2)
-    sw = gc.seed_weights(D, "scan", floor=0.02)
+        iis.floor_weights(np.full(5, 0.2), 0.2)
+    sw = iis.seed_weights(D, "scan", floor=0.02)
     assert sw.sum() == pytest.approx(1.0) and sw[0] == 0.5 and (sw[1:] >= 0.02 - 1e-15).all()
 
 
@@ -119,23 +120,23 @@ def test_two_stage_combination():
     single-stage se at the same total n (seed 11 run)."""
     m = model()
     D = directions(m)
-    om = gc.seed_weights(D, "equal")
+    om = iis.seed_weights(D, "equal")
     for frac in (0.0, 1e-5, 1.0):
         with pytest.raises(ValueError):
-            gc.pilot_size(20000, frac)
-    n1 = gc.pilot_size(20000, 0.15)
+            iis.pilot_size(20000, frac)
+    n1 = iis.pilot_size(20000, 0.15)
     n2 = 20000 - n1
     assert n1 == 3000
     x1, L1, _, _ = draw(m, D, om, n1, 14)
-    c0 = gc.combine_stages(L1, 1000, om, om)
-    assert np.allclose(c0["omega_bar"], om) and np.allclose(c0["lw"], gc.mix_log_w(L1, om))
+    c0 = iis.combine_stages(L1, 1000, om, om)
+    assert np.allclose(c0["omega_bar"], om) and np.allclose(c0["lw"], iis.mix_log_w(L1, om))
     assert np.allclose(c0["lw2"], c0["lw"][1000:])
     f1 = events(m, x1)[1]["B"][0]
-    om2 = gc.pilot_weights(L1, gc.mix_log_w(L1, om), f1, om)
+    om2 = iis.pilot_weights(L1, iis.mix_log_w(L1, om), f1, om)
     x2, L2, _, _ = draw(m, D, om2, n2, 15)
-    c = gc.combine_stages(np.r_[L1, L2], n1, om, om2)
+    c = iis.combine_stages(np.r_[L1, L2], n1, om, om2)
     assert (c["stage"][:n1] == 1).all() and (c["stage"][n1:] == 2).all() and len(c["lw2"]) == n2
-    assert np.allclose(c["lw2"], gc.mix_log_w(L2, om2))
+    assert np.allclose(c["lw2"], iis.mix_log_w(L2, om2))
     f, pB = events(m, np.r_[x1, x2])[1]["B"]
     h = np.exp(c["lw"]) * f
     se = h.std(ddof=1) / np.sqrt(len(h))
@@ -143,5 +144,5 @@ def test_two_stage_combination():
     h2 = np.exp(c["lw2"]) * f[n1:]
     assert abs(h2.mean() - pB) < 4 * h2.std(ddof=1) / np.sqrt(n2)
     xe, Le, _, _ = draw(m, D, om, n1 + n2, 11)
-    he = np.exp(gc.mix_log_w(Le, om)) * events(m, xe)[1]["B"][0]
+    he = np.exp(iis.mix_log_w(Le, om)) * events(m, xe)[1]["B"][0]
     assert se < he.std(ddof=1) / np.sqrt(n1 + n2)

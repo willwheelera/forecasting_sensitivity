@@ -1,6 +1,7 @@
 import numpy as np
 
 from experiments.case118_lr_directions import A5, CEN, NODES, P5, direct_variance, node_variance
+from lmpsens import estimators as lest
 
 
 def test_node_variance_gaussian_mean_shift():
@@ -39,7 +40,6 @@ def test_counts_equal_repeated_samples():
 
 def test_logw_matches_scores():
     """Finite-difference slope of the log-weight at theta0 equals cn.scores (spread: per log s; rho: per Fisher z)."""
-    from experiments import case118_nested as cn
     from experiments.case118_lr_directions import Groups
     from experiments.case118_lr_reweight import logpdf_rows
 
@@ -56,7 +56,7 @@ def test_logw_matches_scores():
     lq = logpdf_rows(x, np.zeros(k), G.L0)
     eps = 1e-6
     for g, jac in (("spread", np.ones(k)), ("rho", 1 - R[G.iu] ** 2), ("bias", np.ones(k))):
-        S = cn.scores(g, x, 0.0, sd, Sinv) * jac
+        S = lest.scores(g, x, 0.0, sd, Sinv) * jac
         for j in (0, S.shape[1] - 1):
             e = np.zeros(S.shape[1])
             e[j] = eps

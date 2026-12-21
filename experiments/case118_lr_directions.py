@@ -35,6 +35,7 @@ import scipy.linalg
 
 from experiments import case118_nested as cn
 from experiments.case118_lr_reweight import logpdf_rows
+from lmpsens import estimators as lest
 
 ROOT = cn.ROOT
 X_SEED = 20272000  # base sample (the s = 1.0 proposal of case118_lr_reweight)
@@ -196,9 +197,9 @@ def main():
     M = dict(bias=rc["delta"]["bias"] ** 2 * R0,
              spread=rc["delta"]["spread"] ** 2 * ((1 - r_s) * np.eye(k) + r_s),
              rho=np.outer(dz, dz) * ((1 - c_z) * np.eye(len(dz)) + c_z))
-    Sfun = dict(bias=lambda lo, hi: cn.scores("bias", x[lo:hi], 0.0, sd, Sinv),
-                spread=lambda lo, hi: cn.scores("spread", x[lo:hi], 0.0, sd, Sinv),
-                rho=lambda lo, hi: cn.scores("rho", x[lo:hi], 0.0, sd, Sinv) * jac)
+    Sfun = dict(bias=lambda lo, hi: lest.scores("bias", x[lo:hi], 0.0, sd, Sinv),
+                spread=lambda lo, hi: lest.scores("spread", x[lo:hi], 0.0, sd, Sinv),
+                rho=lambda lo, hi: lest.scores("rho", x[lo:hi], 0.0, sd, Sinv) * jac)
     eig, lin = {}, {}
     for g in ("bias", "spread", "rho"):
         t0 = time.perf_counter()

@@ -238,15 +238,16 @@ def mixture_log_weight(e, z_p, Rinv, cols, shape_p, shape_q, alpha, pi):
         return _log_weight_from_components(lr + np.log(alpha * np.asarray(pi, float)), alpha)
 
 
-def copula_logdens(x, b, s, sd, nu, g, Rinv):
-    """Log density (n,) of the Gaussian-copula Jones-Faddy model x = b sd + s sd e, e standardised JF(nu, g) per column,
-    up to the constant -log|R| / 2 (the same for every model with this R, so differences between models are exact).
-    x (n, k) MW; b, s, sd, nu, g (k,); Rinv (k, k). With z the normal scores of e:
-    log p = -z^T R^-1 z / 2 + sum z^2 / 2 + sum (log f(e) - log(s sd)). Returns log p (n,), z (n, k) (scores clipped to +-38.5)."""
-    e = (x - b * sd) / (s * sd)
+def copula_logdens(x, b, s, sd, nu, g, Rinv, loc=0.0, scale=1.0):
+    """Log density (n,) of the Gaussian-copula Jones-Faddy model x = b sd + sd (loc + s scale e), e standardised
+    JF(nu, g) per column (loc, scale: lmpsens.copula.marg), up to the constant -log|R| / 2 (the same for every model with
+    this R, so differences between models are exact). x (n, k) MW; b, s, sd, nu, g, loc, scale (k,); Rinv (k, k). With z
+    the normal scores of e: log p = -z^T R^-1 z / 2 + sum z^2 / 2 + sum (log f(e) - log(s scale sd)).
+    Returns log p (n,), z (n, k) (scores clipped to +-38.5)."""
+    e = ((x - b * sd) / sd - loc) / (s * scale)
     _, z, lf = jf_parts(e, nu, g)
     z = np.clip(z, -38.5, 38.5)  # as _grid_scores: beyond every finite double score, keeps the density finite where a score is +-inf
-    return -0.5 * np.einsum("ni,ni->n", z @ Rinv, z) + 0.5 * (z**2).sum(1) + (lf - np.log(s * sd)).sum(1), z
+    return -0.5 * np.einsum("ni,ni->n", z @ Rinv, z) + 0.5 * (z**2).sum(1) + (lf - np.log(s * scale * sd)).sum(1), z
 
 
 def defensive_log_weight(log_g_over_p, alpha):

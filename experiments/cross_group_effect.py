@@ -10,7 +10,7 @@ the gradient estimate) for both the independent and the correlated form. rho and
 No OPF solves: theta0 LMPs from results/<case>_nested/<tag>/samples.parquet, scores regenerated from the run's seed
 (experiments/tail_band.regen_scores); the gradients, V and bootstrap gradients are cached in results/cross_group_effect/
 <case>_grad.npz (--from-cache skips the score regeneration). Errors: raw ISO forecast errors (actual - ISO forecast, MW).
-Statistics: E[lambda] ($/MWh), P(lambda > c), excess E[(lambda - c)+] ($/MWh), T = c + excess / P ($/MWh), P(shed).
+Statistics of the capped price min(lambda, VOLL), as the run: E[lambda] ($/MWh), P(lambda > c), excess E[(lambda - c)+] ($/MWh), T = c + excess / P ($/MWh), P(shed).
 se of the ratio: bootstrap over samples (gradients, Bn replicates; T recomputed per replicate) and over r ~ N(r, se)
 (independent per pair, matrices that are not PSD rejected); `se_g`, `se_r` each alone, `se` both. Seeds: bootstrap
 20262100 + case index (np.random.default_rng), r draws 20262200 + case index.
@@ -22,13 +22,16 @@ import numpy as np
 import pandas as pd
 
 from lmpsens import crossgroup as cg
+from experiments import nested as nest
+from lmpsens import nested as lnest
+from lmpsens import opfpool as opool
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "results" / "cross_group_effect"
 GROUPS = ("bias", "spread", "tail", "skew")
 GNAME = {"bias": "b", "spread": "log s", "tail": "1/nu", "skew": "g"}
 PAIRS = {"bias|log_s": (0, 1), "bias|inv_nu": (0, 2), "log_s|inv_nu": (1, 2), "bias|g": (0, 3), "log_s|g": (1, 3)}
-CASES = {"ny": dict(iso="nyiso", tag="nested_all_T_corr3", idx=0), "texas2k": dict(iso="ercot", tag="nested_all_T2", idx=1)}
+CASES = {"ny": dict(iso="nyiso", tag="mixbus_T_B2000_ml", idx=0), "texas2k": dict(iso="ercot", tag="mixbus_T_B2000_ml", idx=1)}
 STATS = ["E", "P", "excess", "T"]  # per bus, then P(shed)
 
 
@@ -62,23 +65,46 @@ def _cache_name(q):
     return q if q == "P(shed)" else None
 
 
-def load_cache(case):
-    """Gradient cache dict of results/cross_group_effect/<case>_grad.npz, checked against the run it summarises: raises if its
-    sample count n or its thresholds (0.9 quantiles of the lmp columns) differ from results/<case>_nested/<tag>/samples.parquet."""
-    c = dict(np.load(OUT / f"{case}_grad.npz"))
-    smp = pd.read_parquet(ROOT / "results" / f"{case}_nested" / CASES[case]["tag"] / "samples.parquet")
+class CacheMismatch(ValueError):
+    """The gradient cache was built from another run than the one asked for."""
+
+
+def run_dir(case, tag=None):
+    """results/<case>_nested/<tag> (tag None: CASES[case]['tag']; '' : results/<case>_nested itself, as nested.py)."""
+    tag = CASES[case]["tag"] if tag is None else tag
+    return ROOT / "results" / f"{case}_nested" / tag if tag else ROOT / "results" / f"{case}_nested"
+
+
+def cache_path(case, tag=None):
+    """Gradient cache file of the run `tag`: results/cross_group_effect_<tag>/<case>_grad.npz if it exists (the convention of the --out runs), else OUT."""
+    if tag:
+        f = ROOT / "results" / f"cross_group_effect_{tag}" / f"{case}_grad.npz"
+        if f.exists():
+            return f
+    return OUT / f"{case}_grad.npz"
+
+
+def load_cache(case, tag=None):
+    """Gradient cache dict of results/cross_group_effect/<case>_grad.npz, checked against the run it summarises,
+    run_dir(case, tag): raises CacheMismatch if the cache records another run, or if its sample count n or its thresholds
+    (0.9 quantiles of the lmp columns) differ from that run's samples.parquet."""
+    c = dict(np.load(cache_path(case, tag)))
+    d = run_dir(case, tag)
+    if "run" in c and str(c["run"]) != str(d.relative_to(ROOT)):
+        raise CacheMismatch(f"{case}_grad.npz was built from {c['run']}, not {d.relative_to(ROOT)}; rerun experiments/cross_group_effect.py")
+    smp = pd.read_parquet(d / "samples.parquet")
     thr = np.array([np.quantile(smp[f"lmp_{b}"].to_numpy(), 0.9) for b in c["buses"]])
     if int(c["n"]) != len(smp) or not np.allclose(c["thr"], thr, rtol=1e-9):
-        raise ValueError(f"{case}_grad.npz (n={int(c['n'])}, thr={c['thr']}) does not match the run (n={len(smp)}, thr={thr}); "
-                         f"rerun experiments/cross_group_effect.py")
+        raise CacheMismatch(f"{case}_grad.npz (n={int(c['n'])}, thr={c['thr']}) does not match {d.relative_to(ROOT)} (n={len(smp)}, "
+                            f"thr={thr}); rerun experiments/cross_group_effect.py")
     return c
 
 
-def _b2_ind_cross(case, names, r=None, groups=GROUPS):
+def _b2_ind_cross(case, names, r=None, groups=GROUPS, tag=None):
     """(B2_ind, cross) of the cache, each (len(names),), nan where the cache has no gradient. B2_ind is over all four GROUPS
-    of the cache; cross over the pairs of r (default `draw_r(case)`) with both groups in `groups`."""
+    of the cache; cross over the pairs of r (default `draw_r(case)`) with both groups in `groups`. tag: the run (load_cache)."""
     r = draw_r(case) if r is None else r
-    c = load_cache(case)
+    c = load_cache(case, tag)
     L, thr, sig = int(c["L"]), c["thr"], c["sigmas"]
     cn = list(c["names"]) + [f"T{b}" for b in c["buses"]]
     gA = with_T(c["grad"], c["Fmean"], L, thr)
@@ -92,12 +118,12 @@ def _b2_ind_cross(case, names, r=None, groups=GROUPS):
     return np.where(ok, ind[np.maximum(idx, 0)], np.nan), np.where(ok, cross[np.maximum(idx, 0)], np.nan)
 
 
-def cross_b2(case, names, r=None, groups=GROUPS):
+def cross_b2(case, names, r=None, groups=GROUPS, tag=None):
     """Cross terms of the correlated linear variance, B2_corr - B2_ind = g^T (Sigma_corr - Sigma_ind) g - tr((..) V) (debiased
     as the B2 of delta.parquet), per statistic name (nan where the cache has no gradient): (len(names),). r: {pair: r} (default
     `draw_r(case)`); only pairs whose two groups are both in `groups` count. Gradients from results/cross_group_effect/<case>_grad.npz
-    (regenerated scores of the theta0 samples, no OPF solves; checked by `load_cache`)."""
-    return _b2_ind_cross(case, names, r, groups)[1]
+    (regenerated scores of the theta0 samples, no OPF solves; checked by `load_cache` against run_dir(case, tag))."""
+    return _b2_ind_cross(case, names, r, groups, tag)[1]
 
 
 def linear_B(case, names, delta=None, groups=GROUPS):
@@ -114,31 +140,40 @@ def linear_B(case, names, delta=None, groups=GROUPS):
     return pd.DataFrame({"B_ind": pos(ind), "B_corr": pos(ind + cross)}, index=names)
 
 
-def compute_grads(case, n_boot, seed, block=None):
+def run_buses(smp):
+    """Price buses of a nested run's samples.parquet, in column order: the b of the lmp_<b> columns (not lmp_up / lmp_dn)."""
+    import re
+    return [int(m.group(1)) for c in smp.columns if (m := re.fullmatch(r"lmp_(\d+)", c))]
+
+
+def compute_grads(case, n_boot, seed, block=None, tag=None, scarcity=None, fast_start=None):
     """Regenerate scores and return the cache dict: grad (P, Q), V (Q, P, P), gboot (Bn, P, Q) of the unscaled
     gradients dQ/dtheta (groups GROUPS concatenated, Z zones each), the within-group covariances sigmas (K, Z, Z) and
     the statistic names. Q columns: E, P, excess (per bus), P(shed); T is formed from them in `with_T`."""
     from experiments import grid_cases as gc
     from experiments import tail_band as tb
     spec = gc.CASES[case]
-    src = ROOT / "results" / f"{case}_nested" / CASES[case]["tag"]
+    src = run_dir(case, tag)
     smp = pd.read_parquet(src / "samples.parquet")
-    n, buses = len(smp), spec["buses"]
+    # the run's price buses (--price-buses may differ from the case default) and its capped prices min(lmp, VOLL)
+    n, buses = len(smp), run_buses(smp)
+    cnet, net, zone_all = gc.load_network(case, scarcity, fast_start)
     lmp = smp[[f"lmp_{b}" for b in buses]].to_numpy()
-    thr = np.quantile(lmp, 0.9, axis=0)
-    F = gc.statistic_matrix(lmp, smp["shed_mw"].to_numpy(), smp[f"lmp_up_{buses[0]}"].to_numpy(),
-                            smp[f"lmp_dn_{buses[0]}"].to_numpy(), thr, excess=True)
+    thr = np.quantile(np.minimum(lmp, net.voll), 0.9, axis=0)
+    F = lnest.capped_statistics(lmp, smp["shed_mw"].to_numpy(), smp[f"lmp_up_{buses[0]}"].to_numpy(),
+                                smp[f"lmp_dn_{buses[0]}"].to_numpy(), thr, net.voll, excess=True)
     L = len(buses)
     sel = list(range(L)) + list(range(L, 2 * L)) + [2 * L] + list(range(F.shape[1] - L, F.shape[1]))
     F = F[:, sel]  # E (L), P (L), P(shed), excess (L)
     names = [f"E[λ{b}]" for b in buses] + [f"P(λ{b}>c)" for b in buses] + ["P(shed)"] + [f"excess{b}" for b in buses]
-    cnet, _, zone_all = gc.load_network(case)
-    m, rc, ks, dirs = gc.band_setup(case, "skewt", cnet, zone_all)
+    m, rc, ks, dirs = nest.band_setup(case, "skewt", cnet, zone_all)
     cseed = spec["seed"]
-    S = tb.regen_scores(m, dirs, n, cseed, block or gc.BLOCK)
-    chk = gc.bands(S, m, rc, (F[:, :L] - F[:, :L].mean(0)) * n / (n - 1), 4000)
+    S = tb.regen_scores(m, dirs, n, cseed, block or opool.BLOCK)
+    chk = nest.bands(S, m, rc, (F[:, :L] - F[:, :L].mean(0)) * n / (n - 1), 4000)
     d = pd.read_parquet(src / "delta.parquet")
-    dev = max(abs(chk[g]["B"][j] - d[(d.q == f"E[λ{b}]") & (d.group == g)].B.iloc[0]) / max(abs(chk[g]["B"][j]), 1e-12)
+    # with paired nug arms the delta.parquet row nug is the paired slope; the score estimate is row nug_score
+    row = {g: "nug_score" if g == "nug" and (d.group == "nug_score").any() else g for g in chk}
+    dev = max(abs(chk[g]["B"][j] - d[(d.q == f"E[λ{b}]") & (d.group == row[g])].B.iloc[0]) / max(abs(chk[g]["B"][j]), 1e-12)
               for g in chk for j, b in enumerate(buses))
     assert dev < 1e-6, f"regenerated scores do not reproduce {src}/delta.parquet (rel dev {dev:.2e})"
     Z = m["Z"]
@@ -236,7 +271,7 @@ def write_summary(tab, devs):
          "pooled over those groups) and with the measured same-zone correlation matrix of the tracking errors "
          "(B_corr, var = g^T D C D g; 1/nu - g set to 0, between-zone cross terms 0). The groups are per zone, so r is "
          "applied within each zone only. Source of r: results/{nyiso,ercot}_cross_tracking/corr.parquet (primary noise "
-         "method, target ii, zones pooled). Runs: results/ny_nested/nested_all_T_corr3, results/texas2k_nested/nested_all_T2 (the summer 16-19 "
+         f"method, target ii, zones pooled). Runs: results/ny_nested/{CASES['ny']['tag']}, results/texas2k_nested/{CASES['texas2k']['tag']} (the summer 16-19 "
          "correlation fit, n = 100000 theta0 samples, no new OPF solves). B^2 debiased for gradient noise in both forms.",
          "se: bootstrap over samples (gradients) and r ~ N(r, se) jointly; se_g, se_r each alone. 'cross share' = "
          "2 r_ab sum_z sd sd g g / B_ind^2 of the pair (plug-in), the dominant pair is the one with the largest |share|.", ""]
@@ -254,11 +289,22 @@ def write_summary(tab, devs):
 
 
 def main():
+    from experiments import grid_cases as gc
     ap = argparse.ArgumentParser()
     ap.add_argument("--cases", default="ny,texas2k")
     ap.add_argument("--boot", type=int, default=200)
     ap.add_argument("--from-cache", action="store_true")
+    ap.add_argument("--tag", default=None, help="nested run results/<case>_nested/<tag> (default CASES[case]['tag'])")
+    ap.add_argument("--out", default=None, help="output directory under results/ (default cross_group_effect)")
+    gc.add_price_model_args(ap)
     a = ap.parse_args()
+    global OUT
+    scarcity, fast_start = a.scarcity or None, a.fast_start_mw or None
+    if scarcity and a.tag is None:  # the reserve-curve run of the same price model; output next to it by the --out convention
+        a.tag = gc.centre_tag(scarcity, fast_start)
+        a.out = a.out or f"cross_group_effect_{a.tag}"
+    if a.out:
+        OUT = ROOT / "results" / a.out
     OUT.mkdir(parents=True, exist_ok=True)
     tabs, devs = [], {}
     for case in a.cases.split(","):
@@ -266,7 +312,8 @@ def main():
         if a.from_cache:
             c = dict(np.load(f))
         else:
-            c = compute_grads(case, a.boot, 20262100 + CASES[case]["idx"])
+            c = dict(compute_grads(case, a.boot, 20262100 + CASES[case]["idx"], tag=a.tag, scarcity=scarcity, fast_start=fast_start),
+                     run=np.array(str(run_dir(case, a.tag).relative_to(ROOT))))
             np.savez_compressed(f, **c)
         devs[case] = float(c["dev"])
         tabs.append(analyse(case, c, seed=20262200 + CASES[case]["idx"]))

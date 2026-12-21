@@ -38,6 +38,9 @@ from experiments import case118_nested as cn
 from experiments.case118_sampling import Cache
 from lmpsens.distributions import _jf_ab, _jf_from_score, _jf_tails, jf_moments
 from lmpsens.importance import copula_log_ratio, jf_parts, mixture_log_weight
+from lmpsens.quantile import NAMES as QUANTILE_NAMES
+from lmpsens import copula as cop
+from lmpsens import inner_is as iis
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "results" / "case118_is_prod"
@@ -75,21 +78,12 @@ def exact_tail(c, b, s, nu, g):
     return _jf_tails(mm + st * (c - b) / s, a, bb)[1]
 
 
-def proposal_shape(nu, g, S, nu_q):
-    """Proposal shapes (k,): at S, 1/nu = max(1/nu_i, 1/nu_q) (never lighter than the target), same g, then clipped
-    as in draw_theta (1/nu_L, 1/nu_R in [0.002, 0.45])."""
-    u, gq = 1 / np.asarray(nu, float), np.asarray(g, float).copy()
-    u[S] = np.maximum(u[S], 1 / nu_q)
-    u, gq, _ = cn.clip_shape(u, gq)
-    return 1 / u, gq
-
-
 def sample_prod(rng, n, b, s, sd, R, nu, g, S, nu_q):
     """n proposal samples x (n, k) MW and log w = log p / q (n,) for the 'prod' proposal at theta (b, s, R, nu, g)."""
     k = len(sd)
     b, s = np.broadcast_to(b, k), np.broadcast_to(s, k)
-    nu_q_v, g_q_v = proposal_shape(nu, g, S, nu_q)
-    x, z, _ = cn.copula_sample(rng.standard_normal((n, k)), b, s, sd, R, cn.shape_table(nu_q_v, g_q_v))
+    nu_q_v, g_q_v = iis.proposal_shape(nu, g, S, nu_q)
+    x, z, _ = cop.copula_sample(rng.standard_normal((n, k)), b, s, sd, R, cop.shape_table(nu_q_v, g_q_v))
     e = (x[:, S] - b[S] * sd[S]) / (s[S] * sd[S])
     lw = copula_log_ratio(e, z, np.linalg.inv(R), S, (nu[S], g[S]), (nu_q_v[S], g_q_v[S]))
     return x, lw
@@ -114,24 +108,6 @@ def sample_mix(rng, n, sd, R, nu, g, S, nu_q, alpha, pi):
 
 
 # ---- estimates and diagnostics --------------------------------------------------------------------------------------
-
-def weight_diag(lw, f=None):
-    """ESS fraction (sum w)^2 / (n sum w^2), mean and max w; with an event f (n,) bool also hits, event ESS
-    (sum w f)^2 / sum (w f)^2 and the share of sum w f carried by the largest 1 and 5 event weights."""
-    w = np.exp(lw)
-    out = dict(n=len(w), mean_w=w.mean(), se_mean_w=w.std() / np.sqrt(len(w)), ess_frac=w.sum() ** 2 / (len(w) * (w**2).sum()),
-               max_w=w.max())
-    if f is not None:
-        we = np.sort(w[f])[::-1]
-        out.update(hits=int(f.sum()), event_ess=we.sum() ** 2 / (we**2).sum() if len(we) else 0.0,
-                   top1=we[:1].sum() / we.sum() if len(we) else np.nan, top5=we[:5].sum() / we.sum() if len(we) else np.nan)
-    return out
-
-
-def is_est(w, F):
-    """IS estimate and se (columns of F (n, m) bool), unnormalised: mean of w f."""
-    h = w[:, None] * F
-    return h.mean(0), h.std(0, ddof=1) / np.sqrt(len(w))
 
 
 def classify(cache, x, offset):
@@ -168,8 +144,8 @@ def design_study(m, S, n, reps, designs):
                 e, lw = sample_mix(rng, n, sd, R, nu, g, S, nu_q, alpha, np.asarray(pi))
             f = e > c
             F = np.column_stack([f, f.any(1)])
-            est, se = is_est(np.exp(lw), F)
-            E.append(est), SE.append(se), D.append(weight_diag(lw, F[:, -1]))
+            est, se = iis.is_est(np.exp(lw), F)
+            E.append(est), SE.append(se), D.append(iis.weight_diag(lw, F[:, -1]))
         E, SE = np.array(E), np.array(SE)
         for j, nm in enumerate(names):
             sdv = E[:, j].std(ddof=1)
@@ -219,8 +195,6 @@ def plain_nested(tag, Bn, family):
 
 
 def main():
-    from experiments import grid_cases  # local: grid_cases imports this module
-
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--n", type=int, default=100_000, help="IS samples per theta0 run")
     ap.add_argument("--n-plain", type=int, default=1_000_000, help="plain-MC samples, known case")
@@ -229,37 +203,15 @@ def main():
     ap.add_argument("--nu-q", type=float, default=4.0, help="proposal tail index at S")
     ap.add_argument("--reps", type=int, default=20, help="replicates per design, no-OPF study")
     ap.add_argument("--s-known", type=float, default=1.5, help="spread multiplier of the known case")
-    ap.add_argument("--quantile", choices=cn.QUANTILE_NAMES, default=cn.QUANTILE_DEFAULT,
+    ap.add_argument("--quantile", choices=QUANTILE_NAMES, default=cop.QUANTILE_DEFAULT,
                     help="method for the Jones-Faddy quantiles T_i(z) (lmpsens.quantile)")
-    ap.add_argument("--case", choices=("case118", "ny", "texas2k"), default="case118",
-                    help="network, dataset fits and bus correlation (ny, texas2k: experiments/grid_cases)")
-    ap.add_argument("--tag", default="", help="ny, texas2k: write to results/<case>_is_prod/<tag>/")
-    ap.add_argument("--block", type=int, default=None, help="ny, texas2k: samples drawn and solved at a time (default grid_cases.BLOCK)")
-    ap.add_argument("--workers", type=int, default=min(12, os.cpu_count() - 4),
-                    help="ny, texas2k: processes for the IS and plain-MC OPF solves (the scan stays serial)")
-    ap.add_argument("--solver", choices=("monitored", "direct"), default="monitored",
-                    help="ny, texas2k: OPF for the samples, lmpsens.monitored.MonitoredOPF (constraint generation) "
-                    "or one direct Network.solve each")
     ap.add_argument("--region-cap", type=int, default=None,
-                    help=f"case118 (default {REGION_CAP}): region polytopes kept in memory (least-used evicted, shedding regions always kept; "
+                    help=f"default {REGION_CAP}: region polytopes kept in memory (least-used evicted, shedding regions always kept; "
                     "an evicted region costs one more solve if sampled again); 0 = keep all")
-    ap.add_argument("--proposal", choices=("zone", "prod"), default="zone",
-                    help="ny, texas2k: shed proposal; zone = pilot-weighted mixture with per-zone directions "
-                    "(results/<case>_is_zone), prod = the production prod + common mixture (results/<case>_is_prod)")
-    ap.add_argument("--families", nargs="+", choices=("t", "skewt"), default=None, help="ny, texas2k: IS families (default both)")
-    ap.add_argument("--pilot-frac", type=float, default=grid_cases.PILOT_FRAC, help="zone: pilot share of --n")
-    ap.add_argument("--floor", type=float, default=grid_cases.W_FLOOR, help="zone: floor on the pilot-updated component weights")
-    ap.add_argument("--seed-weights", choices=("equal", "scan"), default="equal", help="zone: pilot weights")
     args = ap.parse_args()
-    if args.case != "case118" and args.region_cap is not None:
-        ap.error("--region-cap applies to --case case118 only")
     if args.region_cap is None:
         args.region_cap = REGION_CAP
-    if args.case != "case118":
-        from experiments import grid_cases
-        cn.set_quantile(args.quantile)
-        return grid_cases.is_main(args)
-    cn.set_quantile(args.quantile)
+    cop.set_quantile(args.quantile)
     OUT.mkdir(parents=True, exist_ok=True)
     T, est_rows, samp, runs_of_region = {}, [], [], {}
 
@@ -299,7 +251,7 @@ def main():
         j112 = S[0]
         for c in (6.0, 9.5):
             f = x[:, j112] / sd[j112] > c
-            e_, s_ = is_est(w, f[:, None])
+            e_, s_ = iis.is_est(w, f[:, None])
             ex = float(exact_tail(c, 0.0, 1.0, nu[j112], g[j112]))
             exact_rows.append(dict(run=f"theta0 {fam}", event=f"x112 > {c:g} sd", exact=ex, est=e_[0], se=s_[0],
                                    z=sdiv(e_[0] - ex, s_[0]), hits=int(f.sum()), gain=sdiv(ex * (1 - ex), args.n * s_[0] ** 2)))
@@ -321,7 +273,7 @@ def main():
     w = np.exp(lw)
     for c in (6.0, 9.5):
         f = x[:, S[0]] / sd[S[0]] > c
-        e_, s_ = is_est(w, f[:, None])
+        e_, s_ = iis.is_est(w, f[:, None])
         ex = float(exact_tail(c, 0.0, sk, nu[S[0]], g[S[0]]))
         exact_rows.append(dict(run=f"known IS (s = {sk:g})", event=f"x112 > {c:g} sd", exact=ex, est=e_[0], se=s_[0],
                                z=sdiv(e_[0] - ex, s_[0]), hits=int(f.sum()), gain=sdiv(ex * (1 - ex), args.n * s_[0] ** 2)))
@@ -333,14 +285,14 @@ def main():
     del x
     print(f"known IS: {nsolve} solves, {t_cl:.1f} s", flush=True)
     rng = np.random.default_rng(SEED + 4)
-    tab0 = cn.shape_table(nu[:1], g[:1])
+    tab0 = cop.shape_table(nu[:1], g[:1])
     cache = Cache(table)
     regs, t_samp, n0 = [], 0.0, 0
     t0 = time.perf_counter()
     plain_exact = []
     for lo in range(0, args.n_plain, 100_000):
         ts = time.perf_counter()
-        xb = cn.copula_sample(rng.standard_normal((min(100_000, args.n_plain - lo), len(sd))), 0.0, sk, sd, R, tab0)[0]
+        xb = cop.copula_sample(rng.standard_normal((min(100_000, args.n_plain - lo), len(sd))), 0.0, sk, sd, R, tab0)[0]
         t_samp += time.perf_counter() - ts
         plain_exact.append([(xb[:, S[0]] / sd[S[0]] > c).sum() for c in (6.0, 9.5)])
         regs.append(classify(cache, xb, lo))
@@ -393,7 +345,7 @@ def main():
             t_cl += tc
             samp.append(df)
             nest_draw_rows.append(dict(family=fam, draw=bi, b_112=b[j], s_112=s[j], nu_112=nu_d[j], g_112=g_d[j],
-                                       **weight_diag(lw)))
+                                       **iis.weight_diag(lw)))
         info[f"nested {fam}"] = dict(n=args.B * args.R, solves=len(cache.t_solve) - cache.resolves - n0, **cap_counts(cache), t_solve=float(np.sum(cache.t_solve)),
                                      t_lookup=cache.t_lookup, t_sample=t_samp, t_classify=t_cl, t_draw=t_draw,
                                      seed=SEED + 10 + fi, seed_theta=base_seed + 100, rejected=rej, repro=repro)
@@ -425,8 +377,8 @@ def main():
         w = np.exp(g_.log_w.to_numpy())
         Hh = Hs[(S_all.run == run).to_numpy()]
         F = np.column_stack([Hh.any(1), Hh[:, [col[b] for b in shed_buses_seen]]])
-        e_, s_ = is_est(w, F)
-        return e_, s_, weight_diag(g_.log_w.to_numpy(), F[:, 0]), F
+        e_, s_ = iis.is_est(w, F)
+        return e_, s_, iis.weight_diag(g_.log_w.to_numpy(), F[:, 0]), F
 
     def nested_est(run, Bn, R):
         g_ = S_all[S_all.run == run]
@@ -434,7 +386,7 @@ def main():
         Hh = Hs[(S_all.run == run).to_numpy()]
         F = np.column_stack([Hh.any(1), Hh[:, [col[b] for b in shed_buses_seen]]])
         per = (w[:, None] * F).reshape(Bn, R, -1).mean(1)  # (B, m) per-draw IS estimates
-        return per.mean(0), per.std(0, ddof=1) / np.sqrt(Bn), weight_diag(g_.log_w.to_numpy(), F[:, 0]), per
+        return per.mean(0), per.std(0, ddof=1) / np.sqrt(Bn), iis.weight_diag(g_.log_w.to_numpy(), F[:, 0]), per
 
     names = ["any"] + [str(b) for b in shed_buses_seen]
     results = {}

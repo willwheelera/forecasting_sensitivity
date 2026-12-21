@@ -10,6 +10,7 @@ import pandas as pd
 
 import experiments.case118_nested as cn
 from lmpsens.bandcorr import cross_terms, cross_term_exact, joint_covariance, cross_covariance
+from lmpsens import copula as cop
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "results" / "case118_bias_spread_corr"
@@ -36,7 +37,7 @@ def run_family(family, rs, same_bus, batch=4000):
     seed, quant = RUNS[family]
     d = ROOT / "results" / "case118_nested" / f"allbus_{family}_B1000"
     cn.SEED = seed
-    cn.set_quantile(quant)
+    cop.set_quantile(quant)
     inp = cn.nyiso_inputs()
     m = cn.base_model(inp)
     sd, R0 = m["sd"], m["R"]
@@ -55,9 +56,9 @@ def run_family(family, rs, same_bus, batch=4000):
     else:
         fits, nu_med, g_med = cn.shape_from_fits()
         m["nu"], m["g"] = np.full(k, nu_med), np.full(k, g_med if family == "skewt" else 0.0)
-        tab0 = cn.shape_table(m["nu"][:1], m["g"][:1], gradients=True)
-        x, z_, T_ = cn.copula_sample(rng.standard_normal((n, k)), 0.0, 1.0, sd, R0, tab0)
-        parts = cn.copula_score_parts(z_, T_, R0, m["nu"], m["g"], tab0.dF_over_phi(z_))
+        tab0 = cop.shape_table(m["nu"][:1], m["g"][:1], gradients=True)
+        x, z_, T_ = cop.copula_sample(rng.standard_normal((n, k)), 0.0, 1.0, sd, R0, tab0)
+        parts = cop.copula_score_parts(z_, T_, R0, m["nu"], m["g"], tab0.dF_over_phi(z_))
     dvecs = cn.delta_vectors(m, rc)
     scorer = cn.make_scorer(m, x, Sinv, parts)
     reg = pd.read_parquet(d / "delta_samples.parquet").region.to_numpy()

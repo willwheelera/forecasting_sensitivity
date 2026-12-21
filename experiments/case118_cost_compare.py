@@ -14,6 +14,7 @@ Time to 5% relative se: se ~ 1/sqrt(N) at fixed R, so t_5% = wall * (rel_se / 0.
 Run:  uv run python experiments/case118_cost_compare.py [--n N] [--n-small N]
 """
 import os
+from lmpsens import nested as lnest
 
 for _v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
     os.environ.setdefault(_v, "1")
@@ -109,9 +110,9 @@ def run_nested(n, R, inp, rc, m, n_boot=1000):
         lmp = cn.lookup(cache, table, np.vstack(xs), bidx, lo * R)[1][:, 0]
         f = stats49(lmp).reshape(hi - lo, R, 2)
         Qbar[lo:hi], s2[lo:hi] = f.mean(1), f.var(1, ddof=1)
-    v, _, sig, _ = cn.nested_variance(Qbar, s2, R)
+    v, _, sig, _ = lnest.nested_variance(Qbar, s2, R)
     brng = np.random.default_rng(SEED_BOOT + R)
-    boot = np.array([cn.nested_variance(Qbar[i], s2[i], R)[2] for i in (brng.integers(0, Bn, Bn) for _ in range(n_boot))])
+    boot = np.array([lnest.nested_variance(Qbar[i], s2[i], R)[2] for i in (brng.integers(0, Bn, Bn) for _ in range(n_boot))])
     wall = time.perf_counter() - t0
     return dict(wall=wall, solves=len(cache.t_solve), Q0=Qbar.mean(0), est=sig, se=boot.std(0, ddof=1), n=Bn * R, R=R,
                 B_draws=Bn, rejected=rej)

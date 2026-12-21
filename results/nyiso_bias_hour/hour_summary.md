@@ -85,4 +85,4 @@ bias_hour.synthetic_hours, 12 realisations (seeds 20261232..): 3 series (pooled 
 
 max |z| = 2.5 over 9 estimators.
 
-Run time: 257 s. No OPF solves.
+Run time: 381 s. No OPF solves.
