@@ -21,9 +21,17 @@ C1, C2, C3, INK, INK2, GRID = "#2a78d6", "#eb6834", "#1baf7a", "#0b0b0b", "#5251
 OUT = "/home/wwheele1/forecasting_sensitivity/notes/fig_drafts/"
 R = "/home/wwheele1/forecasting_sensitivity/results/"
 PNG = False
+PAPER = False   # True: the same figure at its printed size in the paper (3.5 in column, 7.16 in full width), saved as p_<name>
+COL_W = 3.48
+
+
+def pick(slide, paper):
+    """Layout value for the slide/notes version or the paper version of a figure."""
+    return paper if PAPER else slide
 
 
 def save(fig, name):
+    name = ("p_" if PAPER else "") + name
     fig.savefig(OUT + name + ".pdf")
     if PNG:
         fig.savefig(OUT + name + ".png", dpi=150)
@@ -61,7 +69,7 @@ def draft_regions():
     price = d.set_index(["xi_B", "xi_D"]).lmp_B.unstack().loc[x, y].to_numpy()
     sb, sd = STD_FRAC * d.f_B.iloc[0], STD_FRAC * d.f_D.iloc[0]
     xr, yr = x - CENTER[0], y - CENTER[1]   # the whole map, in error from the forecast
-    fig, ax = new_fig(figsize=(3.3, 3.0), layout="constrained")
+    fig, ax = new_fig(figsize=pick((3.3, 3.0), (COL_W, 3.1)), layout="constrained")
     plots.region_map(ax, xr, yr, price)
     X, Y = np.meshgrid(xr, yr, indexing="ij")
     def gauss(mb, md, k):
@@ -73,8 +81,8 @@ def draft_regions():
         ax.plot([], [], c=c, ls=ls, lw=1.6, label=lab)
     ax.plot(0, 0, "+", color=INK, ms=8, mew=1.5)
     ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=1, fontsize=6.5, frameon=False)
-    ax.set(xlabel="load error at B (MW)", ylabel="load error at D (MW)")
-    plots.price_colorbar(fig, ax, shrink=0.8)
+    ax.set(xlabel="load error at bus B (MW)", ylabel="load error at bus D (MW)")
+    plots.price_colorbar(fig, ax, label="LMP at bus B ($/MWh)", shrink=0.8)
     save(fig, "draft_regions")
     # probability of the two highest price regions (LMP at B above $80: 84.08 and 119.87), grid sum of the Gaussian density
     # (grid step 1 MW), renormalised over the plotted window; the untruncated Gaussian puts 0.9998 (fitted) and 0.984 (shifted) in the window
@@ -91,7 +99,8 @@ def draft_years():
     years = [2021, 2022, 2023, 2024, 2025]
     ramp = matplotlib.colors.LinearSegmentedColormap.from_list("ramp", ["#c3d9f5", C1, "#0e2f5c"])
     cols = [ramp(t) for t in np.linspace(0, 1, len(years))]
-    fig, axes = new_fig(1, 2, figsize=(6.8, 2.6), sharex=True, sharey=True, layout="constrained")
+    fig, axes = new_fig(*pick((1, 2), (2, 1)), figsize=pick((6.8, 2.6), (COL_W, 3.0)), sharex=True, sharey=True, layout="constrained")
+    axes = np.ravel(axes)
     xs = np.linspace(-0.4, 0.4, 4000)
     for j, (iso, zone, title) in enumerate(zip(["nyiso", "ercot"], ["NYC", "COAST"], ["New York (NYC)", "Texas (COAST)"])):
         p = pd.read_parquet(R + f"{iso}_params/params.parquet")
@@ -112,9 +121,15 @@ def draft_years():
         axes[j].set_title(title)
         axes[j].axvline(0, color=INK2, lw=0.6)
         axes[j].set(xlim=(-24, 24), yticks=[])
-        axes[j].set_xlabel("load forecast error (% of load)")
+        if not PAPER or j == len(axes) - 1:
+            axes[j].set_xlabel("load forecast error (% of load)")
     axes[0].set_ylabel("density")
-    axes[1].legend(frameon=False, loc="upper right", title="summer 16-19 h")
+    if PAPER:
+        axes[1].set_ylabel("density")
+    if PAPER:
+        fig.legend(*axes[1].get_legend_handles_labels(), frameon=False, loc="outside lower center", ncol=3, title="summer 16-19 h")
+    else:
+        axes[1].legend(frameon=False, loc="upper right", title="summer 16-19 h")
     save(fig, "draft_years")
 
 
@@ -238,8 +253,8 @@ def draft_budget2():
     def b2(cell):
         m = re.search(r"B² (-?[\d.e+-]+)", cell)
         return max(float(m.group(1)), 0.0)
-    fig, axes = new_fig(1, 2, figsize=(6.8, 2.4), sharey=False, layout="constrained")
-    for ax, name in zip(axes, SPEC):
+    fig, axes = new_fig(*pick((1, 2), (2, 1)), figsize=pick((6.8, 2.4), (COL_W, 2.8)), sharex=PAPER, layout="constrained")
+    for ax, name in zip(np.ravel(axes), SPEC):
         sp = stats_for(name); sel = sp[0:2] + sp[2:4] + sp[-1:]
         for i, (lab, qn) in enumerate(sel):
             v = np.array([b2(rows_of(name)[qn][COL[g]]) for g in GR]); s = v / v.sum(); left = 0
@@ -248,7 +263,10 @@ def draft_budget2():
         ax.set(yticks=range(len(sel)), yticklabels=[l.replace("\n", " ") for l, _ in sel], xlim=(0, 1), title=name,
                xlabel="share of $B^2$"); ax.invert_yaxis()
         print("budget", name, [(l.replace("\n", " "), {g: round(float(x), 3) for g, x in zip(GR, np.array([b2(rows_of(name)[qn][COL[g]]) for g in GR]) / sum(b2(rows_of(name)[qn][COL[g]]) for g in GR))}) for l, qn in sel])
-    axes[1].legend(ncol=3, fontsize=6, frameon=False, loc="upper center", bbox_to_anchor=(-0.3, -0.25))
+    if PAPER:
+        fig.legend(*axes[1].get_legend_handles_labels(), ncol=3, fontsize=7, frameon=False, loc="outside lower center")
+    else:
+        axes[1].legend(ncol=3, fontsize=6, frameon=False, loc="upper center", bbox_to_anchor=(-0.3, -0.25))
     save(fig, "draft_budget2")
 
 
@@ -268,7 +286,7 @@ def draft_battery2():
     V0, V0SE, V, se = hourly_V(0)
     EV, EVse = V.mean(), V.std(ddof=1) / np.sqrt(len(V))
     sig = nested.nested_variance(V[:, None], (se ** 2)[:, None], 1)[2:]
-    fig, ax = new_fig(figsize=(3.6, 3.0), layout="constrained")
+    fig, ax = new_fig(figsize=pick((3.6, 3.0), (COL_W, 3.1)), layout="constrained")
     K = np.array([40, 165])
     lo, hi = plots.quantile_fan(fig, ax, V)
     b1 = ax.fill_between(K, V0 - V0SE, V0 + V0SE, color=C1, alpha=0.35, lw=0)
@@ -293,7 +311,7 @@ def draft_reversal():
     V0, _, V, _ = hourly_V(0)
     chk = __import__("lmpsens.joint_hours", fromlist=["x"]).reversal_share(V, V0, c.K.to_numpy())
     assert np.allclose(chk, c.share), "stored curve differs from the draws"
-    fig, ax = new_fig(figsize=(3.3, 2.4), layout="constrained")
+    fig, ax = new_fig(figsize=pick((3.3, 2.4), (COL_W, 2.5)), layout="constrained")
     plots.band_series(ax, c.K_over_V0, c.share, c.se)
     ax.set(ylim=(0, 0.6), xlabel="K / V0", ylabel="share of draws, choice reversed", title="New York, bus 1486")
     ax.grid(color=GRID, lw=0.5)
@@ -359,7 +377,8 @@ def draft_intervals():
     """Nested 5-95% of the per-draw means (shrunk to the nested sd net of inner noise) relative to the value at theta0, first price bus: moderate cap
     and VOLL cap for E, E+, T; one bar for P and P(shed), which do not depend on a cap above c. Lower ends at or below 0.03 are clipped to 0.03 (log
     axis; a shifted log would put the ratio on a different scale per statistic). One shared y range for both grids."""
-    fig, axs = new_fig(1, 2, figsize=(7.0, 3.0), sharey=True, layout="constrained")
+    fig, axs = new_fig(*pick((1, 2), (2, 1)), figsize=pick((7.0, 3.0), (COL_W, 3.3)), sharey=True, layout="constrained")
+    axs = np.ravel(axs)
     cols = [C1, C2]
     neutral = "#52514e"
     capdep = {"E": 0, "E+": 2, "T": 3}
@@ -387,9 +406,10 @@ def draft_intervals():
         ax.tick_params(axis="x", labelsize=7)
     for ax in axs:
         ax.set_ylim(0.03, top * 1.3)
-    axs[0].set_ylabel("statistic / value at fitted parameters")
+    for ax in (axs if PAPER else axs[:1]):
+        ax.set_ylabel("statistic / value at fitted parameters" if not PAPER else "statistic / value at fitted")
     h = [plt.Line2D([], [], color=c, lw=5) for c in cols + [neutral]] + [plt.Line2D([], [], marker="_", color=INK, ls="", ms=7, mew=1.6)]
-    fig.legend(h, ["moderate cap", "VOLL cap", "no cap dependence", "nested mean"], loc="outside lower center", ncol=4, frameon=False, fontsize=7)
+    fig.legend(h, ["moderate cap", "VOLL cap", "no cap dependence", "nested mean"], loc="outside lower center", ncol=pick(4, 2), frameon=False, fontsize=7)
     save(fig, "draft_intervals")
     for name, g in GRIDS.items():
         t, _ = moderate_tables(g)
@@ -461,10 +481,11 @@ def nested_interval_nonfirst(g):
 def draft_family():
     """Per statistic (columns) and price bus (rows: NY bus 1486, Texas buses 7293 and 7049): nested 5-95% of the parameter draws (blue bar), the three
     families at the fitted parameters (points) and the data sampling 5-95% (orange bar). Each panel has its own y axis (different statistic and bus)."""
-    fig, axs = new_fig(3, 5, figsize=(7.2, 5.4), layout="constrained")
+    fig, axs = new_fig(*pick((3, 5), (5, 3)), figsize=pick((7.2, 5.4), (COL_W, 5.0)), layout="constrained")
+    axs = axs if not PAPER else axs.T   # paper: statistics down the rows, buses across, so each row of axs below is one bus
     mk = {"skewt": "o", "jsu": "s", "nig": "^"}
     rows = [(n, g) for n, g in GRIDS.items()] + [("TX", dict(GRIDS["TX"], bus=7049))]
-    for row, (name, g) in zip(axs, rows):
+    for ri, (row, (name, g)) in enumerate(zip(axs, rows)):
         t, _ = moderate_tables(g) if g["bus"] == GRIDS[name]["bus"] else (None, None)
         ni = nested_interval_nonfirst(g) if t is None else None
         fam, bt = family_stats(g), boot_interval(g)
@@ -477,11 +498,29 @@ def draft_family():
             lo, hi, mid = bt[k]
             plots.bars_and_points(ax, [(0, q05, q95, mean, C1), (2, lo, hi, mid, C2)],
                                   [(1 + 0.22 * (i - 1), fam[a][k], mk[a], C3) for i, a in enumerate(mk)])
-            ax.set_xlim(-0.7, 2.7); ax.set_xticks([]); ax.set_title(lab if row is axs[0] else "", fontsize=7)
-            ax.set_ylim(min(0, ax.get_ylim()[0]) if k in ("P", "Ps", "E+") else None, None)
-        row[0].set_ylabel(f"{name}, bus {g['bus']}", fontsize=8)
+            ax.set_xlim(-0.7, 2.7); ax.set_xticks([])
+            if PAPER:
+                if ri == 0:
+                    ax.set_ylabel(lab.replace(" (", "\n("), fontsize=7)
+            elif ri == 0:
+                ax.set_title(lab, fontsize=7)
+            if not PAPER:
+                ax.set_ylim(min(0, ax.get_ylim()[0]) if k in ("P", "Ps", "E+") else None, None)
+        if PAPER:
+            row[0].set_title(f"{name}, bus {g['bus']}", fontsize=8)
+        else:
+            row[0].set_ylabel(f"{name}, bus {g['bus']}", fontsize=8)
+    if PAPER:   # one y range per statistic row (the three buses share it); tick labels and the y label only in the left column
+        for rowk in range(axs.shape[1]):
+            lo, hi = zip(*[a.get_ylim() for a in axs[:, rowk]])
+            lim = (min(0, min(lo)) if STATS[rowk][0] in ("P", "Ps", "E+") else min(lo), max(hi))
+            lim = (lim[0], lim[1] + 0.05 * (lim[1] - lim[0]))
+            for a in axs[:, rowk]:
+                a.set_ylim(lim)
+            for a in axs[1:, rowk]:
+                a.tick_params(labelleft=False)
     h = [plt.Line2D([], [], color=C1, lw=5), plt.Line2D([], [], color=C2, lw=5)] + [plt.Line2D([], [], marker=m, color=C3, ls="", ms=4.5, mec=INK, mew=0.6) for m in mk.values()]
-    fig.legend(h, ["nested parameter interval", "data sampling interval", "skew-t", "Johnson SU", "NIG"], loc="outside lower center", ncol=5, frameon=False, fontsize=7)
+    fig.legend(h, ["nested parameter interval", "data sampling interval", "skew-t", "Johnson SU", "NIG"], loc="outside lower center", ncol=pick(5, 3), frameon=False, fontsize=7)
     save(fig, "draft_family")
 
 
@@ -553,6 +592,7 @@ def draft_B_over_sd():
     save(fig, "draft_B_over_sd")
 
 
+PAPER_FIGS = ["regions", "years", "budget2", "battery2", "reversal", "intervals", "family"]
 FIGS = {"regions": draft_regions, "years": draft_years, "floor": draft_floor, "nstar": nstar_table,
         "budget2": draft_budget2, "battery2": draft_battery2, "reversal": draft_reversal,
         "intervals": draft_intervals, "exceed": draft_exceed, "family": draft_family, "map": draft_map, "bvssd": draft_B_vs_sd, "bratio": draft_B_over_sd}
@@ -564,4 +604,9 @@ if __name__ == "__main__":
     a = ap.parse_args(); PNG = a.png
     for k in a.only or [f for f in FIGS if f != "bvssd"]:
         FIGS[k]()
+    PAPER = True
+    for k in a.only or PAPER_FIGS:
+        if k in PAPER_FIGS:
+            FIGS[k]()
+    plt.close("all")
     plt.show()

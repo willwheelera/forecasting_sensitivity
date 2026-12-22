@@ -73,37 +73,42 @@ def corr_figure(df, hours):
     return fig
 
 
-TRACK_TITLES = {"bias": "bias", "log s": "log s", "rho": "correlation (Fisher z)", "1/nu": "1/\u03bd", "g": "g"}
+TRACK_TITLES = {"bias": "bias", "log s": "log scale", "rho": "zone correlation (Fisher z)", "1/nu": "tail weight 1/\u03bd", "g": "skew g"}
+PAPER_TITLES = dict(TRACK_TITLES, rho="zone corr. (Fisher z)")
 TRACK_GRIDS = (("nyiso", "NY", C1), ("ercot", "TX", C2))
 
 
-def tracking_year_figure(tracks):
+def tracking_year_figure(tracks, paper=False):
     """Noise-corrected per test-year Delta of each parameter, NY and TX on shared x, one panel per parameter, with the
     pooled Delta and the noise sd of the later fit as horizontal lines; legend in the sixth cell. tracks: tidy table of
     experiments.error_series.tracking_years for both grids. Grids are not pooled."""
-    fig, axes = new_fig(2, 3, figsize=(7.16, 4.0), sharex=True)
-    for ax, (par, title) in zip(axes.ravel(), TRACK_TITLES.items()):
+    # paper: 3 x 2 panels drawn at the 3.5 in column width, so the figure is included unscaled
+    fig, axes = new_fig(*((3, 2) if paper else (2, 3)), figsize=(3.48, 4.0) if paper else (7.16, 4.0), sharex=True)
+    for ax, (par, title) in zip(axes.ravel(), (PAPER_TITLES if paper else TRACK_TITLES).items()):
         for grid, _, col in TRACK_GRIDS:
             r = tracks[(tracks.grid == grid) & (tracks.parameter == par)].sort_values("year")
-            plots.tracking_year_panel(ax, r, col)
+            plots.tracking_year_panel(ax, r, col, anchor=paper)
         ax.set_title(title, loc="left")
-        ax.set_ylabel(f"\u0394 ({tracks[tracks.parameter == par].units.iloc[0]})".replace("1/nu", "1/\u03bd").replace("zone sd units", "zone standard deviations"))
+        if paper:
+            ax.set_ylabel("\u0394")
+        else:
+            ax.set_ylabel(f"\u0394 ({tracks[tracks.parameter == par].units.iloc[0]})".replace("1/nu", "1/\u03bd").replace("zone sd units", "zone standard deviations"))
         lo, hi = ax.get_ylim()
         ax.set_ylim(min(lo, 0), hi)
         ax.set_xlim(2007.5, 2025.5)
-        ax.set_xticks([2008, 2012, 2016, 2020, 2024])
+        ax.set_xticks([2010, 2015, 2020, 2025] if paper else [2008, 2012, 2016, 2020, 2024])
         ax.tick_params(axis="x", labelsize=7)
-    for ax in list(axes[-1]) + [axes[0, 2]]:
+    for ax in list(axes[-1]) + [axes[1, 1] if paper else axes[0, 2]]:
         ax.set_xlabel("test year")
         ax.tick_params(labelbottom=True)
     from matplotlib.lines import Line2D
-    h = [Line2D([], [], color=col, marker="o", ms=3, lw=1.2, label=f"{g} yearly \u0394") for _, g, col in TRACK_GRIDS]
     from matplotlib.patches import Patch
-    h += [(Patch(color=INK2, alpha=0.2, lw=0), Line2D([], [], color=INK2, lw=1.2, ls="--"))]
-    lab = [x.get_label() for x in h[:2]] + ["pooled \u0394 \u00b1 standard error"]
-    lax = axes[1, 2]
+    h = [Line2D([], [], color=col, mfc="white", marker="o", ms=3, lw=0, label=f"{g} yearly \u0394") for _, g, col in TRACK_GRIDS]
+    h += [(Patch(color=INK2, alpha=0.3, lw=0), Line2D([], [], color=INK2, lw=2.0))]
+    lab = [x.get_label() for x in h[:2]] + ["all-year \u0394 \u00b1 standard error"]
+    lax = axes[2, 1] if paper else axes[1, 2]
     lax.axis("off")
-    lax.legend(h, lab, loc="center", fontsize=8)
+    lax.legend(h, lab, loc="center", fontsize=6.5 if paper else 8, handlelength=1.6, borderaxespad=0)
     fig.tight_layout()
     return fig
 
@@ -149,6 +154,9 @@ def main(formats, blocks):
     fig = tracking_year_figure(pd.concat([pd.read_parquet(ROOT_RES / f"{g}_errors" / "tracking_year.parquet") for g, _, _ in TRACK_GRIDS]))
     for ext in formats:
         fig.savefig(ROOT_RES / "nyiso_errors" / f"tracking_year.{ext}", dpi=160)
+    fig = tracking_year_figure(pd.concat([pd.read_parquet(ROOT_RES / f"{g}_errors" / "tracking_year.parquet") for g, _, _ in TRACK_GRIDS]), paper=True)
+    for ext in formats:
+        fig.savefig(ROOT_RES.parent / "notes" / "fig_drafts" / f"p_tracking_year.{ext}", dpi=160)
     fig = tracking_day_figure(pd.read_parquet(OUT / "tracking.parquet"), kind_labels)
     for ext in formats:
         fig.savefig(OUT / f"tracking_day.{ext}", dpi=160)

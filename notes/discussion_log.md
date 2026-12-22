@@ -477,3 +477,6 @@ User positions on what the paper should be (12-15), kept for the record:
 ## 2026-12-21: Paper draft started (user)
 - User asked for a full draft from the outline: 10 pages max (IEEE two-column, TEMPR), written top down (2-5 points per level, first child states the idea), concrete words, efficient sentences, per the writing guide.
 - Draft file is notes/paper.tex (resolves "which file is the draft"); skeleton in notes/paper_skeleton.md; notes agent drafting; editor pass follows.
+
+## 2026-12-22: Fig 4 cut (user)
+- Cut the cap-interval figure (p_draft_intervals, fig:intervals) from paper.tex: tab:spread already gives the cap comparison and Fig 5 shows the intervals. Price Cap paragraph already cites tab:spread, so no sentence added.

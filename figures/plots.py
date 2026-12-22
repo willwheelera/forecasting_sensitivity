@@ -1207,14 +1207,17 @@ def identity_scatter(ax, x, y, xerr=None, yerr=None, colors=None, filled=None, m
     ax.set(xscale="log", yscale="log", xlim=(lo, hi), ylim=(lo, hi))
 
 
-def tracking_year_panel(ax, r, color):
+def tracking_year_panel(ax, r, color, anchor=False):
     """One grid's noise-corrected per-year Delta_y = sign(d2) sqrt(|d2|) (points and line), its pooled Delta (dashed) and
     a +-1 se band on ax. r: rows sorted by year with columns year, delta2_year, delta, delta_se."""
     d = np.sign(r.delta2_year) * np.sqrt(np.abs(r.delta2_year))
     ax.axhline(0, color="#9a9a96", lw=0.6, zorder=1)
-    ax.axhspan(r.delta.iloc[0] - r.delta_se.iloc[0], r.delta.iloc[0] + r.delta_se.iloc[0], color=color, alpha=0.15, lw=0)
-    ax.axhline(r.delta.iloc[0], color=color, lw=1.2, ls="--")
-    ax.plot(r.year, d, "o-", color=color, lw=1.2, ms=3)
+    ax.axhspan(r.delta.iloc[0] - r.delta_se.iloc[0], r.delta.iloc[0] + r.delta_se.iloc[0], color=color, alpha=0.3 if anchor else 0.15, lw=0)
+    ax.axhline(r.delta.iloc[0], color=color, lw=2.0 if anchor else 1.2, ls="-" if anchor else "--")
+    if anchor:   # pooled line and band are the anchor; the yearly values are secondary open points
+        ax.plot(r.year, d, "o", mfc="white", mec=color, mew=0.9, ms=3, zorder=3)
+    else:
+        ax.plot(r.year, d, "o-", color=color, lw=1.2, ms=3)
     return d
 
 
