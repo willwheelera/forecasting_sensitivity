@@ -76,6 +76,15 @@ def sigma_dist2(v, se, w):
     return wvar(v, w) - float(w @ se**2)
 
 
+def shrunk_quantiles(v, se, w, qs):
+    """Weighted quantiles qs of the draws v (n,) shrunk toward their weighted mean m so that their sd is sigma_dist (inner noise removed):
+    m + (v - m) sqrt(max(sigma_dist2, 0) / var_w(v)); se (n,) the per-draw inner se, w (n,) normalized weights. Returns (len(qs),)."""
+    m = wmean(v, w)
+    var = float(w @ (v - m) ** 2)
+    f = np.sqrt(max(sigma_dist2(v, se, w), 0.0) / var) if var > 0 else 1.0
+    return np.array([wquantile(m + (v - m) * f, w, q) for q in qs])
+
+
 def targets(v, se, w, level=60.0, q=0.95):
     """E[V], sigma_dist^2 (inner noise removed), P(V > level), q-quantile of V, for normalized weights w."""
     return np.array([wmean(v, w), sigma_dist2(v, se, w), wmean((v > level).astype(float), w), wquantile(v, w, q)])

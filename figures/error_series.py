@@ -87,11 +87,12 @@ def tracking_year_figure(tracks):
             r = tracks[(tracks.grid == grid) & (tracks.parameter == par)].sort_values("year")
             plots.tracking_year_panel(ax, r, col)
         ax.set_title(title, loc="left")
-        ax.set_ylabel(f"\u0394 ({tracks[tracks.parameter == par].units.iloc[0]})".replace("1/nu", "1/\u03bd"))
+        ax.set_ylabel(f"\u0394 ({tracks[tracks.parameter == par].units.iloc[0]})".replace("1/nu", "1/\u03bd").replace("zone sd units", "zone standard deviations"))
         lo, hi = ax.get_ylim()
         ax.set_ylim(min(lo, 0), hi)
         ax.set_xlim(2007.5, 2025.5)
         ax.set_xticks([2008, 2012, 2016, 2020, 2024])
+        ax.tick_params(axis="x", labelsize=7)
     for ax in list(axes[-1]) + [axes[0, 2]]:
         ax.set_xlabel("test year")
         ax.tick_params(labelbottom=True)
@@ -99,7 +100,7 @@ def tracking_year_figure(tracks):
     h = [Line2D([], [], color=col, marker="o", ms=3, lw=1.2, label=f"{g} yearly \u0394") for _, g, col in TRACK_GRIDS]
     from matplotlib.patches import Patch
     h += [(Patch(color=INK2, alpha=0.2, lw=0), Line2D([], [], color=INK2, lw=1.2, ls="--"))]
-    lab = [x.get_label() for x in h[:2]] + ["pooled \u0394 \u00b1 se"]
+    lab = [x.get_label() for x in h[:2]] + ["pooled \u0394 \u00b1 standard error"]
     lax = axes[1, 2]
     lax.axis("off")
     lax.legend(h, lab, loc="center", fontsize=8)

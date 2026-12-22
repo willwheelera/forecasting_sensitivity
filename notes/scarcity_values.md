@@ -93,9 +93,11 @@ Prices: each curve is a single step at the target level unless noted.
 - Scarcity reserve requirement curve: $500 up to the scarcity requirement (same tariff section).
 
 ### 5. Graduated transmission demand curve (GTDC)
-Source: 2024 State of the Market report, p. 46 of report (PDF p. 70), footnotes 56 to 58. This is the MMU report, not the tariff. UNCONFIRMED against the tariff or Manual 12.
+Source: 2024 State of the Market report, p. 46 of report (PDF p. 70), footnotes 56 to 58, and the NYISO graduated transmission demand curve filing, FERC ER23-1863. The effective date is unconfirmed. UNCONFIRMED against the tariff or Manual 12.
 
-| Violation | Price ($/MWh) |
+The steps are 200, 350, 600, 1,500 and 2,500 $/MW at fifths of the constraint reliability margin (CRM), and 4,000 $/MW beyond the CRM. Our 4 MW step widths correspond to the CRM = 20 MW case. The CRM = 10 MW curve and the zero-CRM curve are not modelled.
+
+| Violation | Price ($/MW) |
 |---|---|
 | step 1 (CRM/5) | 200 |
 | step 2 (CRM/5) | 350 |

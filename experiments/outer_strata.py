@@ -197,8 +197,10 @@ def nested_strata_table(per, W, rng, nboot=1000, q=0.95):
     """Stratified estimates of each statistic of a stratified nested run: per-draw table with columns q, Qbar, s2, R, stratum (and
     group sums gP, gL, gN for tail means with inner IS: Qbar replaced by the k-group jackknife T_jk and se by sqrt(v_jk) (lmpsens.nested.tail_corrected; old files: half-sample 2 T - (T_h1 + T_h2) / 2); draws
     with T undefined dropped, as there). boot_stratified with se = sqrt(s2 / R). Returns a DataFrame: q, draws, mean, sigma_dist,
-    q-quantile, each with its bootstrap se (resampling within strata)."""
+    q-quantile, each with its bootstrap se (resampling within strata); also quantile_shrunk (q-quantile of the draws shrunk to the nested sd,
+    outer_is.shrunk_quantiles), and q05, q95, q05_shrunk, q95_shrunk (point estimates with the stratum weights)."""
     from lmpsens import nested as lnest
+    from lmpsens import outer_is as oi_
     out = []
     for name, d in per.groupby("q", sort=False):
         v, var = d.Qbar.to_numpy(), (d.s2 / d.R).to_numpy()
@@ -206,10 +208,15 @@ def nested_strata_table(per, W, rng, nboot=1000, q=0.95):
             v, var = lnest.tail_corrected(d)
         ok = np.isfinite(v)
         if not ok.any():  # tail mean undefined in every draw (threshold at VOLL: P(lambda > thr) = 0)
-            out.append(dict(q=name, draws=0, mean=np.nan, mean_se=np.nan, sigma_dist=np.nan, sigma_dist_se=np.nan, quantile=np.nan, quantile_se=np.nan))
+            out.append(dict(q=name, draws=0, mean=np.nan, mean_se=np.nan, sigma_dist=np.nan, sigma_dist_se=np.nan, quantile=np.nan, quantile_se=np.nan,
+                            quantile_shrunk=np.nan, q05=np.nan, q95=np.nan, q05_shrunk=np.nan, q95_shrunk=np.nan))
             continue
         est, se = boot_stratified(v[ok], np.sqrt(var[ok]), d.stratum.to_numpy()[ok], W, rng, nboot, level=np.inf, q=q)
-        out.append(dict(q=name, draws=int(ok.sum()), mean=est[0], mean_se=se[0], sigma_dist=est[1], sigma_dist_se=se[1], quantile=est[3], quantile_se=se[3]))
+        h = d.stratum.to_numpy()[ok]
+        w = (W / np.bincount(h, minlength=len(W)))[h]
+        sh = lambda qs: oi_.shrunk_quantiles(v[ok], np.sqrt(var[ok]), w, qs)  # noqa: E731
+        out.append(dict(q=name, draws=int(ok.sum()), mean=est[0], mean_se=se[0], sigma_dist=est[1], sigma_dist_se=se[1], quantile=est[3], quantile_se=se[3],
+                        quantile_shrunk=sh([q])[0], q05=oi_.wquantile(v[ok], w, 0.05), q95=oi_.wquantile(v[ok], w, 0.95), q05_shrunk=sh([0.05])[0], q95_shrunk=sh([0.95])[0]))
     return pd.DataFrame(out)
 
 

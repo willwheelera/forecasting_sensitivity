@@ -1249,3 +1249,24 @@ def site_map(ax, xy, marks, group=None):
         ax.plot([x], [y], marker=m, color=c, ms=s, mec=INK, mew=0.9, ls="", zorder=3)
     ax.set_aspect(1 / np.cos(np.radians(np.median(xy[:, 1]))))
     ax.grid(color=GRID, lw=0.5)
+
+
+def quantile_fan(fig, ax, values, weights=None, color=C2, lo=0.01, hi=0.99, step=0.005, label="quantile of V over draws (%)"):
+    """Horizontal fan of the distribution of values (n,) (optional weights (n,)): slices between consecutive quantiles lo..hi
+    step `step`, opacity at level p proportional to the standard normal density at Phi^-1(p), exp(-z^2/2) (max 0.55), plus a
+    colorbar showing the shade against the quantile level. Returns the (lo, hi) quantile values."""
+    import matplotlib.colors as mcolors
+    import matplotlib.pyplot as plt
+    import scipy.stats
+    v = np.asarray(values, float); w = np.ones_like(v) if weights is None else np.asarray(weights, float)
+    i = np.argsort(v); c = (np.cumsum(w[i]) - w[i] / 2) / w.sum()
+    qs = np.arange(lo, hi + 1e-9, step); qv = np.interp(qs, c, v[i])
+    alpha = lambda p: 0.55 * np.exp(-0.5 * scipy.stats.norm.ppf(p) ** 2)
+    for a, b, pa, pb in zip(qv[:-1], qv[1:], qs[:-1], qs[1:]):
+        ax.axhspan(a, b, color=color, alpha=alpha((pa + pb) / 2), lw=0)
+    rgb = np.array(mcolors.to_rgb(color)); lev = np.linspace(lo, hi, 197)
+    sm = plt.cm.ScalarMappable(cmap=mcolors.ListedColormap([tuple(1 - alpha(p) * (1 - rgb)) for p in lev]),
+                               norm=mcolors.Normalize(100 * lo, 100 * hi))
+    cb = fig.colorbar(sm, ax=ax, shrink=0.8, ticks=[100 * lo, 25, 50, 75, 100 * hi])
+    cb.set_label(label); cb.outline.set_visible(False)
+    return qv[0], qv[-1]

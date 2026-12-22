@@ -39,7 +39,8 @@ Totals: test and tx_hourly 28 MB (18 and 19 files, no `inner`, `delta`, `pkl`), 
 ## Submit (from the repo root on the login node; `--dry-run` prints only)
 ```
 uv run python -m experiments.cluster.submit test          # 10 min; read results/slurm/vacc-test-<id>.out first
-uv run python -m experiments.cluster.submit tx_hourly     # 26 workers (about 2.5 GB each, 70 GB budget), walltime 4:37 (15 h at 4 workers x 4/26 x 2)
+uv run python -m experiments.cluster.submit tx_hourly     # 26 workers (about 2.5 GB each, 70 GB budget), walltime 28:55 (2001 draws x 34.7 s x 1.5, measured at 26 workers; 19 h)
+uv run python -m experiments.cluster.submit tx_hourly_resume  # continues a killed run with --resume; walltime = remaining draws x 34.7 s x 1.5 (1427 left: 20:37)
 uv run python -m experiments.cluster.submit tx_inner      # 38 workers (0.4 GB each), walltime 3:04 (14.6 h at 4 workers x 4/38 x 2)
 ```
 Measured locally (Texas, B 2, 4 workers): peak 1.2 GB for the largest process (hourly path and inner_buses). Each job is a full node (40 cpus, 80 GB).

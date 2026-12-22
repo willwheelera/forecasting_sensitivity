@@ -39,7 +39,7 @@ for ax, q, lab in zip(axes, names, ["E[λ]\n($/MWh)", "P(λ>c)", "E[(λ−c)+]\n
     total = np.sqrt(r.nested_sd**2 + r.Q0_se**2 * r.n0 / n)
     bound = float(re.search(r">([\d.]+)\)", q).group(1)) if q[0] == "T" else 0.0 if q[0] == "P" or "−" in q else None
     plots.samples_floor(ax, n, r.Q0, se0, r.nested_mean, se_nest, total,
-                        ["estimate at θ0 ± se", "estimate at θ0 ± sd with parameter uncertainty", "parameter-averaged mean ± se"], lower=bound, upper=1.0 if q[0] == "P" else None)
+                        ["estimate at θ0 ± standard error", "estimate at θ0 ± standard deviation\nwith parameter uncertainty", "parameter-averaged mean\n± standard error"], lower=bound, upper=1.0 if q[0] == "P" else None)
     top = np.fmax.reduce([r.Q0 + total, r.Q0 + se0, np.minimum(r.nested_mean + se_nest, 1.0 if q[0] == 'P' else np.inf)])
     bot = np.fmin.reduce([r.Q0 - total, r.Q0 - se0, np.maximum(r.nested_mean - se_nest, -np.inf if bound is None else bound)])
     lo, hi = (bot.min() if bound is None else max(bot.min(), bound)), top.max()

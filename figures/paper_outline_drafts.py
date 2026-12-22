@@ -67,7 +67,7 @@ def draft_regions():
     def gauss(mb, md, k):
         return np.exp(-(((X - mb) / (k * sb)) ** 2 + ((Y - md) / (k * sd)) ** 2) / 2)
     m1, m2 = gauss(0, 0, 1), gauss(BIAS[0] * sb, BIAS[1] * sd, SPREAD)
-    lab2 = f"shifted: bias ({BIAS[0]}, {BIAS[1]}) sd, spread x{SPREAD}"
+    lab2 = "shifted"
     for m, c, ls, lab in [(m1, C1, "--", "fitted"), (m2, C2, ":", lab2)]:
         ax.contour(xr, yr, m.T, levels=[np.exp(-2), np.exp(-0.5)], colors=c, linestyles=ls, linewidths=1.6)
         ax.plot([], [], c=c, ls=ls, lw=1.6, label=lab)
@@ -76,6 +76,10 @@ def draft_regions():
     ax.set(xlabel="load error at B (MW)", ylabel="load error at D (MW)")
     plots.price_colorbar(fig, ax, shrink=0.8)
     save(fig, "draft_regions")
+    # probability of the two highest price regions (LMP at B above $80: 84.08 and 119.87), grid sum of the Gaussian density
+    # (grid step 1 MW), renormalised over the plotted window; the untruncated Gaussian puts 0.9998 (fitted) and 0.984 (shifted) in the window
+    for nm, m in [("fitted", m1), ("shifted", m2)]:
+        print("share of LMP > 80 under %s: %.4f (window-renormalised), %.4f (untruncated Gaussian)" % (nm, m[price > 80].sum() / m.sum(), m[price > 80].sum() / (2 * np.pi * sb * sd * (SPREAD ** 2 if nm == "shifted" else 1))))
     print("forecast point: error (%.0f, %.0f) MW from the 320/260 MW point, i.e. B = %.0f, D = %.0f MW; bias %.1f, %.1f sd = (%.1f, %.1f) MW; spread x%.1f; sd B %.1f D %.1f MW"
           % (*CENTER, 320 + CENTER[0], 260 + CENTER[1], *BIAS, BIAS[0] * sb, BIAS[1] * sd, SPREAD, sb, sd))
 
@@ -116,20 +120,26 @@ def draft_years():
 
 # 3. sampling interval vs spread over parameter draws ---------------------------------------------------
 def draft_floor():
-    md = open(R + "ny_nested/outer_is/strata_IS_R300top.md").read()
-    EV, SIG = [float(x) for x in re.search(r"\| 3100 \| \d+ \| ([\d.]+) \+- [\d.]+ .*?\| ([\d.]+) \+- [\d.]+ ", md).groups()]
-    nstar = VAR1 / SIG**2
-    n = np.linspace(1, 600, 600)
-    half = np.sqrt(VAR1 / n)
+    # V = rev2 / 2 at NY bus 1486 (column V_0, se_rev2_0 / 2)
+    d = pd.read_parquet(R + "joint_hours/ny_is_battery_hourly_prod_scarcity_iso/draws.parquet")
+    d0, dd = d[d.theta == 0].iloc[0], d[d.theta > 0]
+    V0, se0 = d0.V_0, d0.se_rev2_0 / 2
+    # plain iid sd of one block's V at theta0: 3600 plain blocks (seed 20262100, stream [seed, 52, 0], hourly operating points, mean 76.27 +- 2.60, consistent with the IS 75.50 +- 0.89)
+    sd1 = 156.27
+    EV = dd.V_0.mean()
+    SIG = np.sqrt(dd.V_0.var(ddof=1) - ((dd.se_rev2_0 / 2) ** 2).mean())
+    nstar = sd1**2 / SIG**2
+    n = np.linspace(1, 200, 400)
+    half = sd1 / np.sqrt(n)
     fig, ax = new_fig(figsize=(3.3, 2.3), layout="constrained")
     ax.fill_between(n, V0 - half, V0 + half, color=C1, alpha=0.35, lw=0, label="fitted parameters, ±1 se")
-    ax.fill_between([0, 600], EV - SIG, EV + SIG, color=C2, alpha=0.25, lw=0, label="over parameter draws, ±1 sd")
+    ax.fill_between([0, 200], EV - SIG, EV + SIG, color=C2, alpha=0.25, lw=0, label="over parameter draws, ±1 sd")
     ax.axhline(V0, color=C1, lw=1.0); ax.axhline(EV, color=C2, lw=1.0)
-    ax.axvline(nstar, color=INK, ls=":", lw=0.8, label=f"n* = {nstar:.0f}")
-    ax.set(xlim=(0, 600), ylim=(0, 90), xlabel="samples n", ylabel="battery value V ($/MWh)")
+    ax.axvline(nstar, color=INK, ls=":", lw=0.8, label="equal se and sd")
+    ax.set(xlim=(0, 200), ylim=(0, 160), xlabel="samples n", ylabel="battery value V ($/MWh)")
     ax.grid(color=GRID, lw=0.5); ax.legend(frameon=False, fontsize=6.5, loc="upper right")
     save(fig, "draft_floor")
-    print("floor: V0 %.2f (pre-cap), E[V] %.2f, sigma_dist %.2f, sd1 %.1f, n* = %.2f (script constant NSTAR %d)" % (V0, EV, SIG, np.sqrt(VAR1), nstar, NSTAR))
+    print("floor: V0 %.2f +- %.2f (IS, n_blocks %d), plain per-sample sd %.1f, E[V] %.2f, sigma_dist %.2f, n* = %.1f" % (V0, se0, d0.n_blocks, sd1, EV, SIG, nstar))
 
 
 # 4. n* table, all statistics ---------------------------------------------------------------------------
@@ -143,7 +153,9 @@ def table(path):
     return rows
 
 
-SPEC = {"Texas": R + "texas2k_nested/mixbus_T_B2000", "New York (pre-cap)": R + "ny_nested/nested_all_T_corr3"}
+SPEC = {"New York": R + "ny_nested/strata_A_ml_inner_tracker_scarcity_iso",
+        "Texas": R + "texas2k_nested/strata_A_ml_inner_tracker_scarcity_iso_fs6000"}
+BUSES = {"New York": ["1486", "1493"], "Texas": ["7049", "7293"]}
 _rows = {}
 
 
@@ -156,7 +168,7 @@ def rows_of(name):
 def stats_for(name):
     """[(label, q name)] for the first two buses and P(shed)."""
     t = list(rows_of(name))
-    buses = [m.group(1) for s in t if (m := re.fullmatch(r"E\[λ(\d+)\]", s))][:2]
+    buses = BUSES.get(name) or [m.group(1) for s in t if (m := re.fullmatch(r"E\[λ(\d+)\]", s))][:2]
     out = []
     for kind, pat in [("E[λ]", r"E\[λ{b}\]"), ("P(λ>c)", r"P\(λ{b}>.*\)"), ("E[(λ-c)+]", r"E\[\(λ{b}−.*\)\+\]")]:
         for b in buses:
@@ -200,42 +212,20 @@ def exact_threshold(lam, c_round, q0):
 
 
 def nstar_table():
-    """Print the LaTeX rows of tab:prop_nstar: n* = sd1^2 / sigma_nested^2 +- se, se(n*) = 2 n* se(sigma)/sigma.
-    sd1 = single-sample sd at theta0 from samples.parquet (n = 1e5); sigma_nested, se from the 'variant all' table."""
-    grids = [("New York", R + "ny_nested/nested_all_T_corr3", np.inf, ["1486", "1493"]),
-             ("Texas", R + "texas2k_nested/mixbus_T_B2000", 5000.0, ["7293", "7049", "7337", "6320"])]
+    """Print the LaTeX rows of tab:prop_nstar: n* (b) = sd1^2 / sigma_nested^2 with its 5-95% interval, read from nstar.parquet of the scarcity_iso runs
+    (experiments/nstar_grids.py: sd1 from the theta0 samples capped at VOLL, sigma_nested from the stratified nested draws, jackknife T)."""
+    grids = [("New York", "nstar_ny_strata_A_ml_inner_tracker_scarcity_iso", ["1486", "1493", "651", "818"]),
+             ("Texas", "nstar_texas2k_strata_A_ml_inner_tracker_scarcity_iso_fs6000", ["7049", "7293", "7337", "6320"])]
     lines = []
-    for grid, path, cap, buses in grids:
-        nt = nested_table(path + "/summary.md")
-        d = pd.read_parquet(path + "/samples.parquet")
-        res = {}
-        def n_star(key, x):
-            q0, q0se, sd, sdse = nt[key]
-            sd1 = x.std(ddof=1)
-            check = abs(sd1 - q0se * np.sqrt(len(x))) / sd1
-            ns = sd1**2 / sd**2
-            res[key] = (ns, 2 * ns * sdse / sd)
-            print(f"{grid} {key}: Q0 {q0:.4g} (sample mean {x.mean():.4g}), sd1 {sd1:.4g} vs se*sqrt(n) {q0se * np.sqrt(len(x)):.4g} (rel diff {check:.1%}), nested sd {sd:.4g} +- {sdse:.2g}, n* {ns:.4g} +- {res[key][1]:.2g}")
-            assert check < 0.05   # the summary rounds se to 2 significant figures
-        n_star("P(shed)", (d.shed_mw > 0).to_numpy(float))
-        cells = {}
-        for b in buses:
-            lam = np.minimum(d[f"lmp_{b}"].to_numpy(), cap)
-            kE = f"E[λ{b}]"
-            kP = next(k for k in nt if re.fullmatch(rf"P\(λ{b}>.*\)", k))
-            c_round = re.search(r">([\d.]+)\)", kP).group(1)
-            c = exact_threshold(lam, float(c_round), nt[kP][0])
-            kX = next(k for k in nt if re.fullmatch(rf"E\[\(λ{b}−.*\)\+\]", k))
-            n_star(kE, lam); n_star(kP, (lam > c).astype(float)); n_star(kX, np.maximum(lam - c, 0))
-            cells[b] = (c_round, kE, kP, kX)
-        def f(key):
-            ns, se = res[key]
-            d_ = 2 - 1 - int(np.floor(np.log10(se)))
-            return f"{round(ns, d_):.{max(d_, 0)}f} $\\pm$ {round(se, d_):.{max(d_, 0)}f}"
+    for grid, run, buses in grids:
+        t = pd.read_parquet(R + run + "/nstar.parquet").set_index("quantity")
+        f = lambda q: f"{t.nstar_b[q]:.3g} [{t.nstar_b_q05[q]:.3g}, {t.nstar_b_q95[q]:.3g}]"  # noqa: E731
         for i, b in enumerate(buses):
-            c_round, kE, kP, kX = cells[b]
-            last = f("P(shed)") if i == 0 else ""
-            lines.append(f"{grid if i == 0 else ''} & {b} & {c_round} & {f(kE)} & {f(kP)} & {f(kX)} & {last} \\\\")
+            kP = next(k for k in t.index if re.fullmatch(rf"P\(λ{b}>.*\)", k))
+            c = re.search(r">([\d.]+)\)", kP).group(1)
+            kX = next(k for k in t.index if re.fullmatch(rf"E\[\(λ{b}−.*\)\+\]", k))
+            kT = next(k for k in t.index if re.fullmatch(rf"T\(λ{b}>.*\)", k))
+            lines.append(f"{grid if i == 0 else ''} & {b} & {c} & {f(f'E[λ{b}]')} & {f(kP)} & {f(kX)} & {f(kT)} & {f('P(shed)') if b in ('1486', '7293') else ''} \\\\")
         lines.append("\\midrule" if grid == "New York" else "")
     print("\n".join(l for l in lines if l))
 
@@ -257,56 +247,59 @@ def draft_budget2():
                 ax.barh(i, xv, left=left, color=COLS[j], edgecolor="white", lw=0.4, label=GR[j] if i == 0 else None); left += xv
         ax.set(yticks=range(len(sel)), yticklabels=[l.replace("\n", " ") for l, _ in sel], xlim=(0, 1), title=name,
                xlabel="share of $B^2$"); ax.invert_yaxis()
+        print("budget", name, [(l.replace("\n", " "), {g: round(float(x), 3) for g, x in zip(GR, np.array([b2(rows_of(name)[qn][COL[g]]) for g in GR]) / sum(b2(rows_of(name)[qn][COL[g]]) for g in GR))}) for l, qn in sel])
     axes[1].legend(ncol=3, fontsize=6, frameon=False, loc="upper center", bbox_to_anchor=(-0.3, -0.25))
     save(fig, "draft_budget2")
 
 
-# 6. battery decision: gains -------------------------------------------------------------------------
+# 6. battery decision: gains (NY hourly production run) --------------------------------------------------
+HOURLY = R + "joint_hours/ny_is_battery_hourly_prod_scarcity_iso/"
+
+
+def hourly_V(j=0):
+    """V_j = rev2_j / 2 ($/MWh) of the NY hourly run: (V0, se0, V draws (n,), inner se per draw (n,))."""
+    d = pd.read_parquet(HOURLY + "draws.parquet")
+    d0, dd = d[d.theta == 0].iloc[0], d[d.theta > 0]
+    return d0[f"V_{j}"], d0[f"se_rev2_{j}"] / 2, dd[f"V_{j}"].to_numpy(), (dd[f"se_rev2_{j}"] / 2).to_numpy()
+
+
 def draft_battery2():
-    V, w = strata_draws()
-    EV = np.sum(w * V) / w.sum()
-    lo, hi = wquantile(V, w, [0.01, 0.99])
-    EVse = 0.21   # strata_IS_R300top.md
+    from lmpsens import nested
+    V0, V0SE, V, se = hourly_V(0)
+    EV, EVse = V.mean(), V.std(ddof=1) / np.sqrt(len(V))
+    sig = nested.nested_variance(V[:, None], (se ** 2)[:, None], 1)[2:]
     fig, ax = new_fig(figsize=(3.6, 3.0), layout="constrained")
-    K = np.array([25, 60])
-    # fan: slices between consecutive quantiles 1%, 1.5%, ..., 99%; opacity at quantile level p follows the
-    # standard normal density at the same level, phi(Phi^-1(p)) / phi(0) = exp(-z^2/2), e.g. e^-1/2 at 15.9% and 84.1%
-    qs = np.arange(0.01, 0.9901, 0.005); qv = wquantile(V, w, qs)
-    def fan_alpha(p):
-        return 0.55 * np.exp(-0.5 * scipy.stats.norm.ppf(p) ** 2)
-    for a, b, pa, pb in zip(qv[:-1], qv[1:], qs[:-1], qs[1:]):
-        ax.axhspan(a, b, color=C2, alpha=fan_alpha((pa + pb) / 2), lw=0)
-    # colorbar for the fan: the shading colour (C2 at fan_alpha over white) as a function of the quantile level
-    rgb = np.array(matplotlib.colors.to_rgb(C2)); lev = np.linspace(0.01, 0.99, 197)
-    cols = [tuple(1 - a * (1 - rgb)) for a in fan_alpha(lev)]
-    sm = plt.cm.ScalarMappable(cmap=matplotlib.colors.ListedColormap(cols), norm=matplotlib.colors.Normalize(1, 99))
-    cb = fig.colorbar(sm, ax=ax, shrink=0.8, ticks=[1, 25, 50, 75, 99])
-    cb.set_label("quantile of V over draws (%)"); cb.outline.set_visible(False)
+    K = np.array([40, 165])
+    lo, hi = plots.quantile_fan(fig, ax, V)
     b1 = ax.fill_between(K, V0 - V0SE, V0 + V0SE, color=C1, alpha=0.35, lw=0)
     l1 = ax.axhline(V0, color=C1, lw=1.6)
     b2 = ax.fill_between(K, EV - EVse, EV + EVse, color=C2, alpha=0.4, lw=0)
     l2 = ax.axhline(EV, color=C2, lw=1.6)
     l3, = ax.plot(K, K, color=INK, lw=1.2)
-    ax.set(xlim=(25, 60), ylim=(25, 60), xlabel="fixed payment K ($/MWh)", ylabel="gain ($/MWh)")
-    ax.legend([(b1, l1), (b2, l2), l3],
-              ["keeping, fitted parameters (shade: ±1 se Monte Carlo error)", "keeping, mean over parameter draws (same)", "selling at K"],
+    ax.set(xlim=tuple(K), ylim=tuple(K), xlabel="fixed payment K ($/MWh)", ylabel="gain ($/MWh)")
+    ax.legend([(b1, l1), (b2, l2), l3], ["keeping, fitted parameters", "keeping, mean over parameter draws", "selling at K"],
               frameon=False, fontsize=6.2, loc="upper center", bbox_to_anchor=(0.5, -0.18))
     save(fig, "draft_battery2")
-    print("battery2: V0 %.2f +- %.2f (±1 se band), E[V] %.2f (weighted; run md 44.66 +- 0.21), weighted 1%% and 99%% quantiles of V %.2f to %.2f" % (V0, V0SE, EV, lo, hi))
+    q = np.quantile(V, [0.01, 0.5, 0.99])
+    print("battery2 (NY bus 1486, %s): V0 %.2f +- %.2f, E[V] %.2f +- %.2f over %d draws, quantiles 1%%/50%%/99%% of V over draws %.2f / %.2f / %.2f, "
+          "net between-draw sd %.2f +- %.2f, raw sd %.2f, median inner se %.2f" % (HOURLY, V0, V0SE, EV, EVse, len(V), *q, sig[0][0], sig[1][0], V.std(ddof=1), np.median(se)))
 
 
 # 7. battery decision: reversal over K -----------------------------------------------------------------
 def draft_reversal():
-    d = pd.read_parquet(R + "ny_nested/outer_is/reversal.parquet")
-    v0 = 39.78   # capped V at the fitted parameters, strata_IS_R300top.md
-    fig, ax = new_fig(figsize=(3.6, 2.6), layout="constrained")
-    ax.fill_between(d.K, d.corr_keep - d.corr_keep_se, d.corr_keep + d.corr_keep_se, color=C1, alpha=0.35, lw=0)
-    l1, = ax.plot(d.K, d.corr_keep, color=C1, lw=1.6)
-    l2, = ax.step([d.K.min(), v0, d.K.max()], [1, 0, 0], where="post", color=INK, lw=1.2)
-    ax.set(xlim=(d.K.min(), d.K.max()), ylim=(0, 1.02), xlabel="fixed payment K ($/MWh)", ylabel="share of parameter draws")
-    ax.legend([l1, l2], ["draws for which keeping pays more (shade: ±1 se)", "fitted parameters: keep (1) or accept K (0)"],
-              frameon=False, fontsize=6.2, loc="upper center", bbox_to_anchor=(0.5, -0.2))
+    """Share of parameter draws whose hold-or-commit choice differs from the choice at theta0, against K / V0 (NY bus 1486 only;
+    the TX panels are to be added when the cluster runs are back)."""
+    c = pd.read_parquet(HOURLY + "reversal_curve_0.parquet")
+    V0, _, V, _ = hourly_V(0)
+    chk = __import__("lmpsens.joint_hours", fromlist=["x"]).reversal_share(V, V0, c.K.to_numpy())
+    assert np.allclose(chk, c.share), "stored curve differs from the draws"
+    fig, ax = new_fig(figsize=(3.3, 2.4), layout="constrained")
+    plots.band_series(ax, c.K_over_V0, c.share, c.se)
+    ax.set(ylim=(0, 0.6), xlabel="K / V0", ylabel="share of draws, choice reversed", title="New York, bus 1486")
+    ax.grid(color=GRID, lw=0.5)
     save(fig, "draft_reversal")
+    print("reversal NY bus 1486 (V0 %.2f, %d draws):" % (V0, len(V)), ", ".join("K/V0 %.2f: %.4f +- %.4f" % (r.K_over_V0, r.share, r.se) for r in c.itertuples() if r.K_over_V0 in (0.6, 0.8, 1.0, 1.2, 1.5)))
+
 
 # 8. nested intervals and B against nested sd (strata_A_ml, NY and TX) -----------------------------------
 TYPES = [("E[λ]", "E"), ("E[(λ−c)+]", "E+"), ("P(λ>c)", "P"), ("T", "T"), ("P(shed)", "Ps")]
@@ -447,6 +440,7 @@ def nested_interval_nonfirst(g):
     """Dict stat -> (Q0, q05, q95, mean) of the nested parameter draws at a price bus other than the first (VOLL cap), from the saved per-draw means of the
     stratified nested run (nested.parquet; same shrink and weights as moderate_cap_stats.summarize)."""
     from experiments import moderate_cap_stats as mc
+    from lmpsens import nested as lnest
     d = R + "texas2k_nested/strata_A_ml_inner_tracker_scarcity_iso_fs6000/"
     nd, et = pd.read_parquet(d + "nested.parquet"), pd.read_parquet(d + "error_table.parquet").set_index("q")
     strat = nd[["draw", "stratum"]].drop_duplicates().set_index("draw").stratum
@@ -456,6 +450,9 @@ def nested_interval_nonfirst(g):
     out = {}
     for k, q in names.items():
         x = nd[nd.q == q].assign(Q0=et.loc[q, "Q0"], stratum=lambda t: t.draw.map(strat))
+        if k == "T":  # jackknife-corrected T_jk and its inner variance v_jk (as the tables), s2 = v_jk with R = 1; NaN draws dropped
+            Tc, vc = lnest.tail_corrected(x)
+            x = x.assign(Qbar=Tc, s2=vc, R=1).dropna(subset=["Qbar"])
         r = mc.summarize(x)
         out[k] = (r.Q0, r.q05, r.q95, r["mean"])
     return out

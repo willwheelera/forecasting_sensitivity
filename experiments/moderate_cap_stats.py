@@ -12,9 +12,11 @@ import pandas as pd
 from experiments import cap_sweep as cs
 from experiments import grid_cases as gc
 from experiments import nested as nst
+from lmpsens import nested as lnest
 
 TAGS = {"ny": "strata_A_ml_inner_tracker_scarcity_iso", "texas2k": "strata_A_ml_inner_tracker_scarcity_iso_fs6000"}
 MODERATE = {"ny": 1000.0, "texas2k": 1000.0}
+JK = 10  # inner-sample groups of the jackknife of T (as nested --jk-groups)
 NAMES = ["E", "P", "E+", "T*", "Ps", "Tl"]  # T* = E[lam 1{lam > c}] (numerator of T; T = T* / P); Tl = (x - T0) 1{x > c} / P0, whose IS mean has the linearised inner variance of T (centred at 0)
 
 
@@ -52,6 +54,10 @@ def per_draw(case, tag, caps, xs, bus=None):
             qb, s2 = nst.is_mean_var(F, W, Q0, R[:, None], strat)
             for k, n in enumerate(NAMES):
                 rows.append(pd.DataFrame(dict(cap=cap, stat=n, draw=draws, Qbar=qb[:, k], s2=s2[:, k], R=R, Q0=Q0[k])))
+            # k-group jackknife of T = sum w lam 1 / sum w 1 (lmpsens.nested.jackknife_tail, as the tables); NaN draws (no exceeder in some leave-one-out set) dropped
+            gS = lnest.group_tail_sums(W, np.minimum(lmp, cap)[..., None], c, strat, JK)
+            _, tjk, vjk = lnest.jackknife_tail(*gS)
+            rows.append(pd.DataFrame(dict(cap=cap, stat="Tjk", draw=draws, Qbar=tjk[:, 0], s2=vjk[:, 0] * R, R=R, Q0=Q0[3] / Q0[1])))
     voll = max(caps)
     Q0x = np.array([(np.minimum(th_l, voll) > x).mean() for x in xs])
     for draws, lmp, W, strat in run["groups"]:
@@ -85,16 +91,13 @@ def summarize(g):
 
 
 def interval_table(draws):
-    """Rows (cap, stat) in E, P, E+, T, Ps of summarize; T = T* / P per draw (draws with P = 0 dropped), Q0 of T the ratio of the Q0 of T* and P.
-    Input: moderate_cap_draws.parquet frame."""
+    """Rows (cap, stat) in E, P, E+, T, Ps of summarize; T = the k-group jackknife T_jk of the ratio T* / P per draw (rows Tjk, variance v_jk; draws with
+    NaN T_jk dropped), Q0 of T the ratio of the Q0 of T* and P. Same estimator as the T tables. Input: moderate_cap_draws.parquet frame."""
     out = {}
     for cap, d in draws.groupby("cap"):
         for k in ["E", "P", "E+", "Ps"]:
             out[(cap, k)] = summarize(d[d.stat == k])
-        ts, p = d[d.stat == "T*"].set_index("draw"), d[d.stat == "P"].set_index("draw")
-        tl = d[d.stat == "Tl"].set_index("draw")
-        t = ts.assign(Qbar=ts.Qbar / p.Qbar.where(p.Qbar > 0), Q0=ts.Q0 / p.Q0, s2=tl.s2).dropna(subset=["Qbar"]).reset_index()
-        out[(cap, "T")] = summarize(t)
+        out[(cap, "T")] = summarize(d[d.stat == "Tjk"].dropna(subset=["Qbar"]))
     return pd.DataFrame(out).T.rename_axis(["cap", "stat"]).reset_index()
 
 

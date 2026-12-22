@@ -8,6 +8,7 @@ Edit the settings, then run it.  Each job is one `sbatch` of experiments/cluster
     test         10 min: gurobipy and Gurobi versions, a tiny LP, then experiments.joint_hours
                  --case texas2k --midday --method is at B 2 with tiny R.  Run this first.
     tx_hourly    Texas hourly battery production run (experiments.joint_hours).
+    tx_hourly_resume  the same with --resume (continues draws.parquet on the cluster).
     tx_inner     Texas inner prices at every price bus (experiments.inner_buses).
 
 Each job's input files are listed in INPUTS and checked before anything is submitted.
@@ -18,11 +19,13 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pandas as pd
+
 ROOT = Path(__file__).resolve().parents[2]
 
 # ----------------------------------------------------------------- settings
 
-JOBS = ["test"]            # any of test, tx_hourly, tx_inner; start with "test"
+JOBS = ["test"]            # any of test, tx_hourly, tx_hourly_resume, tx_inner; start with "test"
 DRY_RUN = False            # True prints the sbatch commands instead of submitting
 PARTITION = "general"
 NODE_CPUS = 40             # cores per node
@@ -35,7 +38,9 @@ MARGIN = 2.0               # walltime = local estimate scaled to the workers x M
 # worker and 4 GB for the main process.
 HOURLY_WORKER_GB, HOURLY_MAIN_GB = 2.5, 4.0
 HOURLY_WORKERS = min(NODE_CPUS - 2, int((MEM_BUDGET_GB - HOURLY_MAIN_GB) // HOURLY_WORKER_GB))
-HOURLY_LOCAL_H, HOURLY_LOCAL_WORKERS = 18.5, 4      # notes/job_queue.md
+HOURLY_B = 2000                                     # theta draws besides theta0: B + 1 rows
+HOURLY_S_PER_DRAW, HOURLY_MARGIN = 34.7, 1.5        # measured on the cluster (26 workers, job 7351028: 19898 s for 573 draws)
+HOURLY_OUT = "results/joint_hours/texas2k_is_battery_hourly_prod_scarcity_iso_fs6000/draws.parquet"
 
 # inner_buses: about 0.4 GB per worker plus 1.2 GB main (notes/job_queue.md).
 INNER_WORKERS = NODE_CPUS - 2
@@ -76,6 +81,7 @@ INNER_INPUTS = [p for p in TX_COMMON if not p.startswith(("data/ercot", "data/ER
 INPUTS = {
     "test": TX_COMMON,
     "tx_hourly": TX_COMMON,
+    "tx_hourly_resume": TX_COMMON,
     "tx_inner": INNER_INPUTS,
 }
 
@@ -83,6 +89,13 @@ INPUTS = {
 def hours_to_walltime(local_h, local_workers, workers):
     """Slurm walltime 'H:MM:SS': local estimate (h) scaled by local_workers / workers, times MARGIN, capped at WALL_CAP_H."""
     h = min(local_h * local_workers / workers * MARGIN, WALL_CAP_H)
+    s = int(round(h * 3600))
+    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}"
+
+
+def hourly_walltime(done):
+    """Slurm walltime 'H:MM:SS' of tx_hourly with `done` of the HOURLY_B + 1 draws finished: remaining draws x HOURLY_S_PER_DRAW x HOURLY_MARGIN, capped at WALL_CAP_H."""
+    h = min((HOURLY_B + 1 - done) * HOURLY_S_PER_DRAW * HOURLY_MARGIN / 3600, WALL_CAP_H)
     s = int(round(h * 3600))
     return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}"
 
@@ -116,12 +129,14 @@ def submit(job):
         sbatch("vacc-test", "experiments.cluster.licence_check", "texas2k", "0:10:00", 8,
                ["--method", "is", "--midday", "--B", "2", "--R", "4", "--r-mid", "2", "--alpha", "0.5",
                 "--workers", "8", "--seed", "1", "--tag", "cluster_test", *TX_FLAGS])
-    elif job == "tx_hourly":
-        wt = hours_to_walltime(HOURLY_LOCAL_H, HOURLY_LOCAL_WORKERS, HOURLY_WORKERS)
-        print(f"  {HOURLY_WORKERS} workers, walltime {wt}")
+    elif job in ("tx_hourly", "tx_hourly_resume"):
+        resume = job == "tx_hourly_resume"
+        done = len(pd.read_parquet(ROOT / HOURLY_OUT)) if resume else 0
+        wt = hourly_walltime(done)
+        print(f"  {HOURLY_WORKERS} workers, {done} draws done, walltime {wt}")
         sbatch("jh-tx-hourly", "experiments.joint_hours", "texas2k", wt, NODE_CPUS,
-               [*TX_FLAGS, "--method", "is", "--midday", "--B", "2000", "--R", "200", "--r-mid", "60", "--alpha", "0.5",
-                "--workers", str(HOURLY_WORKERS), "--seed", "20262150", "--tag", "hourly_prod"])
+               [*TX_FLAGS, "--method", "is", "--midday", "--B", str(HOURLY_B), "--R", "200", "--r-mid", "60", "--alpha", "0.5",
+                "--workers", str(HOURLY_WORKERS), "--seed", "20262150", "--tag", "hourly_prod", *(["--resume"] if resume else [])])
     elif job == "tx_inner":
         wt = hours_to_walltime(INNER_LOCAL_H, INNER_LOCAL_WORKERS, INNER_WORKERS)
         print(f"  {INNER_WORKERS} workers, walltime {wt}")

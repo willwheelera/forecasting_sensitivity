@@ -30,6 +30,8 @@ Evening and afternoon blocks are independent given theta (two blocks, not one 6-
 within-draw dependence does not enter. theta0 uses --r0-mult times more blocks (evening R and afternoon r-mid) for the reference choices.
 Rules: battery_extra. Pair choice = pair of evening hours with the largest expected price sum; hold value V = rev / 2 (2 MWh rule) per MWh."""
 import argparse
+import hashlib
+import json
 import time
 from pathlib import Path
 
@@ -164,6 +166,15 @@ def summarize_battery(r, grid=None, seed=0, n_boot=2000):
     return res
 
 
+def theta_hash(th, th_mid=None):
+    """sha1 hex of the theta draws (every ndarray value of the dicts th and th_mid, sorted by key); identifies the draws of a run."""
+    h = hashlib.sha1()
+    for dd in (th, th_mid or {}):
+        for k_ in sorted(k for k, v in dd.items() if isinstance(v, np.ndarray)):
+            h.update(k_.encode() + np.ascontiguousarray(dd[k_]).tobytes())
+    return h.hexdigest()
+
+
 def thresholds(a, spec, net, buses):
     """c0 (L,) = 0.9 and spike (L,) = 0.99 quantile of the capped prices of the centre run of the price model (theta0 samples)."""
     d = pd.read_parquet(ROOT / "results" / f"{a.case}_nested" / gc.centre_tag(a.scarcity or None, a.fast_start_mw) / "samples.parquet")
@@ -190,6 +201,7 @@ def main(argv=None):
     ap.add_argument("--coupling", type=float, default=0.8, help="--midday: midday latent = coupling evening latent + sqrt(1 - coupling^2) independent")
     ap.add_argument("--workers", type=int, default=1)
     ap.add_argument("--tag", default="")
+    ap.add_argument("--resume", action="store_true", help="continue a killed run: keep the rows of draws.parquet, check seed, settings and theta against meta.json, run the remaining draws")
     gc.add_price_model_args(ap)
     a = ap.parse_args(argv)
     spec = gc.CASES[a.case]
@@ -276,7 +288,22 @@ def main(argv=None):
     d = out / f"{a.case}_{a.method}{'_battery' if a.midday else ''}{'_' + gc.tagged(a.tag, scarcity, fs) if gc.tagged(a.tag, scarcity, fs) else ''}"
     d.mkdir(parents=True, exist_ok=True)
     rows, t0, T = [], time.perf_counter(), 0.0
-    for i in range(a.B + 1):  # i = 0: theta0; draw i - 1 of th otherwise
+    meta = dict(seed=seed, theta_hash=theta_hash(th, th_mid if a.midday else None),
+                settings={k_: v for k_, v in vars(a).items() if k_ not in ("workers", "resume", "B")})
+    if a.resume:
+        rows = pd.read_parquet(d / "draws.parquet").to_dict("records")
+        assert [rw["theta"] for rw in rows] == list(range(len(rows))) and len(rows) <= a.B + 1, "draws.parquet is not a prefix of this run"
+        if (d / "meta.json").is_file():
+            old = json.loads((d / "meta.json").read_text())
+            assert old == meta, f"meta.json differs from this invocation:\n{old}\n{meta}"
+        else:  # runs from before meta.json: theta cannot be checked
+            print("warning: no meta.json, seed, settings and theta of the existing rows are not verified", flush=True)
+        if a.midday and rows:
+            p0 = np.array([rows[0][f"pair_{j}"] for j in range(len(cols))])
+        print(f"resume: {len(rows)} of {a.B + 1} draws done", flush=True)
+    (d / "meta.json").write_text(json.dumps(meta, default=str))
+    k0 = len(rows)
+    for i in range(k0, a.B + 1):  # i = 0: theta0; draw i - 1 of th otherwise
         if i == 0:
             mi, mod, tab = m, mod0, tab0
         else:
@@ -309,7 +336,7 @@ def main(argv=None):
         rows.append(row)
         pd.DataFrame(rows).to_parquet(d / "draws.parquet")
         el = time.perf_counter() - t0
-        print(f"draw {i + 1}/{a.B + 1}: {len(x) * H + (nm * len(HOURS_M) if a.midday else 0)} solves, {t:.1f} s, elapsed {el:.0f} s, ETA {el / (i + 1) * (a.B - i):.0f} s", flush=True)
+        print(f"draw {i + 1}/{a.B + 1}: {len(x) * H + (nm * len(HOURS_M) if a.midday else 0)} solves, {t:.1f} s, elapsed {el:.0f} s, ETA {el / (i + 1 - k0) * (a.B - i):.0f} s", flush=True)
     r = pd.DataFrame(rows)
     n_setup = prop["n_scan"] + prop["n_pilot"] if a.method == "is" else 0
     n_solves = int(r.n_blocks.sum() * H + (r.n_mid.sum() * len(HOURS_M) if a.midday else 0)) + n_setup

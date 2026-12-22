@@ -437,3 +437,43 @@ User positions on what the paper should be (12-15), kept for the record:
 ## 2026-12-21: Cluster setup (user)
 - Repo reaches the cluster by git; outputs come back by rsync; gitignored inputs (data/*.parquet, data/UW_PERFORM_NY/, needed results parquet, hourly CF file) are rsynced up once (user agreed). data/ERCOT_history/ (13 GB) stays local.
 - Cluster files live in experiments/cluster/ (vacc.slurm adapted, submit.py from the user's template, README with setup, rsync and submit commands). The template and vacc.slurm move out of lmpsens/ and the repo root.
+
+## 2026-12-21: Commit for the cluster
+- Full suite 641 passed (12.9 min). Committed 14bfdcc to main and pushed to origin; PDFs untracked, run markers and caches ignored. Cluster can now git pull; next is the rsync of inputs and `submit.py test` (experiments/cluster/README.md).
+
+## 2026-12-21: Battery examples: operating vs planning (user)
+- User: an operating decision can't depend on what the battery is worth; value examples (4h vs 2h, revenue) are project-planning factors. No wear-cost example (user not comfortable with it).
+- Operating example = commit the evening energy day-ahead at a known price K vs hold it for real time (threshold sale, expected revenue V). Splitting the battery is the same per-MWh choice; price-dependent day-ahead offers are close to the threshold rule (user). Model keeps K known at decision time.
+- Including distribution uncertainty = averaging over plausible distributions: V rises (B=20 small run: NY 75.5 -> 81.2, TX7049 37.9 -> 42.8, TX7293 182.8 -> 189.7 $/MWh), so K in that window flips commit -> hold; the fitted-distribution choice is wrong in 9-19% of draws (evening runs).
+- Choice of hours (best pair) is the robust contrast: hour order is set by load/solar shape; loss from the fitted pair ~0 NY, ~2 TX7049, ~5 TX7293 $/MWh.
+- Check used: share of the 20 draws within 0.5/1/1.5/2 se of the fitted value vs 38/68/87/95% (user's suggestion); values far outside noise for price, spike prob, revenue.
+
+## 2026-12-21: Hourly battery design choices (user)
+- Approved: NY keeps the case file's committed units, wind and solar every hour; IS design tuned once at the evening state and reused for hours 16-19.
+- Error size: user accepts load-proportional spread only if the data show it. Check (zone error sd by hour vs mean forecast load, same data subsets as zone_load_ratio): evening hours 16-19 match within about 5% (load-weighted observed/model 1.02-1.03 at 16-17, 1.00 at 18, 0.95-0.96 at 19). Charging hours 10-11 relative to the 12-15 fit: load-proportional overstates the sd, observed/model NY 0.88/0.93, TX 0.77/0.83 (zones 0.62-1.27).
+- Decision (dominates, zero cost): scale each zone's error sd at hour h by the observed zone sd ratio sd_h / sd_block (block = the fitted cell, 16-19 or 12-15), not by the load ratio. Load itself still scales by the load ratio.
+- REVISED same day (user): keep load-proportional error spread for every hour, for consistency, since it matches the evening data within about 5%. The observed-ratio change is dropped; the charging-hour overstatement (NY ~10%, TX ~20%) is a known, small approximation.
+
+## 2026-12-21: Outline small decisions (Claude)
+- l.590 "possible proposition" (n >= Var(λ)/σ_dist² to detect the mean offset from realised prices): dropped as a proposition. It is se = sd/√n for an average of independent prices, already stated in the sentence above it; a proposition would add nothing.
+- Family scope (l.1410): the family runs already saved prices at all four buses per grid, so the other buses are checked at no cost (results/outline_fill_1221/family_scope.md); the figure keeps the example buses and one sentence gives the range over all buses.
+
+## 2026-12-21: Price spread in the Effect bullet (user)
+- User: add commentary on how distribution uncertainty changes the price spread to the Effect bullet.
+- Numbers (results/outline_fill_1219/summary.md sec. 1): hourly price sd at theta0 vs root of the price variance averaged over draws: TX 7049 65.6 -> 143.0 +- 2.4; TX 7293 74.2 -> 153.6 +- 2.4; NY 1486 130.0 -> 142.2 +- 0.7 $/MWh.
+
+## 2026-12-21: Main point of the paper (user)
+- The main point is general: distribution (parameter) uncertainty changes the estimated sd and even the mean of output price statistics. Battery operating decisions are the context for the examples, not the claim itself.
+
+## 2026-12-21: Outline audit fixes (decided, user asked for a full consistency check)
+- Audits: notes/outline_audit_2026-12-21.md (provenance), notes/outline_methods_audit_2026-12-21.md (definitions).
+- Fixes taken without asking (each the only consistent option): T bars and intervals use the jackknife-corrected T as the tables do; table 5–95% columns use the shrunk draws as the text says; nstar_table points at the scarcity_iso sources; stale figures (draft_regions, draft_years, draft_budget2, draft_battery2, draft_reversal) redrawn from current runs; battery spike probabilities from the NY hourly run (TX waits for the cluster run); TX reversal rows wait for the TX hourly cluster run; V prose = per-MWh revenue of the 2 MWh, 1 MW threshold rule (code is the definition); best-pair loss in $/MWh (half the per-pair value); wording fixes C, D, F.
+
+## 2026-12-21: Outline consistency audit (user request)
+- Three audit passes (notes/outline_audit_2026-12-21.md, notes/outline_methods_audit_2026-12-21.md) checked every number in the outline against results/*/summary.md and the code.
+- Fixed: intro n* (now 38.9), table 5-95% ranges now net of inner noise (shrunk quantiles, tested), jackknife tail statistic, B^2 budget shares, rms residual (0.034 NY / 0.050 TX), cell definition, stale fast-start sentences, r-column mix, line penalty = NYISO CSTSP, battery figures redrawn from the NY hourly production run, Texas battery rows sourced to the 20-draw hourly small run (V0 182.82).
+- Editor flags fixed (captions shortened, terms defined). Remaining \missing: Texas cluster outputs (hourly battery, 7049 inner prices) and the conclusion.
+
+## 2026-12-21: Paper draft started (user)
+- User asked for a full draft from the outline: 10 pages max (IEEE two-column, TEMPR), written top down (2-5 points per level, first child states the idea), concrete words, efficient sentences, per the writing guide.
+- Draft file is notes/paper.tex (resolves "which file is the draft"); skeleton in notes/paper_skeleton.md; notes agent drafting; editor pass follows.

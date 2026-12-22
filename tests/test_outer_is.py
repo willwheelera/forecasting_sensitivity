@@ -105,3 +105,16 @@ def test_weighted_quantile_and_var():
     w2 = np.full(len(v2), 0.5 / len(v))
     assert np.isclose(oi.wmean(v2, w2), oi.wmean(v, w))
     assert abs(oi.wquantile(v2, w2, 0.95) - oi.wquantile(v, w, 0.95)) < 1e-2
+
+
+def test_shrunk_quantiles_recover_true_spread():
+    """V = theta + inner noise, theta ~ N(0, 2^2), noise sd 1.5: the shrunk 5-95% are the theta quantiles; with se = 0 they are the raw ones."""
+    rng = np.random.default_rng(3)
+    n, se0 = 40000, 1.5
+    th = rng.normal(0, 2.0, n)
+    v, se, w = th + rng.normal(0, se0, n), np.full(n, se0), np.full(n, 1 / n)
+    q = oi.shrunk_quantiles(v, se, w, [0.05, 0.95])
+    assert np.allclose(q, 2.0 * scipy.stats.norm.ppf([0.05, 0.95]), atol=0.1)
+    assert np.abs(oi.wquantile(v, w, 0.95)) > np.abs(q[1]) + 0.3  # raw is wider
+    q0 = oi.shrunk_quantiles(v, np.zeros(n), w, [0.05, 0.95])
+    assert np.allclose(q0, [oi.wquantile(v, w, 0.05), oi.wquantile(v, w, 0.95)], atol=1e-3)

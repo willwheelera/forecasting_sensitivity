@@ -182,8 +182,11 @@ def nested_stats(Qbar, s2, R, delta, names, groups, cross=None, w=None):
         from lmpsens import outer_is as oi
         q05, q95 = (np.array([oi.wquantile(Qbar[:, j], w, a) for j in range(Qbar.shape[1])]) for a in (0.05, 0.95))
         mean, inner_sd = w @ Qbar, np.sqrt(w @ (s2 / Rc))
+    from lmpsens import outer_is as oi
+    ww = np.full(len(Qbar), 1.0 / len(Qbar)) if w is None else w
+    qs = np.array([oi.shrunk_quantiles(Qbar[:, j], np.sqrt(s2[:, j] / Rc[:, 0]), ww, [0.05, 0.95]) for j in range(Qbar.shape[1])])  # shrunk to the nested sd
     out = pd.DataFrame(dict(q=names, nested_sd=sig, nested_se=se_sig, nested_v=v, nested_v_se=se, delta_B=B, delta_B_se=se_B,
-                            q05=q05, q95=q95, mean=mean, inner_sd=inner_sd))
+                            q05=q05, q95=q95, q05_shrunk=qs[:, 0], q95_shrunk=qs[:, 1], mean=mean, inner_sd=inner_sd))
     if cross is not None:
         b2c = d.B2.to_numpy() + cross
         out["delta_B_corr"] = np.sqrt(np.where(b2c > 0, b2c, np.nan))

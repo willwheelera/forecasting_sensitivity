@@ -46,7 +46,7 @@
 
 \section*{How to read this file}
 \begin{itemize}
-\item Each subsection has the same three parts: \textbf{Claim} (one or two sentences), \textbf{Evidence} (results, tables, figures) and \textbf{To do}.
+\item Each subsection has the same three parts: \textbf{Claim} (one or two sentences), \textbf{Evidence} (results, tables, figures) and \textbf{To do}, which appears only where work is left.
 \item Red \missing{items} mark work left to do.
 \item Orange numbers marked \precap{like this} were computed before every statistic used the capped price $\min(\lambda,\text{VOLL})$ (decision of 2026-12-08). They must be recomputed.
 \item Orange numbers marked \unchecked{like this} were not checked against a \texttt{summary.md}. All other numbers are copied from the cited \texttt{summary.md}.
@@ -60,15 +60,17 @@ With ISO-style scarcity pricing (a reserve curve, a reserve price that rises in 
   \begin{itemize}
   \item The evening price is flat with rare spikes, so the expected price and the probability of a spike are set by the top few percent of hours.
   The uncertain quantity is how often those hours occur.
-  This matches the view that generator and storage revenue comes mostly from a few high-price hours.
-In ERCOT, price spikes made up 46\% of the average real-time price in 2023 \missing{cite Potomac 2023 ERCOT SOTM, p46}; battery revenue then fell in 2024 because spikes were less frequent \missing{cite Potomac 2024 SOTM, p64}, and spikes fell another 40\% in 2025 as battery capacity grew \missing{cite Potomac 2025 SOTM, p6}.
-  \item The same uncertainty raises the variance of the hourly price over time by only a few percent, so a study that reports only the spread of hourly prices would miss it.
+  Generator and storage revenue therefore comes mostly from a few high-price hours.
+In ERCOT, price spikes made up 46\% of the average real-time energy price in 2023 \cite[p.~14]{potomaceconomics2024}.
+Battery revenue fell in 2024 because a larger supply surplus from new renewables and fewer extreme heat days made spikes less frequent \cite[p.~26]{potomaceconomics2025}.
+Spikes were 40\% less frequent in 2025, likely because of added solar and storage capacity \cite[p.~6]{potomaceconomics2026}.
+  \item The uncertainty in how often spike hours occur raises the variance of the hourly price over time by only 1.4\% (New York) and 0.8\% (Texas), so a study that reports only the spread of hourly prices would miss it.
   \item The plausible error distributions behind this sd come from parameters estimated from ISO forecast records, not from an assumed scale sweep.
   \end{itemize}
 \item Past a moderate number of Monte Carlo samples, the Monte Carlo error bar of a price statistic no longer describes its real uncertainty, because the sd across parameter draws is larger.
 The crossover count $n^*$ is the Monte Carlo sample count at which the Monte Carlo se equals that sd.
 For the expected price and the spike probability, $n^*$ is about 9 to 28 on Texas and about 48 to 59 on New York (reserve-curve runs, \path{results/nstar_texas2k_strata_A_ml_inner_tracker_scarcity_iso_fs6000/} and \path{results/nstar_ny_strata_A_ml_inner_tracker_scarcity_iso/}).
-\item Battery examples show how this uncertainty reaches operating decisions.
+\item Battery examples show one operating decision that changes with distribution uncertainty (day-ahead or real time) and one that does not (the choice of evening hours).
 \end{enumerate}
 
  Sampling distributions are commonly studied in the context of electricity markets and grid planning.
@@ -77,7 +79,7 @@ Questions this paper answers:
   \item How important is distribution uncertainty (impact on estimates) for making decisions in electricity markets?
   \item Which aspects of the distribution matter the most (sensitivity)?
   \item How many Monte Carlo samples are worth drawing from a particular distribution before the distribution dominates the error?
-  \item How might a battery operator use this information in operational decisions?
+  \item How might a battery operator use this information in operational decisions, such as committing energy day-ahead or holding it for real time?
 \end{itemize}
 
 Approach:
@@ -93,7 +95,7 @@ Key quantities/statements:
   \item Total error estimates based on fixed vs uncertain distribution.
   \item Expected value changes between fixed vs uncertain distribution.
   \item Threshold where distribution uncertainty dominates Monte Carlo sampling error
-  \item Example of battery operator decision reversing based on uncertainty
+  \item Example of a battery operator's day-ahead or real-time decision reversing based on uncertainty, and of a decision (choice of hours) that does not reverse
 \end{itemize}
 
 \paragraph{Page budget of the paper (at most 10 pages, about 5 figures).}
@@ -121,7 +123,6 @@ The paper has no appendix. Items left out are listed at the end of this file.
 The question of the paper is how accounting for distribution uncertainty changes the conclusions drawn from price statistics.
 Each figure below makes one point toward that question; their order in the paper is not settled.
 Figures~\ref{fig:prop_floor}, \ref{fig:prop_floor_ny}, \ref{fig:prop_floor_tx}, \ref{fig:prop_floor_tx7293} and Table~\ref{tab:prop_nstar} now belong to the $n^*$ subsection of Section~\ref{sec:results}, and the battery figures to Section~\ref{sec:battery}.
-Each caption ends with the figure's status: \emph{exists}, \emph{pre-cap} (to be redrawn from capped runs) or \emph{draft} (drawn quickly for this list).
 The grid maps, the 5-bus parameter steps and the histogram against the normal were dropped.
 The comparison of the interval methods moves to a table.
 
@@ -129,49 +130,60 @@ The comparison of the interval methods moves to a table.
 \centering
 \includegraphics{draft_regions.pdf}
 \caption{\textbf{Point: a change of error model moves probability between fixed price regions.}
-On a five-bus example, the space of two uncertain loads is separated into regions corresponding to sets of active constraints.
-Regions are colored by the LMP at a chosen bus; the price is constant within each region.
-The cross marks the forecast.
-Dashed blue contours are drawn at 1 and 2 sd of the fitted error model.
-Dotted orange contours are drawn for a model with shifted bias and standard deviation.
-The two highest price regions, orange and red, hold about 9\% of the probability under the fitted model and about 29\% under the shifted model.
-The regions depend only on the network and not on the error model, so any price statistic changes only through the probability mass of the error model in each region.
-}
+Five-bus example: regions of two uncertain loads, coloured by the LMP at a chosen bus, with 1 and 2 sd contours of the fitted model (dashed blue) and a shifted model (dotted orange); the cross is the forecast.}
 \label{fig:prop_regions}
 \end{figure}
+
+\begin{itemize}
+\item \textbf{Regions.}
+  Each region is a set of active constraints, and the price is constant within it.
+  The regions depend only on the network, so any price statistic changes only through the probability mass of the error model in each region.
+\item \textbf{Highest regions.}
+  The two highest price regions, orange and red (LMP at bus B above \$80/MWh, at 84.08 and 119.87\,\$/MWh), hold 9\% of the probability under the fitted model and 29\% under the shifted model.
+\item \textbf{Shifted model.}
+  Bias is $+0.6$ sd at bus B and $+1.0$ sd at bus D, and the spread is $\times1.4$ (sd 32.0 and 26.0\,MW).
+\end{itemize}
 
 \begin{figure}[ht]
 \centering
 \includegraphics{draft_years.pdf}
 \caption{\textbf{Point: the error distribution changes from year to year.}
-Load forecast error density (actual load minus ISO forecast) fitted each year from 2021 to 2025 for summer months.
-Left: NYISO, zone NYC. Right: ERCOT, zone COAST.
-Bias and scale are fitted to hours 16 to 19, tails and skew to the whole summer day.
-The black curve, labelled all years, is the fit behind $\theta_0$.
-It pools NYISO 2005--2025 and ERCOT 2017--2025.
-Bias and scale are means over the years, and the shape comes from the pooled fit.
-Each bus takes the tail and skew parameters of its zone's fit, and its sd is a fraction of the zone sd.
-\emph{Draft.}}
+Load forecast error density (actual load minus ISO forecast) fitted to each summer from 2021 to 2025, for NYISO zone NYC (left) and ERCOT zone COAST (right).}
 % NYC 2021 tail index 106 is drawn as 60. Possibly not worth its own figure.
 \label{fig:prop_years}
 \end{figure}
+
+\begin{itemize}
+\item \textbf{Yearly fits.}
+  Bias and scale are fitted to hours 16 to 19, tails and skew to the whole summer day.
+\item \textbf{All years.}
+  The black curve is the fit behind $\theta_0$.
+  It pools NYISO 2005--2025 and ERCOT 2017--2025, with bias and scale as means over the years and the shape from the pooled fit.
+  Each bus takes the tail and skew parameters of its zone's fit, and its sd is a fraction of the zone sd.
+\end{itemize}
 
 \begin{figure}[ht]
 \centering
 \includegraphics{draft_floor.pdf}
 \caption{\textbf{Point: more samples do not remove distribution uncertainty.}
-% Note: the quantity is not the point of the figure; the point is about sampling method.
-The quantity is the battery value $V$ at New York bus 1486, the value of keeping stored energy defined with Figure~\ref{fig:prop_battery}.
-Blue: the estimate of $V$ from $n$ samples at the fitted parameters, $\pm1$ se of the estimate at the fitted parameters.
-This se shrinks as $1/\sqrt{n}$.
-Orange: the mean of $V$ over parameter draws (44.66\,\$/MWh), $\pm1$ sd over the draws (17.29\,\$/MWh).
-The sd over the draws does not shrink with $n$.
-The dotted line is $n^*\approx127$, the sample size at which the blue se and the orange sd are equal.
-For larger $n$, the blue interval is narrower than the orange one.
-An estimate that reports only the blue interval as its uncertainty then understates the uncertainty.
-\emph{Draft} from the capped, stratified New York run with 3100 parameter draws, a run without a reserve curve, to be regenerated; the value at the fitted parameters is $39.78\pm0.63$\,\$/MWh.}
+Battery value $V$ at New York bus 1486 (2000 parameter draws): the blue interval is $\pm1$ se of the estimate from $n$ samples at the fitted parameters, and the orange interval is $\pm1$ sd of $V$ over parameter draws; the dotted line is $n^*=38.9$.}
 \label{fig:prop_floor}
 \end{figure}
+
+\begin{itemize}
+\item \textbf{Quantity.}
+  $V$ is the per-MWh revenue of the 2 MWh threshold rule, defined with Figure~\ref{fig:prop_battery}.
+\item \textbf{Blue.}
+  The estimate of $V$ at the fitted parameters is $V_0=75.50\pm0.89$\,\$/MWh, and its se shrinks as $1/\sqrt{n}$.
+\item \textbf{Orange.}
+  The mean of $V$ over parameter draws is $81.78\pm0.56$\,\$/MWh and the sd over draws, net of inner noise, is $25.04\pm0.57$ (median inner se 2.78).
+  It does not shrink with $n$.
+\item \textbf{Crossing.}
+  The sd of one sample at the fitted parameters is 156.27, so $n^*=(156.27/25.04)^2\approx39$.
+  For larger $n$ the blue interval is narrower than the orange one, so reporting only the blue interval understates the uncertainty.
+\item \textbf{Source.}
+  \path{results/joint_hours/ny_is_battery_hourly_prod_scarcity_iso/summary.md}.
+\end{itemize}
 
 \begin{figure}[ht]
 \centering
@@ -217,14 +229,8 @@ Same quantities as Figure~\ref{fig:prop_floor_ny}, for Texas bus 7049 with $c=35
 
 \begin{table}[ht]
 \centering
-\caption{\textbf{Point: the parameter uncertainty exceeds the sampling error beyond about 25 to 60 samples for the mean price, and beyond more samples for the tail statistics.}
-Each cell is $n^*$ with its 5 to 95\% interval, the number of samples at which the $\pm1$ se sampling interval at the fitted parameters equals the $\pm1$ sd spread over parameter draws.
-Beyond $n^*$, the parameter uncertainty is the larger.
-Let $\mathrm{sd}_1$ be the sd of one sample at the fitted parameters (from $10^5$ samples) and $\sigma_\text{nested}$ the nested sd over parameter draws with the inner sampling noise removed.
-Then $n^*=\mathrm{sd}_1^2/\sigma_\text{nested}^2$.
-Columns give $n^*$ for the mean price $\E[\lambda]$, the exceedance probability $P(\lambda>c)$ at the threshold $c$ (\$/MWh), the mean excess $\E[(\lambda-c)_+]$ and the tail mean $T=\E[\lambda\mid\lambda>c]$ at that bus. $P(\text{shed})$ is one value per grid.
-Prices follow the reserve curve and are capped at VOLL (2000\,\$/MWh on New York, 5000\,\$/MWh on Texas, the latter with 6 GW of fast-start units).
-Sources: \texttt{\detokenize{results/nstar_ny_strata_A_ml_inner_tracker_scarcity_iso/nstar_ny.md}} and \texttt{\detokenize{results/nstar_texas2k_strata_A_ml_inner_tracker_scarcity_iso_fs6000/nstar_texas2k.md}} (2000 outer draws each).}
+\caption{\textbf{Point: the parameter uncertainty exceeds the sampling error beyond 9 to 59 samples for the mean price, the exceedance probability and the excess, and beyond more samples for $T$ and $P(\text{shed})$.}
+Each cell is $n^*$ with its 5 to 95\% interval, for the mean price $\E[\lambda]$, the exceedance probability $P(\lambda>c)$ at threshold $c$ (\$/MWh), the mean excess $\E[(\lambda-c)_+]$ and the tail mean $T=\E[\lambda\mid\lambda>c]$; $P(\text{shed})$ is one value per grid.}
 \label{tab:prop_nstar}
 \footnotesize
 \setlength{\tabcolsep}{2pt}
@@ -246,42 +252,69 @@ Texas & 7049 & 35.71 & 25.6 [17.3, 36.2] & 8.98 [8.46, 9.58] & 25.8 [18.1, 37.5]
 \end{tabular}
 \end{table}
 
+\begin{itemize}
+\item \textbf{Definition.}
+  $n^*$ is the number of samples at which the $\pm1$ se sampling interval at the fitted parameters equals the $\pm1$ sd spread over parameter draws.
+  Beyond $n^*$ the parameter uncertainty is the larger.
+\item \textbf{Computation.}
+  $n^*=\mathrm{sd}_1^2/\sigma_\text{nested}^2$, where $\mathrm{sd}_1$ is the sd of one sample at the fitted parameters (from $10^5$ samples) and $\sigma_\text{nested}$ is the nested sd over parameter draws with the inner sampling noise removed.
+\item \textbf{Prices.}
+  Prices follow the reserve curve and are capped at VOLL (2000\,\$/MWh on New York, 5000\,\$/MWh on Texas, the latter with 6 GW of fast-start units).
+\item \textbf{Sources.}
+  \texttt{\detokenize{results/nstar_ny_strata_A_ml_inner_tracker_scarcity_iso/nstar_ny.md}} and \texttt{\detokenize{results/nstar_texas2k_strata_A_ml_inner_tracker_scarcity_iso_fs6000/nstar_texas2k.md}} (2000 outer draws each).
+\end{itemize}
+
 \begin{figure}[ht]
 \centering
 \includegraphics{draft_budget2.pdf}
 \caption{\textbf{Point: the bias of the forecast drives most of the uncertainty.}
-$B^2$ is the squared local sensitivity.
-Each bar splits $B^2$ for one statistic at one bus into the parts from each parameter group.
-A group is one parameter type (bias, scale, and so on) over all zones.
-The nugget is the part of each bus's error variance that is not correlated with other buses.
-Bias accounts for 57 to 84\% for every statistic and bus except one.
-For the exceedance probability at Texas bus 7049, the nugget accounts for 15.3\% and bias for 66.2\%.
-The exception is the exceedance probability at Texas bus 7293, where the nugget accounts for 55\%.
-\emph{Draft}; New York prices are capped at 2000\,\$/MWh.}
+Each bar splits the squared local sensitivity $B^2$ (a heuristic, not a variance) for one statistic at one bus into the parts from each parameter group.}
 \label{fig:prop_budget}
 \end{figure}
+
+\begin{itemize}
+\item \textbf{Groups.}
+  A group is one parameter type (bias, scale, and so on) over all zones.
+  The nugget is the part of each bus's error variance that is not correlated with other buses.
+\item \textbf{Bias.}
+  It accounts for 0.67 to 0.72 of $B^2$ for every New York statistic except $P(\text{shed})$ (0.515).
+  On Texas it accounts for 0.835, 0.67, 0.66, 0.22 and 0.59 of $E[\lambda_{7049}]$, $E[\lambda_{7293}]$, $P(\lambda_{7049}>c)$, $P(\lambda_{7293}>c)$ and $P(\text{shed})$.
+\item \textbf{Spread.}
+  It accounts for 0.23 to 0.27 on the New York price bars and 0.36 on $P(\text{shed})$.
+  On Texas it is 0.14 on both bus 7049 bars, 0.23 on $E[\lambda_{7293}]$, 0.155 on $P(\lambda_{7293}>c)$ and 0.33 on $P(\text{shed})$.
+\item \textbf{Nugget.}
+  It accounts for 0.152 of $P(\lambda_{7049}>c)$ and 0.543 of $P(\lambda_{7293}>c)$.
+\item \textbf{Small groups.}
+  Tail weight and correlation are under 0.08 everywhere, and skew peaks at 0.12 on New York $P(\text{shed})$.
+\item \textbf{Sources.}
+  \path{results/ny_nested/strata_A_ml_inner_tracker_scarcity_iso} and \path{results/texas2k_nested/strata_A_ml_inner_tracker_scarcity_iso_fs6000}.
+\end{itemize}
 
 \begin{figure}[ht]
 \centering
 \includegraphics{draft_battery2.pdf}
 \caption{\textbf{Point: accounting for distribution uncertainty changes a battery decision.}
-This is the commit-or-keep decision, now listed under ``Left out of the paper''; it is to be redrawn for example 1 of Section~\ref{sec:battery}.
-An operator holds 1\,MWh of stored energy and can either sell it now for a fixed payment $K$ (\$/MWh) or keep it for the New York evening peak at bus 1486.
-Keeping earns $V$.
-The battery sells in the first of hours 16 to 19 whose price exceeds $c_0=34.99$\,\$/MWh, and if no hour does, it sells at the end of the window at $b=32$\,\$/MWh.
-The black line is the gain from selling.
-Blue: the gain from keeping at the fitted parameters, $39.78\pm0.63$\,\$/MWh.
-Orange: the mean gain from keeping over parameter draws, $44.66\pm0.21$\,\$/MWh.
-The shaded interval around each line is $\pm1$ se of Monte Carlo error in that estimate, not a spread over draws.
-The background shading shows the distribution of $V$ over draws.
-The opacity at quantile level $p$ is proportional to the standard normal density at $\Phi^{-1}(p)$.
-It is darkest at the median (39\,\$/MWh) and lightest at the 1\% quantile (32\,\$/MWh).
-The 99\% quantile (119\,\$/MWh) is above the plotted range.
-At the fitted parameters selling is better for $K$ above 40\,\$/MWh; on average over the draws, only for $K$ above 45\,\$/MWh.
-For $K$ between 40 and 45\,\$/MWh, the uncertainty in $V$ is much larger than the difference between the two options.
-\emph{Draft}; both values are capped.}
+Gain from committing 1\,MWh at New York bus 1486 day-ahead at the price $K$ (black) against holding it for real time, at the fitted parameters (blue) and averaged over parameter draws (orange), for the threshold sale rule of Section~\ref{sec:ex_hold}.
+Committing wins above $K\approx75.5$\,\$/MWh at the fitted parameters and $\approx81.8$ averaged over 2000 draws.}
 \label{fig:prop_battery}
 \end{figure}
+\begin{itemize}
+\item \textbf{Decision.}
+  An operator holds 1\,MWh of evening energy and either commits it day-ahead at the known price $K$ (\$/MWh) or holds it for real time, which earns $V$.
+  $V$ is the per-MWh revenue of the 2\,MWh threshold rule (the revenue of the rule for 2\,MWh, divided by 2): it sells 1\,MWh in each of the first two hours of 16 to 19 whose price exceeds the threshold $c$, and sells whatever remains in the last unused hours, going backwards from hour 19.
+\item \textbf{Lines.}
+  Blue is the gain from holding at the fitted parameters, $V_0=75.50\pm0.89$\,\$/MWh.
+  Orange is the mean gain from holding over parameter draws, $81.78\pm0.56$\,\$/MWh.
+  The shaded interval around each line is $\pm1$ se of Monte Carlo error in that estimate, not a spread over draws.
+\item \textbf{Background shading.}
+  It shows the distribution of $V$ over draws.
+  The opacity at quantile level $p$ is proportional to the standard normal density at $\Phi^{-1}(p)$.
+  It is darkest at the median (76.80\,\$/MWh) and lightest at the 1\% quantile (43.13\,\$/MWh).
+  The 99\% quantile is 160.13\,\$/MWh.
+\item \textbf{Reading.}
+  At the fitted parameters committing is better for $K$ above 75.5\,\$/MWh; on average over the draws, only for $K$ above 81.8\,\$/MWh.
+  For $K$ between 75.5 and 81.8\,\$/MWh, the uncertainty in $V$ is much larger than the difference between the two options.
+\end{itemize}
 \clearpage
 
 %==========================================================
@@ -328,7 +361,7 @@ For $K$ between 40 and 45\,\$/MWh, the uncertainty in $V$ is much larger than th
       \begin{itemize}
       \item \cite{oconnor2025}: {\footnotesize simulated battery trading profit in the Irish balancing market, averaged over two trading strategies, is 9,873 with quantile regression intervals against 4,952 with split conformal prediction intervals (units not given; Table~6, p.~11).}
       \item \cite{dudek2026}: {\footnotesize better CRPS or interval score ``does not automatically imply higher trading profit or lower operational risk'' (Sec.~7.5, pp.~22--23).}
-      \item \cite{maciejowska2026}: {\footnotesize across 192 day-ahead price point forecasts, battery profit has rank (Spearman) correlation $-0.20$ with RMSE but $-0.89$ with the mean error in forecasting the daily price spread (MPD) (Table~5, p.~15).}
+      \item \cite{maciejowska2026}: {\footnotesize across 192 day-ahead price point forecasts, battery profit has rank (Spearman) correlation $-0.20$ with RMSE but $-0.89$ with the mean error in forecasting the daily price spread (MPD), for the battery BESS-a (Table~5, p.~15).}
       \item \cite{oconnor2026}: {\footnotesize a review reporting that in Irish balancing market battery studies, conformal prediction hybrids beat quantile regression in both coverage and profit (Sec.~4.2.2, p.~29), and calling for studies that link forecast quality to storage arbitrage profit (pp.~31--32).}
       \item \cite{hong2016_GEF_competition}: {\footnotesize the authors judge probabilistic price forecasting less mature than load or wind forecasting and attribute this to congestion and outages, which statistical models miss; 14 price track teams beat the benchmark (pp.~905, 910--911).}
       \end{itemize}
@@ -350,7 +383,7 @@ For $K$ between 40 and 45\,\$/MWh, the uncertainty in $V$ is much larger than th
       \begin{itemize}
       \item \cite{li2012}: {\footnotesize experts set possibility distributions on some inputs, with an outer Monte Carlo loop over the probabilistic inputs and an inner interval loop over the others; at 15\% renewable penetration the unavailability is 0.0408 (belief), 0.0537 (plausibility) and 0.0480 (probabilistic only) (Table~4, p.~25).}
       \item \cite{awadallah2013}: {\footnotesize nested sampling (50 outer parameter draws, 10,000 inner iterations) with the transformer outage rate assumed uniform within $\pm20\%$; the mean probability of load curtailment is 0.0047 with the rate fixed and 0.0069 with the rate uncertain, and its sd rises from 0.0008 to 0.0021 (Table~II, p.~4).}
-      \item \cite{amiri2021}: {\footnotesize intervals on the parameters of load and renewable distributions, with the inner Monte Carlo of a double loop (100 parameter draws, up to 10,000 inner samples) replaced by a point estimation rule for the moments; on the 118-bus case the range of an output mean ``includes both negative and positive values'' (pp.~3--5).}
+      \item \cite{amiri2021}: {\footnotesize intervals on the parameters of load and renewable distributions, with the inner Monte Carlo of a double loop (100 parameter draws, up to 10,000 inner samples) replaced by a point estimation rule for the moments; on the 118-bus case the range of changes in the mean parameter of the error distribution ``includes both negative and positive values'' for the active power flow on buses 19 to 34 (Fig.~4, pp.~3--5).}
       \end{itemize}
     \item \textbf{Wrong error models or parameters change chance constrained and dispatch results}
       \begin{itemize}
@@ -378,7 +411,7 @@ For $K$ between 40 and 45\,\$/MWh, the uncertainty in $V$ is much larger than th
       \begin{itemize}
       \item \cite{roald2023}: {\footnotesize robust formulations are used when there is not sufficient data to estimate the distribution.}
       \item \cite{song2014}: {\footnotesize with effectively unlimited data there is no input uncertainty.}
-      \item \cite{xie2020}: {\footnotesize stochastic unit commitment methods assume the input model can be accurately estimated from historical data.}
+      \item \cite{xie2023}: {\footnotesize stochastic unit commitment methods assume the input model can be accurately estimated from historical data.}
       \item The three papers above in this group treat a fit to enough data as correct.
       Our records are long (New York errors 2005 to 2026, Texas errors 2017 to 2026), but the distribution drifts, so more years do not remove the parameter uncertainty (Section~\ref{sec:drift}).
       \end{itemize}
@@ -394,11 +427,11 @@ For $K$ between 40 and 45\,\$/MWh, the uncertainty in $V$ is much larger than th
       \end{itemize}
     \item \textbf{Scarcity pricing}
       \begin{itemize}
-      \item Mehrtash, Hobbs and Ela (2023, \emph{Renewable and Sustainable Energy Reviews} 183:113465) \missing{add to Zotero: doi:10.1016/j.rser.2023.113465} review scarcity pricing.
+      \item Mehrtash, Hobbs and Ela (2023, \emph{Renewable and Sustainable Energy Reviews} 183:113465) \cite{mehrtash2023} review scarcity pricing.
   {\footnotesize ERCOT computes the scarcity adder after dispatch, as the loss-of-load probability times (VOLL of \$5000 minus the offer), and adds it to the price; the price reaches VOLL when reserves fall below 3000 MW (pp.~9--11).
   NYISO clears stepwise reserve demand curves together with energy (Table~IV, p.~21).
   In a generic 40 GW example, the curve parameters (first-step penalty, step sizes, flexiramp) move scarcity prices more than the choice of framework does (pp.~26--29).}
-\item Frew et al.\ (2021, \emph{Energy Policy} 156:112443) \missing{add to Zotero: doi:10.1016/j.enpol.2021.112443}: {\footnotesize in an ERCOT-like production cost model, raising the reserve scarcity value from \$1000 to \$4000/MW adds \$12 to \$15/MWh to the average energy price (Tables~2 and 6); at Mid VRE the base average is \$49.1/MWh and \$64.3/MWh with \$4000/MW (Table~6, p.~20).}
+\item Frew et al.\ (2021, \emph{Energy Policy} 156:112443) \cite{frew2021}: {\footnotesize in an ERCOT-like production cost model, raising the reserve scarcity value from \$1000 to \$4000/MW adds \$12 to \$15/MWh to the average energy price (Tables~2 and 6); at Mid VRE the base average is \$49.1/MWh and \$64.3/MWh with \$4000/MW (Table~6, p.~20).}
 \item Real-time prices are set by these administrative reserve curves, and the curve's parameters (step prices and quantities) move average prices a lot, so they matter for our reserve curve too.
       \end{itemize}
     \end{itemize}
@@ -453,10 +486,10 @@ For $K$ between 40 and 45\,\$/MWh, the uncertainty in $V$ is much larger than th
       \end{itemize}
     \item Rules that set the Monte Carlo sample count from the size of the data error.
       \begin{itemize}
-      \item Lam and Qian (2018, arXiv:1811.04500) \missing{add to Zotero: arXiv:1811.04500}: {\footnotesize for smooth mean-type statistics with nonparametric inputs, the simulation noise $\tau^2/R$ and the data error $\sigma^2/n$ balance at $R\sim\tau^2/\sigma_\text{nested}^2$ (Thm.~1, Cor.~1).
+      \item Lam and Qian (2018, arXiv:1811.04500) \cite{lam2021}: {\footnotesize for smooth mean-type statistics with nonparametric inputs, the simulation noise $\tau^2/R$ and the data error $\sigma^2/n$ balance at $R\sim\tau^2/\sigma_\text{nested}^2$ (Thm.~1, Cor.~1).
   Here $R$ is the number of inner replications, $\tau^2$ the variance of one sample, and $\sigma_\text{nested}$ the sd over parameter draws.
   This $R$ has the same order as our $n^*$ (Table~\ref{tab:prop_nstar}), the sample count at which the Monte Carlo se equals the sd over parameter draws, but Lam and Qian give no constant.}
-      \item Liu, Blanchet, Ying and Lu (2024, arXiv:2404.19145) \missing{add to Zotero: arXiv:2404.19145}: {\footnotesize state only as a remark (p.~1) that the replications should make the simulation error smaller than the data error.}
+      \item Liu, Blanchet, Ying and Lu (2024, arXiv:2404.19145) \cite{liu2024}: {\footnotesize state only as a remark (p.~1) that the replications should make the simulation error smaller than the data error.}
       \item Our $n^*$ is the same idea, applied to parametric inputs and tail statistics.
       No paper gives the rule for tail statistics.
       \end{itemize}
@@ -482,7 +515,7 @@ For $K$ between 40 and 45\,\$/MWh, the uncertainty in $V$ is much larger than th
       \end{itemize}
     \item \textbf{A test of whether a difference exceeds sampling error, and the sample size it needs}
       \begin{itemize}
-      \item \cite{guigues2018}: {\footnotesize the test asks whether the risk of two distributions differs by more than the sampling error of its estimate; the nonasymptotic test needs $N$ up to 110,000 samples in one case (Table~5, p.~28) and $5\times10^6$ in the hardest (Table~7, p.~29).}
+      \item \cite{guigues2018}: {\footnotesize the test asks whether the risk of two distributions differs by more than the sampling error of its estimate; the nonasymptotic test needs $N$ up to 110,000 samples in one case (Table~5, p.~28) and in the hardest case it still errs at $5\times10^6$ samples (Table~7, p.~29).}
       \end{itemize}
     \end{itemize}
   \item Price statistics under parameter uncertainty are computed with three tools, price regions, derivatives of expectations, and importance sampling.
@@ -569,6 +602,11 @@ For $K$ between 40 and 45\,\$/MWh, the uncertainty in $V$ is much larger than th
       At Texas bus 7049 the expected price at the fitted parameters is 36.8\,\$/MWh.
       Across parameter draws it has an sd of 13.0\,\$/MWh (35\% of its value; se 0.58, the Monte Carlo se of the sd) and ranges from 33.8 to 65.1\,\$/MWh (5th to 95th percentile).
       At New York bus 1486 the expected price at the fitted parameters is 58.3\,\$/MWh, with an sd across draws of 16.9\,\$/MWh (29\% of its value; se 0.26) and a range from 41.3 to 95.3\,\$/MWh.
+      The plausible distributions also change the sd of the hourly price, not only its mean.
+      Here the hourly price sd is the square root of the price variance averaged over parameter draws, compared with the sd at the fitted parameters.
+      At Texas bus 7049 it is 143.0\,\$/MWh (se 2.4) against 65.6\,\$/MWh at the fitted parameters, and at bus 7293 it is 153.6\,\$/MWh (se 2.4) against 74.2\,\$/MWh at the fitted parameters, so the spread roughly doubles.
+      At New York bus 1486 it moves only from 130.0\,\$/MWh at the fitted parameters to 142.2\,\$/MWh (se 0.7) (\path{results/outline_fill_1219/summary.md}).
+      This matters because the value of timing a sale depends on the spread of prices across hours, not only on their mean.
       \item \textbf{Why calibration on realised prices misses it.}
       Calibration on realised prices can hardly see the effect, because the uncertain error distribution accounts for only about 1\% of the total hourly price variance.
       Calibration means checking, over many past hours, that realised prices fall inside the forecast intervals as often as the forecast says, e.g.\ 90\% intervals cover about 90\% of hours \cite{oconnor2026}.
@@ -579,9 +617,8 @@ For $K$ between 40 and 45\,\$/MWh, the uncertainty in $V$ is much larger than th
       The average of $n$ realised prices detects an offset of $\sigma_{\text{dist}}$ in the mean at one se only once $n \ge \mathrm{Var}(\lambda)/\sigma_{\text{dist}}^2$.
       Here $\sigma_{\text{dist}}$ is the sd of the expected price across parameter draws, and $\mathrm{Var}(\lambda)$ is the price variance, taken either at $\theta_0$ or averaged over parameter draws.
       With the variance at $\theta_0$ the count is 26 hours (Texas bus 7049) and 59 hours (New York bus 1486), the same count as $n^*$ below but for realised prices instead of simulated ones.
-      With the variance averaged over draws it is larger, about 120 and 71 hours.
+      With the variance averaged over draws (defined in the Effect bullet) it is larger, about 120 and 71 hours.
       Pooled backtests over many days have fewer comparable hours than this count assumes, because real hours differ in forecast and in drifting parameters (our reasoning, not a result).
-      \missing{possible proposition: detecting a mean offset $\sigma_{\text{dist}}$ from $n$ independent prices at one se needs $n \ge \mathrm{Var}(\lambda)/\sigma_{\text{dist}}^2$}
       At Texas bus 7049 the spike tail sets the mean.
       The expected price at the fitted parameters is above the 95th percentile of the price itself (35.9\,\$/MWh).
       A reserve shortage (positive reserve price) occurs in about 1.9\% of samples on Texas and 8.0\% on New York at the fitted parameters (1893 and 7961 of 100000 samples).
@@ -617,14 +654,9 @@ We estimate the uncertainty of the error distribution's parameters from ISO reco
 \item The search for transformed intervals of 2026-12-03 (titles and abstracts only) found no use of shifted log or logit intervals for price statistics.
 \item Closest prior work on the sampler: Owen, Maximov and Chertkov \cite{owen2019} (read through page 20). It uses one mixture component per failure event, as we do.
   It differs from ours in that it assumes Gaussian injections and linear constraints, and has no price events, no skewed or heavy tailed errors and no outer loop over parameters.
-\end{itemize}
-
-\todo
-\begin{itemize}
-\item The search of 2026-12-03 read titles and abstracts only, and a paper that uses a transformed interval would likely not say so there, so search the full texts for it beyond the grep below.
-\item The shifted log interval is a pragmatic choice, justified because the statistic is bounded below, and we have no source for it. A grep of the extracted texts found no paper that transforms an interval for a probability, mean or price statistic (log and logit appear only as link functions in GAMLSS-type models).
+\item The shifted log interval is a pragmatic choice, justified because the statistic is bounded below, and we have no source for it. The search of 2026-12-03 read titles and abstracts only; a grep of the extracted full texts then found no paper that transforms an interval for a probability, mean or price statistic (log and logit appear only as link functions in GAMLSS-type models).
 \item Our distance model with a nugget is the simplest valid bus correlation model.
-Schulz, Hanck, Hirsch and Ziel (2026, arXiv:2610.23119) \missing{add to Zotero: arXiv:2610.23119} fit a weather-conditioned D-vine copula to the net demand of five GB regions.
+Schulz, Hanck, Hirsch and Ziel (2026, arXiv:2610.23119) \cite{schulz2026} fit a weather-conditioned D-vine copula to the net demand of five GB regions.
 It beats an unconditional Gaussian copula on all scores, but the energy score gap is about 0.03\% (1.2584 against 1.2580, Table~4, p.~21), so a Gaussian copula is a close baseline.
 So a Gaussian-type dependence, as in our distance model, is enough for the nugget item.
 They do not compare distance decay.
@@ -720,13 +752,8 @@ Parameter uncertainty is measured by the sd of each statistic over parameter dra
   \item LMPs piecewise constant in the load; uncertainty space divided into constant-price regions.
 \item Five statistics: the mean $\E[\lambda]$, the exceedance probability $P(\lambda>c)$ above a threshold $c$, the excess $\E[(\lambda-c)_+]$, the tail mean $T=\E[\lambda\mid\lambda>c]$, and the shedding probability $P(\text{shed})$.
 \item Notation: $\theta_0$ is the fitted parameter vector, and $Q_0$ is a statistic's value at $\theta_0$.
-\item The Texas base is its operating point.
-  The old base is the published texas2k operating point plus a reserve buffer of 4705 MW, and the fast-start base adds the fast-start units of Section~\ref{sec:faststart}.
+\item The Texas fast-start model is the published operating point with the fast-start units of Section~\ref{sec:faststart}.
 \item $\sigma_{\text{dist}}$ is the sd of the statistic over the parameter uncertainty. The sample count $n^*$ built from it is defined in Section~\ref{sec:nstar}.
-\end{itemize}
-
-\todo
-\begin{itemize}
 \item The sd is reported as a fraction of the value at $\theta_0$, the value an operator plans with.
 \end{itemize}
 
@@ -768,7 +795,7 @@ Trackers chosen on the ERCOT record alone give $0.208 \pm 0.026$ for $\log s$ an
 In a draw, the centre of $\log s$, $1/\nu$ and $g$ is the fit plus the shift (tracked fit minus raw fit), and the sd is $\Delta$ (\path{results/ny_nested/strata_A_ml_tracker/summary.md}).
 On New York the $\log s$ shifts are 0.012 to 0.082 across zones.
 The correlation and the other $\Delta$ stay yearly.
-\item The Texas run under this law is not finished; its law is set in \path{experiments/nested.py} (\texttt{--theta-law tracker}).
+\item On Texas under this law, the bias range $\Delta'$ runs from 0.19 to 0.60 sd units across zones, and the $\log s$ shifts (tracked minus raw fit) run from $-0.037$ to $0.021$ across zones (\path{results/texas2k_nested/strata_A_ml_inner_tracker_scarcity_iso_fs6000/summary.md}).
 \end{itemize}
 \item \textbf{Nugget.}
 The nugget $\eta$ is the share of bus error variance not shared with other buses.
@@ -791,7 +818,7 @@ The skew-$t$ requires $|g| < 2/\nu$ and $1/\nu < 1/2$, the edge beyond which the
 \item The joint maximum likelihood zone fits, which fit all parameters of a zone together on summer hours 16 to 19 with all season-years pooled, hit no bound.
 The largest $|g|$ is 20\% of its limit on New York and 36\% on Texas, and the largest $1/\nu$ is well below $1/2$ (\path{results/tailfront_fits}).
 \item The yearly fits of single cells (\path{results/*_params/skew_years.parquet}) do reach an edge.
-A cell is the errors of one zone in one 4-hour block of one season-year.
+A cell is the errors of one zone in one season-year over the whole day.
 The skew edge $|g| = 2/\nu$ is reached in 70 of 924 New York cells and 19 of 288 Texas cells, and the infinite-variance edge in 4 New York cells and no Texas cells.
 The tracking autocorrelation drops these cells, so that $\Delta$ is not driven by fits at an edge.
 \end{itemize}
@@ -803,9 +830,9 @@ Its reduced $\chi^2$ is 4.53 on New York and 4.63 on Texas.
 \item The correlation $\rho$ is the correlation between the errors of two zones, entering as its Fisher $z$, the inverse hyperbolic tangent of the correlation.
 A draw changes the zone-mean $z$ by a normal amount with sd $\Delta_z$, the mean over 55 zone pairs on New York and 28 on Texas, and the correlation model shifts to match.
 The yearly sd $\Delta$ of the per-pair Fisher $z$ (the range of $z$ across years) is 0.113 on New York and 0.124 on Texas (Fisher $z$ units).
-The rms misfit of the fitted distance model, after removing sampling noise, is about 0.048 on New York and 0.042 on Texas (correlation units), so $\Delta$ is about twice the misfit.
-A one-sd draw of $\Delta_z$ shifts the mean correlation by 0.062 on New York and 0.028 on Texas (correlation units), against the misfits 0.048 and 0.042.
-This comparison is indicative only, because the misfit residual is not the same quantity as $\Delta$ (\path{results/nyiso_spread_tracking}, \path{results/ercot_spread_tracking}).
+The rms residual of the fitted distance model is 0.034 on New York and 0.050 on Texas (correlation units), so the per-pair $\Delta$ (0.097 and 0.117 in correlation units) is 2.9 and 2.3 times the rms residual.
+A one-sd draw of $\Delta_z$ shifts the mean correlation by 0.062 (New York) and 0.028 (Texas), which is 1.8 times the rms residual on New York and 0.6 times on Texas, so the Texas shift is below the rms residual.
+The comparison is indicative only, because the residual and $\Delta$ are different quantities (\path{results/nyiso_spread_tracking}, \path{results/ercot_spread_tracking}).
 \item Both grids draw two pairs of cross-parameter errors jointly within each zone, and no pair across zones (New York: \path{results/ny_nested/nested_all_T_corr3}).
 The pairs are scale ($\log s$) with tail weight ($1/\nu$), and bias with tail weight.
 Each grid uses its own correlations, measured between the tracking errors against the mean of the daily parameter over the following 30 days (\path{results/nyiso_cross_tracking}, \path{results/ercot_cross_tracking}).
@@ -821,7 +848,7 @@ The tracked model takes cell shapes and tails from earlier years and adds a dail
 \item Relative to last year's cells, averaging the cells over the last 3 years changes the score by $+0.02 \pm 0.01$ on New York (better in 9 of 16 years) and $-0.03 \pm 0.02$ on Texas.
 \item Relative to last year's cells, the mean of all past years' cells changes it by $-0.01 \pm 0.02$ on New York and $-0.05 \pm 0.02$ on Texas, with last year better by $0.047 \pm 0.017$ on Texas.
 \item Relative to the 3-year cells, adding within-summer tracking gains $+0.09 \pm 0.01$ on New York and $+0.22 \pm 0.03$ on Texas, better in every test year.
-\item A static distribution fitted to all prior years (zero mean, one sd per zone, Student-$t$ tail) loses to the tracker by $0.40 \pm 0.02$ on New York and $0.29 \pm 0.02$ on Texas, in every year.
+\item A static distribution fitted to all prior years (zero mean, one sd per zone, Student-$t$ tail) loses to the harm\_ewma tracker (harmonic curve plus a 14-day EWMA) by $0.40 \pm 0.02$ on New York and $0.29 \pm 0.02$ on Texas, in every year (\path{results/*_forecast_gas/scores.parquet} less the static score of \path{*_forecast_skill/metrics.parquet}; the printed summaries list other trackers).
 The static distribution also lacks cells and bias, so not all of the $0.40$ (New York) and $0.29$ (Texas) is drift.
 \end{itemize}
 \end{itemize}
@@ -845,7 +872,7 @@ Tracking vs one static distribution & $+0.404 \pm 0.016$ (16) & $+0.286 \pm 0.01
 
 \begin{table}[ht]
 \centering
-\caption{Yearly change $\Delta$ (sd of the yearly tracking error) of each parameter, with bootstrap se in parentheses (zone model, summer hours 16 to 19). The bias row also gives the within-summer tracker error $\Delta'$ (the rms over zones of the per-zone values) used for the bias draws, and units are as in the parameter column.}
+\caption{Yearly change $\Delta$ (sd of the yearly tracking error) of each parameter, with bootstrap se in parentheses (zone model, summer hours 16 to 19). The bias row also gives the within-summer tracker error $\Delta'$ (the rms over zones of the per-zone values) used for the bias draws, and units are as in the parameter column. Sources \protect\path{results/ny_nested/strata_A_ml_inner_tracker_scarcity_iso/summary.md} and \protect\path{results/texas2k_nested/strata_A_ml_inner_tracker_scarcity_iso_fs6000/summary.md}).}
 \label{tab:delta}
 \begin{tabular}{lcc}
 \toprule
@@ -869,7 +896,7 @@ Each point applies the $\Delta^2$ formula to one test year, and a negative estim
 \label{fig:tracking}
 \end{figure}
 
-\todo
+\paragraph{Sources and decisions.}
 \begin{itemize}
 \item Edge cells are cells whose fitted skew-t shape sits at the edge of the valid parameter space, either where one tail parameter diverges ($2/\nu-|g|\to0$) or where the variance becomes infinite.
   At an edge the influence of each hour on the fit is undefined (\path{experiments/skew_years.py}).
@@ -907,10 +934,10 @@ Internal note: Importance sampling makes $P(\text{shed})$ and $T$ affordable; we
   $B_{\text{corr}}$ uses all five measured pair correlations (bias with $\log s$, bias with $1/\nu$, $\log s$ with $1/\nu$, bias with $g$ and $\log s$ with $g$).
   The nested draws keep only the pairs $\log s$ with $1/\nu$ and bias with $1/\nu$.
   On New York the ratio $B_{\text{corr}}/B_{\text{ind}}$ is $0.968 \pm 0.025$ for the mean price at bus 1486, $0.917 \pm 0.041$ for $T$ at bus 1486 and $0.554 \pm 0.168$ for $P(\text{shed})$ (\path{results/cross_group_effect_strata_A_ml_inner_tracker_scarcity_iso}).
-  The measured pair correlations are $r = 0.048$ (bias with $\log s$), $-0.203$ (bias with $1/\nu$) and $-0.458$ ($\log s$ with $1/\nu$).
+  The measured pair correlations are $r = 0.06$ (bias with $\log s$), $-0.20$ (bias with $1/\nu$) and $-0.46$ ($\log s$ with $1/\nu$), all from the local-noise correction (target ii).
   The correlations therefore leave $B$ of the mean price almost unchanged on New York and lower $B$ of $P(\text{shed})$.
   On Texas the ratio is $1.056 \pm 0.046$ for the mean price at bus 7049 and $1.137 \pm 0.148$ for $T$ at bus 7049, then $1.057 \pm 0.051$ for the mean price at bus 7293 and $1.052 \pm 0.046$ for $T$ at bus 7293, and $1.271 \pm 0.530$ for $P(\text{shed})$ (one value per grid, at bus 7293; \path{results/cross_group_effect_strata_A_ml_inner_tracker_scarcity_iso_fs6000}).
-  The measured pair correlations are $r = 0.209$ (bias with $\log s$) and $-0.376$ ($\log s$ with $1/\nu$).
+  The measured pair correlations are $r = 0.18$ (bias with $\log s$) and $-0.38$ ($\log s$ with $1/\nu$), all from the local-noise correction (target ii).
   The correlations therefore barely change $B$ of the mean price on Texas, and the $P(\text{shed})$ ratio is within its se of 1.
 \item \textbf{Score checks}. The 28 models of \path{results/pjm5_risk} agree with exact values within 3.57 se. The mean of each score function over the samples at $\theta_0$ should be zero, and the largest absolute z-score (the mean divided by its se) is 3.77 on New York (bias; \path{results/ny_nested/strata_A_ml_inner_tracker_scarcity_iso}) and 1.87 on Texas (tail weight; \path{results/texas2k_nested/strata_A_ml_inner_tracker_scarcity_iso_fs6000}).
 \item \textbf{Importance sampling for shedding}. A scan from the forecast load places one mixture component per shedding event, mixed with the nominal law.
@@ -976,7 +1003,7 @@ Two synthetic grids with skew-t errors fitted to summer hours 16 to 19 serve as 
 \item New York: 1446 loaded buses in 11 zones, forecast LMP 32.32 \$/MWh at bus 1486. The price buses, the four buses whose prices are reported, are 1486, 1493, 651 and 818.
 \item Texas (texas2k): 1165 loaded buses in 8 zones, forecast LMP 35.20 \$/MWh at bus 7049 and 183.55 \$/MWh at bus 7293. The price buses are 7049, 7293, 7337 and 6320. There is one skew-t shape per zone.
 \item The value of lost load (VOLL) is the price of shed load: 2000 \$/MWh on New York and 5000 \$/MWh on Texas.
-\item The Texas operating point is the published texas2k operating point with the 6 GW fast-start base of Section~\ref{sec:faststart} (run name \texttt{fs6000}); New York has no fast-start units.
+\item The Texas operating point is the published texas2k operating point with the 6 GW fast-start units of Section~\ref{sec:faststart} (the fast-start model; run name \texttt{fs6000}); New York has no fast-start units.
   Every grid result in this outline uses the reserve curve of Section~\ref{sec:reservecurve}.
 \item The skew-$t$ zone fits are joint maximum likelihood fits of all parameters of a zone together.
   They use summer hours 16 to 19 with all season-years pooled, and the raw ISO forecast errors (actual minus ISO forecast) are standardised within each cell, one zone in one season-year (\path{results/tailfront_fits}).
@@ -1029,7 +1056,8 @@ The cap at the value of lost load (VOLL) leaves the reserve-curve prices unchang
 \item Both levels are applied as $\min(\lambda,\text{cap})$ to every sample of the reserve-curve runs, with the cap sweeps in \path{results/cap_sweep/ny_strata_A_ml_inner_tracker_scarcity_iso} and \path{results/cap_sweep/texas2k_strata_A_ml_inner_tracker_scarcity_iso_fs6000}.
 \item Mean price $Q_0$ at $\theta_0$ and nested mean over 2000 outer draws, in \$/MWh:
   New York at cap 1000, 57.51 $\pm$ 0.38 and 61.74 $\pm$ 0.26; at VOLL, 58.28 $\pm$ 0.41 and 62.82 $\pm$ 0.27.
-  Texas bus 7049 at VOLL, 36.76 $\pm$ 0.21 and 42.39 $\pm$ 0.21 \missing{7049: needs a TX rerun recording inner prices at 7049, for the cap 1000 values}.
+  Texas bus 7049 at VOLL, 36.76 $\pm$ 0.21 and 42.39 $\pm$ 0.21.
+  Texas bus 7049 at cap 1000, 36.16 $\pm$ 0.10 and 39.22 $\pm$ 0.11, with $\sigma_\text{dist}$ 6.81 $\pm$ 0.23 (\path{results/cap_sweep/texas2k_strata_A_ml_inner_tracker_scarcity_iso_fs6000_bus7049}).
   Texas bus 7293 at cap 1000, 195.3 $\pm$ 0.13 and 197.6 $\pm$ 0.16; at VOLL, 196.1 $\pm$ 0.23 and 201.8 $\pm$ 0.26.
   At Texas bus 7293 the scarcity premium above 1000\,\$/MWh adds little at $\theta_0$ (about 0.8\,\$/MWh) but 4.2\,\$/MWh to the nested mean.
 \end{itemize}
@@ -1050,16 +1078,12 @@ A stepped line overload penalty plays the same role for transmission.
   Texas reserve curve, ERCOT 2026 Biennial Report on ORDC and ASDC, pp.~49--56 (3000\,MW minimum at VOLL, 20 and 10\,\$/MWh floors; the 100 and 1000 steps are our interpolation of its normal-CDF shape).
   Texas line penalty, ERCOT Nodal Protocol Section 22 Attachment P, sec.~3.5 (base case cap 5251\,\$/MW).
   New York reserve curve, NYISO Market Services Tariff Rate Schedule 3, sec.~15.4.7, 30-minute NYCA curve (nine steps from 40 to 750, merged here to five).
-  New York line penalty, NYISO graduated transmission demand curve as reported in the 2024 State of the Market report, p.~46 (not yet checked against the tariff).
+  New York line penalty, NYISO graduated transmission demand curve (FERC ER23-1863; 2024 State of the Market report, p.~46): steps of 200, 350, 600, 1500 and 2500\,\$/MW at fifths of the constraint reliability margin (CRM) and 4000\,\$/MW beyond, with our 4\,MW step widths corresponding to the CRM $=20$\,MW case (the CRM $=10$\,MW and zero-CRM curves are not modelled; not yet checked against the tariff).
 \item Shortage frequency at $\theta_0$: the reserve price is positive in 1893 of 100000 samples on Texas (1.9\%) and 7961 of 100000 on New York (8.0\%) (nested summaries of both grids).
 \item The top steps of the line penalty sit above VOLL: 5251\,\$/MW against 5000\,\$/MWh on Texas, and 2500 and 4000\,\$/MW against 2000\,\$/MWh on New York.
   The linear program therefore sheds load rather than overload a line.
 \item On New York a price can exceed VOLL, because a line overload is priced at a step above VOLL.
   The statistics still use $\min(\lambda,\text{VOLL})$.
-\end{itemize}
-
-\todo
-\begin{itemize}
 \item Paper text: one or two sentences saying the steps approximate the ISO curves, with citations; the step tables go to an appendix. The steps are not refined further (decision 12-18: the cap and VOLL bounds bracket any reasonable curve).
 \item Texas line limits are described as hard limits (penalty 5251 above VOLL, so the model sheds before overloading); New York lines may exceed limits at a stepped penalty. One sentence; no security constraints, stated in the limitations.
 \end{itemize}
@@ -1078,13 +1102,9 @@ Letting offline gas units start within the hour gives Texas a reserve price that
   The scarcity adder is the ERCOT price component that rises as reserves fall.
 \item In ERCOT summer hours ending 17 to 20 (4 to 8 pm), the hourly mean adder was above 1\,\$/MWh in 3.1\% of hours in 2024 and 0.2\% in 2025.
   The model has a positive reserve price in 1.9\% of samples at $\theta_0$, between these two shares.
-\item With the fast-start units and the reserve curve, load shedding at $\theta_0$ is 0.02\% of samples (0.0002 $\pm$ 4.5e-05), against 1.8\% on the old base without them.
+\item With the fast-start units and the reserve curve, load shedding at $\theta_0$ is 0.02\% of samples (0.0002 $\pm$ 4.5e-05), against 1.8\% for the same model without fast-start units and the reserve curve (the no-fast-start model).
 \item The 6 GW of fast-start gas units represent all capacity that can start within the hour, batteries included.
   New York has no fast-start units in the model.
-\end{itemize}
-
-\todo
-\begin{itemize}
 \item The ERCOT adder shares (summer hours ending 17 to 20 with hourly mean RTORPA above 1\,\$/MWh: 3.07\% in 2024, 15 of 488 hours; 0.20\% in 2025, 1 of 488) come from \path{data_prep/ercot_adder_shares.py}.
   The shedding rates are the $P(\text{shed})$ rows of \path{results/texas2k_nested/strata_A_ml_inner_tracker/summary.md} (0.0181, no fast-start) and \path{results/texas2k_nested/strata_A_ml_inner_tracker_scarcity_iso_fs6000/summary.md} (0.0002, reserve curve with 6 GW fast-start).
 \end{itemize}
@@ -1115,14 +1135,14 @@ The system-wide share is larger on New York than on Texas.
 \claim
 The sd of the mean price over parameter draws, as a share of its value at $\theta_0$, depends on the bus more than on the grid.
 On Texas at VOLL it is 35.3\% $\pm$ 1.6\% at bus 7049 (nested sd 12.97 against 36.76\,\$/MWh at $\theta_0$) and 7.3\% at bus 7293.
-At Texas bus 7293 the prices above the moderate cap of 1000\,\$/MWh roughly double the share, from 3.7\% to 7.3\%.
+At Texas bus 7293 the prices above the moderate cap (a price cap of 1000\,\$/MWh on both grids, instead of VOLL) roughly double the share, from 3.7\% to 7.3\%.
 On New York, nearly all of it comes from prices below that cap, with 27.7\% $\pm$ 0.5\% at the cap against 29.0\% at VOLL.
 
 \evidence
 \begin{itemize}
 \item The share is the sd of the mean price over parameter draws divided by the mean price at $\theta_0$.
   Table~\ref{tab:spread} gives it from the cap sweeps of the reserve-curve runs (\path{results/cap_sweep}), as $\sigma_{\text{dist}}/Q_0$ of 15.93/57.51 and 16.92/58.28 on New York bus 1486, and 7.251/195.3 and 14.33/196.1 on Texas bus 7293.
-  The Texas bus 7049 share at VOLL is 12.97/36.76.
+  The Texas bus 7049 share is 12.97/36.76 at VOLL and 6.81/36.16 at cap 1000.
 \end{itemize}
 
 \begin{table}[ht]
@@ -1133,14 +1153,15 @@ On New York, nearly all of it comes from prices below that cap, with 27.7\% $\pm
 \toprule
 grid & moderate cap & VOLL cap (reserve curve) \\
 \midrule
-Texas, bus 7049 & --- & 35.3\% $\pm$ 1.6\% \\
+Texas, bus 7049 & 18.8\% $\pm$ 0.6\% & 35.3\% $\pm$ 1.6\% \\
 Texas, bus 7293 & 3.7\% & 7.3\% \\
 New York, bus 1486 & 27.7\% $\pm$ 0.5\% & 29.0\% \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\missing{7049: needs a TX rerun recording inner prices at 7049, for the moderate-cap share of the mean price, $P(\lambda>c)$ and $T$}
+At Texas bus 7049 the moderate cap gives a share of the mean price of 18.8\% $\pm$ 0.6\%, against 35.3\% $\pm$ 1.6\% at VOLL, and a share of $T$ of 43.0\% $\pm$ 1.1\% against 77.5\% $\pm$ 3.9\%.
+The share of $P(\lambda>c)$ is 111\% $\pm$ 2.3\% at both caps.
 
 \begin{table}[ht]
 \centering
@@ -1176,23 +1197,40 @@ The share of $P(\lambda>c)$ is 111\% at bus 7049 and 59.6\% at bus 7293.
 The sample count $n^*=\mathrm{Var}(\text{one sample})/\sigma_{\text{dist}}^2$ is the number of samples at which the Monte Carlo error of a price statistic equals its sd over parameter draws, $\sigma_{\text{dist}}$.
 The variance of one sample is taken at $\theta_0$.
 Probabilistic LMP studies report the Monte Carlo error, which shrinks as samples are added, but $\sigma_{\text{dist}}$ does not shrink, so beyond $n^*$ the parameter uncertainty is the larger error.
-On the reserve-curve runs, $n^*$ for the expected price, the exceedance probability and the excess is about 9 to 28 on Texas and about 48 to 59 on New York; it is larger for $T$ and $P(\text{shed})$ (up to 214 on Texas and 344 on New York for $T$, and 61 on Texas and 485 on New York for $P(\text{shed})$), and each is given per grid and with its 5 to 95\% interval in the evidence below.
+On the reserve-curve runs, $n^*$ for the expected price, the exceedance probability and the excess is about 9 to 28 on Texas and about 48 to 59 on New York.
+It is larger for $T$ and $P(\text{shed})$, as Table~\ref{tab:prop_nstar} shows.
 
 \evidence
 \begin{itemize}
 \item The sd of a statistic over parameter draws, $\sigma_{\text{dist}}$, is a lower limit on the error of any mean estimate and does not shrink with $n$.
-  Figures~\ref{fig:prop_floor_ny}, \ref{fig:prop_floor_tx} and~\ref{fig:prop_floor_tx7293} show it for New York bus 1486 and Texas buses 7049 and 7293 (the Texas figures are from the reserve-curve run; the New York figure is to be regenerated).
+  Figures~\ref{fig:prop_floor_ny}, \ref{fig:prop_floor_tx} and~\ref{fig:prop_floor_tx7293} show it for New York bus 1486 and Texas buses 7049 and 7293 (all from the reserve-curve runs).
 \item $n^*$ for the mean price, the exceedance probability and the excess is about 9 to 28 samples on Texas and about 48 to 59 on New York (Table~\ref{tab:prop_nstar}).
   For $T$ it is 62 to 214 on Texas and 238 to 344 on New York, and for $P(\text{shed})$ it is 61 on Texas and 485 on New York.
-\item On both grids, the tail statistics get wide intervals: the nested 5 to 95\% interval of $P(\text{shed})$ spans 1.56e-05 to 0.00273 on New York and 0 to 0.00413 on Texas (clipped at 0 from $-$7.73e-06, since the normal approximation gives a negative lower end, which is not a probability), around values at $\theta_0$ of 0.00054 and 0.0002.
+\item On both grids, the tail statistics get wide intervals: the nested 5 to 95\% interval of $P(\text{shed})$ spans 1.95e-05 to 0.00272 on New York and 2.27e-05 to 0.00403 on Texas, around values at $\theta_0$ of 0.00054 and 0.0002.
 \item Table~\ref{tab:nested} gives the nested sd and the local sensitivity $B$ (a heuristic sensitivity, not an sd).
-  Texas: \path{results/texas2k_nested/strata_A_ml_inner_tracker_scarcity_iso_fs6000} (reserve curve, 6 GW fast-start base; 2000 outer draws, seed 20261950).
+  Texas: \path{results/texas2k_nested/strata_A_ml_inner_tracker_scarcity_iso_fs6000} (reserve curve, fast-start model; 2000 outer draws, seed 20261950).
   New York: \path{results/ny_nested/strata_A_ml_inner_tracker_scarcity_iso} (reserve curve; 2000 outer draws, seed 20261900).
-\item The local sensitivity $B$ splits the effect by parameter group.
-  Texas $B$ (in \$/MWh) for $\E[\lambda_{7049}]$ by parameter group is bias 5.8 $\pm$ 0.93, scale 2.36 $\pm$ 0.8, $\rho$ 1.02 $\pm$ 0.19, with skew (0.084 $\pm$ 8.2) indistinguishable from zero, and nugget below 0.77 and tail weight below 1.35 (upper bounds); the total is 6.26 $\pm$ 0.93.
-  For $\E[\lambda_{7293}]$ it is bias 6.33 $\pm$ 1, scale 3.71 $\pm$ 0.9, skew 1.88 $\pm$ 0.92, $\rho$ 1.27 $\pm$ 0.21 and nugget 0.534 $\pm$ 0.7 (consistent with zero); the tail weight is below 1.1 (an upper bound).
-  New York $B$ (in \$/MWh) for $\E[\lambda_{1486}]$ is bias 16.8 $\pm$ 0.57, scale 9.65 $\pm$ 0.73, skew 2.99 $\pm$ 0.58, $\rho$ 4.56 $\pm$ 0.43, with nugget below 0.567 and tail weight below 2.92 (upper bounds).
-  The groups combine in quadrature to the totals of 6.26 $\pm$ 0.93 (Texas bus 7049), 7.74 $\pm$ 0.99 (Texas bus 7293) and 20.1 $\pm$ 0.62 (New York) in Table~\ref{tab:nested}.
+\item The local sensitivity $B$ splits the effect by parameter group (Table~\ref{tab:Bgroups}).
+  Skew for $\E[\lambda_{7049}]$ and nugget for $\E[\lambda_{7293}]$ are consistent with zero, and the groups combine in quadrature to the totals.
+\end{itemize}
+
+\begin{table}[ht]
+\centering
+\caption{Local sensitivity $B$ ($\pm$ one se, \$/MWh; a heuristic sensitivity, not an sd) of the mean price by parameter group. Entries with $<$ are upper bounds.}
+\label{tab:Bgroups}
+\small
+\begin{tabular}{lccccccc}
+\toprule
+ & bias & scale & skew & $\rho$ & nugget & tail weight & total \\
+\midrule
+Texas $\E[\lambda_{7049}]$ & 5.8 $\pm$ 0.93 & 2.36 $\pm$ 0.8 & 0.084 $\pm$ 8.2 & 1.02 $\pm$ 0.19 & $<$0.77 & $<$1.35 & 6.26 $\pm$ 0.93 \\
+Texas $\E[\lambda_{7293}]$ & 6.33 $\pm$ 1 & 3.71 $\pm$ 0.9 & 1.88 $\pm$ 0.92 & 1.27 $\pm$ 0.21 & 0.534 $\pm$ 0.7 & $<$1.1 & 7.74 $\pm$ 0.99 \\
+New York $\E[\lambda_{1486}]$ & 16.8 $\pm$ 0.57 & 9.65 $\pm$ 0.73 & 2.99 $\pm$ 0.58 & 4.56 $\pm$ 0.43 & $<$0.567 & $<$2.92 & 20.1 $\pm$ 0.62 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
 \item The mean shift of a statistic is its nested mean minus its value at $\theta_0$.
   For the mean price the shift is 4.55 $\pm$ 0.49\,\$/MWh on New York bus 1486, 5.63 $\pm$ 0.29\,\$/MWh on Texas bus 7049 and 5.65 $\pm$ 0.35\,\$/MWh on Texas bus 7293, with the combined se of the nested mean and the value at $\theta_0$.
   VOLL times the change in $P(\text{shed})$ accounts for about 0.52\,\$/MWh of the New York shift ($2000\times0.000259$) and for about 3.7\,\$/MWh of the Texas shift ($5000\times0.000745$), and prices below VOLL account for the rest.
@@ -1208,93 +1246,94 @@ On the reserve-curve runs, $n^*$ for the expected price, the exceedance probabil
 
 \begin{table}[ht]
 \centering
-\caption{Value at $\theta_0$, nested mean, fixed-$\theta_0$ se, nested sd, local sensitivity $B$ ($\pm$ one se) and nested 5 to 95\% interval at the first of the four price buses (the buses whose prices are reported). Interval ends are clipped at 0 where a statistic cannot be negative.}
+\caption{Value at $\theta_0$, nested mean, fixed-$\theta_0$ se, nested sd, local sensitivity $B$ ($\pm$ one se) and nested 5 to 95\% interval at the first of the four price buses (the buses whose prices are reported). The last column is the shrunk 5 to 95\% interval defined below the table.}
 \label{tab:nested}
 \scriptsize
 \setlength{\tabcolsep}{2pt}
 \begin{tabular}{lcccccc}
 \toprule
-statistic & value at $\theta_0$ ($Q_0$) & nested mean & fixed-$\theta_0$ se & nested sd & local $B$ & nested 5--95\% \\
+statistic & value at $\theta_0$ ($Q_0$) & nested mean & fixed-$\theta_0$ se & nested sd & local $B$ & shrunk 5--95\% \\
 \midrule
 \multicolumn{7}{l}{\textit{Texas, bus 7049}} \\
- $\E[\lambda_{7049}]$ & 36.8 $\pm$ 0.21 & 42.4 $\pm$ 0.21 & --- & 13 $\pm$ 0.58 & 6.26 $\pm$ 0.93 & 33.8 -- 65.1 \\
-$P(\lambda_{7049}>35.71)$ & 0.0823 $\pm$ 0.00087 & 0.13 $\pm$ 0.0019 & --- & 0.0917 $\pm$ 0.0016 & 0.102 $\pm$ 0.0028 & 0.0172 -- 0.321 \\
-$\E[(\lambda_{7049}-35.71)_+]$ & 2.77 $\pm$ 0.21 & 8.42 $\pm$ 0.22 & --- & 12.9 $\pm$ 0.61 & 5.65 $\pm$ 0.93 & 0.208 -- 31.1 \\
+ $\E[\lambda_{7049}]$ & 36.8 $\pm$ 0.21 & 42.4 $\pm$ 0.21 & --- & 13 $\pm$ 0.58 & 6.26 $\pm$ 0.93 & 33.9 -- 64.8 \\
+$P(\lambda_{7049}>35.71)$ & 0.0823 $\pm$ 0.00087 & 0.13 $\pm$ 0.0019 & --- & 0.0917 $\pm$ 0.0016 & 0.102 $\pm$ 0.0028 & 0.0196 -- 0.317 \\
+$\E[(\lambda_{7049}-35.71)_+]$ & 2.77 $\pm$ 0.21 & 8.42 $\pm$ 0.22 & --- & 12.9 $\pm$ 0.61 & 5.65 $\pm$ 0.93 & 0.294 -- 30.9 \\
 \midrule
 \multicolumn{7}{l}{\textit{Texas, bus 7293}} \\
- $\E[\lambda_{7293}]$ & 196 $\pm$ 0.23 & 202 $\pm$ 0.26 & 0.065 & 14.3 $\pm$ 0.61 & 7.74 $\pm$ 0.99 & 188 -- 227 \\
-$P(\lambda_{7293}>231.18)$ & 0.0997 $\pm$ 0.00095 & 0.12 $\pm$ 0.0018 & 0.00026 & 0.0594 $\pm$ 0.0013 & 0.0623 $\pm$ 0.003 & 0.0201 -- 0.238 \\
-$\E[(\lambda_{7293}-231.18)_+]$ & 4.13 $\pm$ 0.22 & 10.5 $\pm$ 0.23 & 0.059 & 14.1 $\pm$ 0.63 & 7.02 $\pm$ 0.94 & 0.789 -- 35.3 \\
-$P(\text{shed})$ & 0.0002 $\pm$ 4.5e-05 & 0.000945 $\pm$ 3.2e-05 & 1.2e-05 & 0.00182 $\pm$ 0.00011 & 0.000191 $\pm$ 0.0005 & 0 -- 0.00413 \\
+ $\E[\lambda_{7293}]$ & 196 $\pm$ 0.23 & 202 $\pm$ 0.26 & 0.065 & 14.3 $\pm$ 0.61 & 7.74 $\pm$ 0.99 & 188.6 -- 225.9 \\
+$P(\lambda_{7293}>231.18)$ & 0.0997 $\pm$ 0.00095 & 0.12 $\pm$ 0.0018 & 0.00026 & 0.0594 $\pm$ 0.0013 & 0.0623 $\pm$ 0.003 & 0.0313 -- 0.225 \\
+$\E[(\lambda_{7293}-231.18)_+]$ & 4.13 $\pm$ 0.22 & 10.5 $\pm$ 0.23 & 0.059 & 14.1 $\pm$ 0.63 & 7.02 $\pm$ 0.94 & 0.889 -- 35.1 \\
+$P(\text{shed})$ & 0.0002 $\pm$ 4.5e-05 & 0.000945 $\pm$ 3.2e-05 & 1.2e-05 & 0.00182 $\pm$ 0.00011 & 0.000191 $\pm$ 0.0005 & 2.27e-5 -- 4.03e-3 \\
 \midrule
 \multicolumn{7}{l}{\textit{New York, bus 1486}} \\
-$\E[\lambda_{1486}]$ & 58.3 $\pm$ 0.41 & 62.8 $\pm$ 0.27 & 0.053 & 16.9 $\pm$ 0.26 & 20.1 $\pm$ 0.62 & 41.3 -- 95.3 \\
-$P(\lambda_{1486}>32.52)$ & 0.0999 $\pm$ 0.00095 & 0.117 $\pm$ 0.00071 & 0.00012 & 0.0397 $\pm$ 0.00059 & 0.0531 $\pm$ 0.0018 & 0.0601 -- 0.189 \\
-$\E[(\lambda_{1486}-32.52)_+]$ & 26 $\pm$ 0.41 & 30.5 $\pm$ 0.25 & 0.053 & 16.9 $\pm$ 0.26 & 20.1 $\pm$ 0.62 & 9 -- 63 \\
-$P(\text{shed})$ & 0.00054 $\pm$ 7.3e-05 & 0.000799 $\pm$ 1.7e-05 & 9.5e-06 & 0.00105 $\pm$ 3.8e-05 & 0.000732 $\pm$ 0.00026 & 1.56e-05 -- 0.00273 \\
+$\E[\lambda_{1486}]$ & 58.3 $\pm$ 0.41 & 62.8 $\pm$ 0.27 & 0.053 & 16.9 $\pm$ 0.26 & 20.1 $\pm$ 0.62 & 41.3 -- 95.2 \\
+$P(\lambda_{1486}>32.52)$ & 0.0999 $\pm$ 0.00095 & 0.117 $\pm$ 0.00071 & 0.00012 & 0.0397 $\pm$ 0.00059 & 0.0531 $\pm$ 0.0018 & 0.0607 -- 0.188 \\
+$\E[(\lambda_{1486}-32.52)_+]$ & 26 $\pm$ 0.41 & 30.5 $\pm$ 0.25 & 0.053 & 16.9 $\pm$ 0.26 & 20.1 $\pm$ 0.62 & 9.05 -- 63.0 \\
+$P(\text{shed})$ & 0.00054 $\pm$ 7.3e-05 & 0.000799 $\pm$ 1.7e-05 & 9.5e-06 & 0.00105 $\pm$ 3.8e-05 & 0.000732 $\pm$ 0.00026 & 1.95e-5 -- 2.72e-3 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \begin{itemize}
+\item \textbf{Shrunk 5--95\%.}
+  It is the 5 to 95\% quantile range of the per-draw estimates shrunk so that their spread equals the net between-draw sd, that is, the sd over parameter draws with the inner sampling variance subtracted.
+  This removes the inner sampling noise, and the same sd is used in all tables and intervals (New York $\E[\lambda]$ sd 16.9 at VOLL).
 \item \textbf{Fixed-$\theta_0$ se.}
   It is the se of the estimate at $\theta_0$ if all nested solves (6042620 on New York, 1316990 on Texas) were spent there.
 \item \textbf{Units and settings.}
   Units are \$/MWh for $\E$ and the excess, and probability for $P$.
   Thresholds are the 0.9 quantiles at $\theta_0$.
-  Prices follow the reserve curve and are capped at 5000\,\$/MWh (Texas, 6 GW fast-start base) and 2000\,\$/MWh (New York).
+  Prices follow the reserve curve and are capped at 5000\,\$/MWh (Texas, fast-start model) and 2000\,\$/MWh (New York).
   Each run has 2000 outer draws.
-\item \textbf{Clipping.}
-  The Texas lower end of the $P(\text{shed})$ interval is $-$7.73e-06 before clipping at 0.
 \end{itemize}
 
 \begin{table}[ht]
 \centering
-\caption{Tail mean $T=\E[\lambda\mid\lambda>c]$ (\$/MWh) at the four price buses of each grid, with threshold $c$ set at $\theta_0$ so that $P(\lambda>c)$ is about 0.10. Reserve-curve prices capped at VOLL, with the same nested runs as Table~\ref{tab:nested}; the last column is the nested 95\% quantile.}
+\caption{Tail mean $T=\E[\lambda\mid\lambda>c]$ (\$/MWh) at the four price buses of each grid, with threshold $c$ set at $\theta_0$ so that $P(\lambda>c)$ is about 0.10. Reserve-curve prices capped at VOLL, same runs as Table~\ref{tab:nested} (shrunk interval as defined there); $T$ is the 10-group jackknife tail mean.}
 \label{tab:T}
 \begin{tabular}{llcccc}
 \toprule
-grid & bus & $T_0$ & nested sd & local $B$ & nested 95\% quantile \\
+grid & bus & $T_0$ & nested sd & local $B$ & shrunk 5--95\% \\
 \midrule
-Texas & 7049 & 69.3 & 53.8 $\pm$ 1.9 & 30.1 $\pm$ 14 & 209 \\
- & 7293 & 273 & 85 $\pm$ 5.4 & 62.7 $\pm$ 9.2 & 509 \\
- & 7337 & 87 & 60.4 $\pm$ 2.3 & 28.5 $\pm$ 10 & 245 \\
- & 6320 & 85 & 72.6 $\pm$ 2.4 & 36.6 $\pm$ 11 & 280 \\
+Texas & 7049 & 69.3 & 53.8 $\pm$ 1.9 & 30.1 $\pm$ 14 & 44.4 -- 202.9 \\
+ & 7293 & 273 & 85 $\pm$ 5.4 & 62.7 $\pm$ 9.2 & 250.9 -- 473.3 \\
+ & 7337 & 87 & 60.4 $\pm$ 2.3 & 28.5 $\pm$ 10 & 67.9 -- 238.3 \\
+ & 6320 & 85 & 72.6 $\pm$ 2.4 & 36.6 $\pm$ 11 & 64.7 -- 272.2 \\
 \midrule
-New York & 1486 & 293 & 67.4 $\pm$ 1.3 & 82.7 $\pm$ 7.8 & 388 \\
- & 1493 & 294 & 62.4 $\pm$ 1.2 & 74.3 $\pm$ 8.6 & 394 \\
- & 651 & 296 & 68.2 $\pm$ 1.3 & 83.6 $\pm$ 7.6 & 392 \\
- & 818 & 270 & 48.6 $\pm$ 1.0 & 70.4 $\pm$ 6.6 & 354 \\
+New York & 1486 & 293 & 67.4 $\pm$ 1.3 & 82.7 $\pm$ 7.8 & 167.3 -- 386.6 \\
+ & 1493 & 294 & 62.4 $\pm$ 1.2 & 74.3 $\pm$ 8.6 & 183.1 -- 392.7 \\
+ & 651 & 296 & 68.2 $\pm$ 1.3 & 83.6 $\pm$ 7.6 & 168.5 -- 390.4 \\
+ & 818 & 270 & 48.6 $\pm$ 1.0 & 70.4 $\pm$ 6.6 & 190.1 -- 352.2 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \begin{itemize}
 \item \textbf{Local $B$.}
-  The local sensitivity $B$ ($\pm$ one se) is a heuristic sensitivity, not an sd, and it is a column of its own.
-  Its thresholds and gradient come from the plain run, so they can differ from those of the stratified run.
+  The local sensitivity $B$ ($\pm$ one se) is a heuristic sensitivity, not an sd.
+  Its thresholds and gradient come from the unstratified run at the fitted parameters, so they can differ from those of the stratified run.
 \end{itemize}
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{draft_intervals.pdf}
-\caption{Nested 5--95\% intervals across parameter draws, relative to the value at the fitted parameters, for a moderate cap (1000 \$/MWh on both grids) and the VOLL cap (2000 NY, 5000 TX), with $c=32.52$ NY and $231.18$ TX \$/MWh. $P(\lambda>c)$ and $P(\text{shed})$ do not depend on a cap above $c$ and have one bar.}
+\caption{Nested 5--95\% intervals across parameter draws, relative to the value at the fitted parameters, for the moderate cap (1000 \$/MWh on both grids) and the VOLL cap (2000 NY, 5000 TX), with $c=32.52$ NY and $231.18$ TX \$/MWh. $P(\lambda>c)$ and $P(\text{shed})$ do not depend on a cap above $c$ and have one bar.}
 \label{fig:intervals}
 \end{figure}
-
-\textbf{Net of inner noise} is the sd over parameter draws with the inner sampling variance subtracted.
-The draws are shrunk to this sd, which is the estimator of the tables (NY $\E[\lambda]$ sd 16.9 at VOLL).
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{draft_exceed.pdf}
-\caption{Exceedance probability $P(\lambda>x)$ at the fitted parameters and the nested mean with the nested 5--95\% interval, at 27 thresholds from $c$ to VOLL, for bus 1486 on New York and bus 7293 on Texas \missing{7049: needs a TX rerun recording inner prices at 7049}.}
+\caption{Exceedance probability $P(\lambda>x)$ at the fitted parameters and the nested mean with the nested 5--95\% interval, at 27 thresholds from $c$ to VOLL, for bus 1486 on New York and bus 7293 on Texas.}
 \label{fig:exceed}
 \end{figure}
 
-\todo
+The figure shows bus 7293 on Texas; the 7049 numbers are in the cap-sweep table above, and a 7049 panel is not drawn.
+
+\paragraph{Sources and decisions.}
 \begin{itemize}
-\item The cap sweeps give $n^*$ for $\E[\min(\lambda,c)]$ per cap $c$ (\path{results/cap_sweep}): on New York 58.1 $\pm$ 1.7 at cap 1000\,\$/MWh and 59.1 $\pm$ 1.8 at VOLL (2000\,\$/MWh); on Texas bus 7293 30.8 $\pm$ 1.8 at cap 1000\,\$/MWh and 26.8 $\pm$ 2.3 at VOLL (5000\,\$/MWh) \missing{7049: needs a TX rerun recording inner prices at 7049}.
+\item The cap sweeps give $n^*$ for $\E[\min(\lambda,c)]$ per cap $c$ (\path{results/cap_sweep}): on New York 58.1 $\pm$ 1.7 at cap 1000\,\$/MWh and 59.1 $\pm$ 1.8 at VOLL (2000\,\$/MWh); on Texas bus 7293 30.8 $\pm$ 1.8 at cap 1000\,\$/MWh and 26.8 $\pm$ 2.3 at VOLL (5000\,\$/MWh).
+  At Texas bus 7049 it is 21.9 $\pm$ 1.5 at cap 1000\,\$/MWh and 25.6 $\pm$ 2.3 at VOLL.
 \item The local $B$ for the tail-weight group is reported only as an upper bound on both grids.
   Its debiased $B^2$ estimate (inner noise subtracted, so it can be negative) is indistinguishable from zero, for example $-1 \pm 4.8$ for $\E[\lambda_{1486}]$ on New York $-0.994 \pm 1.4$ for $\E[\lambda_{7049}]$ on Texas and $0.617 \pm 1.7$ for $\E[\lambda_{7293}]$ on Texas.
   The bound is $\sqrt{\max(B^2+2\,\mathrm{se},0)}$ (\path{experiments/nested.py}, l.~189--192).
@@ -1354,6 +1393,8 @@ On Texas the fitted-model mean price and exceedance probability lie just below t
   It resamples years, then days within them, instead of drawing parameters (\path{results/ny_bootstrap_scarcity_iso}, \path{results/texas2k_bootstrap_scarcity_iso_fs6000}).
   It uses 21 years on New York and 9 years on Texas.
 \item New York: the three families give mean prices of 57.6 to 57.9 \$/MWh and exceedance probabilities within 0.0004 of each other.
+  The paired Johnson SU minus skew-$t$ difference in the mean price is $0.298 \pm 0.025$\,\$/MWh, about 12 se, so the small gap between the families is resolved.
+  The skew-$t$ mean 57.6 and $P(\text{shed})$ 0.00045 here differ from 58.28 and 0.00054 in Table~\ref{tab:nested} because they come from different runs, and they agree within about 1.2 se.
   The paired difference in $P(\text{shed})$ from the skew-$t$ is $6\times10^{-5} \pm 2.4\times10^{-5}$ for Johnson SU and $1\times10^{-5} \pm 1\times10^{-5}$ for NIG.
 \item Texas: the three families give mean prices of 36.6 to 37.1 \$/MWh at bus 7049 and 196 to 197 \$/MWh at bus 7293.
   The paired difference in $P(\text{shed})$ from the skew-$t$ is $4\times10^{-5} \pm 2\times10^{-5}$ for Johnson SU and $-3\times10^{-5} \pm 1.7\times10^{-5}$ for NIG, within about 2 paired se.
@@ -1364,7 +1405,7 @@ On Texas the fitted-model mean price and exceedance probability lie just below t
 \item The data sampling interval of the excess needs no shifted log transform (the log of the statistic minus its known lower bound), because all resampled excess values are positive (smallest 12.66 on New York bus 1486, 1.42 on Texas bus 7293 and 0.43 on Texas bus 7049, in \$/MWh) and the interval is a percentile interval.
   Only a linear interval would cross 0, at Texas bus 7049 ($[-0.363, 4.934]$).
 \item The families have the same mean and sd as the fit.
-  The largest $|\mathrm{sd}-\mathrm{sd}_{\text{fit}}|$ of the skew-$t$ over zones is 3.2e-07\,MW on Texas and 4.7e-11\,MW on New York.
+  The largest $|\mathrm{sd}-\mathrm{sd}_{\text{fit}}|$ of the skew-$t$ over zones is 3.2e-07 on Texas and 4.7e-11 on New York (standardised, dimensionless units).
 \end{itemize}
 
 \begin{table}[ht]
@@ -1399,14 +1440,19 @@ Texas & $P(\text{shed})$ & 0.00016 $\pm$ 4e-05 & 0.0002 $\pm$ 4.5e-05 & 0.00013 
 \label{fig:family}
 \end{figure}
 
-\todo
+\paragraph{Sources and decisions.}
 \begin{itemize}
-\item \missing{family scope: the runs use buses 1486 (New York) and 7049 and 7293 (Texas); decide whether to add the other buses}
-\item The left tail index is the exponent of the power-law decay of the lower tail of the error, and COAST, EAST, NCENT and SCENT are ERCOT weather zones.
-  The Texas left tail index is at most 4 in these zones (2.917, 3.839, 3.060 and 3.502, so the fourth moment is infinite).
-  The infinite fourth moment of the left tail does not affect the excess.
+\item Family scope: the figure keeps the example buses.
+  These are 1486 in New York and 7049 and 7293 in Texas, and the family runs saved prices at all four price buses per grid (New York 1486, 1493, 651, 818; Texas 7293, 7049, 7337, 6320).
+  At every bus the spread across the three fitted families is a small fraction of the nested parameter sd.
+  For $E[\min(\lambda,\mathrm{VOLL})]$ the ratio of family spread to nested sd is 0.011 to 0.018 in New York and 0.038 to 0.094 in Texas, and across all four statistics it is about 0.004 to 0.12 (\path{results/outline_fill_1221/family_scope.md}).
+  Texas bus 7293 has the largest ratio for this expectation (0.094, about twice the other Texas buses), and at the other buses the spread is also well below the nested sd.
+  The spread is the maximum minus the minimum of three noisy estimates, so it is biased upward and the true ratios are, if anything, smaller.
+\item The infinite fourth moment of the Texas left tail does not affect the results.
+  The left tail index is the exponent of the power-law decay of the lower tail of the error, and COAST, EAST, NCENT and SCENT are ERCOT weather zones.
+  The Texas left tail index is below 4 in these zones (2.917, 3.839, 3.060 and 3.502), so the fourth moment is infinite, and this does not affect the excess $\E[(\lambda-c)_+]$.
   Load is the forecast plus the error, so a positive error raises the load.
-  Price spikes and shedding therefore come from the right tail, whose indices are 4.6 to 6.1 (6.095, 5.488, 4.628 and 5.654, so the fourth moment is finite).
+  Price spikes and shedding therefore come from the right tail, whose indices are 4.6 to 6.1 in these zones, so its fourth moment is finite.
   The left tail reaches only loads below the forecast, where prices are flat.
 \end{itemize}
 
@@ -1414,90 +1460,136 @@ Texas & $P(\text{shed})$ & 0.00016 $\pm$ 4e-05 & 0.0002 $\pm$ 4.5e-05 & 0.00013 
 \section{Battery examples}
 \label{sec:battery}
 
-Five energy-only examples show how the spread of Section~\ref{sec:results} reaches an operating decision.
-All use joint price samples of hours 16 to 19, in which the error model carries the lag-1 hour correlation of the forecast errors (0.95 in New York and 0.947 in Texas, for the normal scores of the zone errors; \path{lmpsens/joint_hours.py}).
-Reserve revenue is a limitation of these examples.
-The model has no reserve offer costs, so reserve prices come only from the reserve curve (on Texas it has floors of 20 and 10\,\$/MWh), while real 2024 day-ahead reserve prices were 4 to 10\,\$/MW-h, dollars per megawatt of reserve capacity per hour (\path{notes/battery_operator_questions.md}).
-
-\subsection{Evening threshold sale}
-\label{sec:ex_threshold}
-
 \claim
-A 2\,MWh, 1\,MW battery that sells in two of hours 16 to 19 above a threshold price faces a choice of hours that may differ across parameter draws; the share of draws that differ from the choice at the fitted parameters is not computed yet.
+Distribution uncertainty changes one battery operating decision.
+The decision that changes is whether to commit evening energy in the day-ahead market or hold it for the real-time market.
+Another decision, which evening hours to sell, does not change.
+What the battery is worth does not enter either decision, so it appears only as a planning note.
 
 \evidence
 \begin{itemize}
-\item The sale rule: the battery sells 1\,MWh in each of the first two hours of 16 to 19 whose price exceeds the threshold $c$ (32.516\,\$/MWh at New York bus 1486 and 231.182\,\$/MWh at Texas bus 7293, the thresholds exceeded with probability 0.0999 and 0.0997 at the fitted parameters).
-  If energy remains late in the window, it sells at the end (\path{notes/battery_examples.md}, example C).
-\item Statistic 1 is $P(\text{no hour above } c)$, the probability that the battery never finds a price above the threshold.
-  Over 2000 parameter draws it has mean 0.8171 and sd 0.0574 on New York (se of the mean 0.0013), and mean 0.7964 and sd 0.0932 on Texas (se 0.0021).
-\item Statistic 2 is the revenue of the rule, in \$.
-  Over the draws it has mean 132.23 and sd 37.01 on New York (se of the mean 0.83), and mean 409.69 and sd 32.22 on Texas (se 0.72).
-  These sds are the spread of the per-draw means and are not corrected for each draw's own inner sampling error.
-\item The runs use 2000 parameter draws from the distribution whose spread is set by the tracking errors (Section~\ref{sec:method}), with R = 300 inner samples per draw on New York and 200 on Texas (seeds 20261900 and 20261950; \path{results/joint_hours/ny_is_prod_scarcity_iso}, \path{results/joint_hours/texas2k_is_prod_scarcity_iso_fs6000}).
-\item \missing{how often the choice at the fitted parameters differs from the choice at a parameter draw; the summaries give the means and sds, not the share of flipped choices}
+\item All examples use joint price samples of hours 16 to 19.
+  The error model carries the lag-1 hour correlation of the forecast errors (0.95 in New York and 0.947 in Texas, for the normal scores of the zone errors; \path{lmpsens/joint_hours.py}).
+\item The battery has 2\,MWh and 1\,MW.
+  Prices are real-time prices at the grid buses, in \$/MWh.
+\item Reserve revenue is a limitation of these examples.
+  The model has no reserve offer costs, so reserve prices come only from the reserve curve (on Texas it has floors of 20 and 10\,\$/MWh), while real 2024 day-ahead reserve prices were 4 to 10\,\$/MW-h, dollars per megawatt of reserve capacity per hour (\path{notes/battery_operator_questions.md}).
+\item The New York values come from the hourly production run (2000 parameter draws, hourly operating points, 4\,032\,316 OPF solves; \path{results/joint_hours/ny_is_battery_hourly_prod_scarcity_iso/summary.md}).
+  The Texas values come from a small hourly run with 20 parameter draws (\path{results/joint_hours/texas2k_is_battery_hourly_scarcity_iso_fs6000/summary.md}).
+  \missing{replace the Texas small run values with the Texas hourly production run}
+\item $V$ and $K$ are in \$/MWh of stored energy, a 1\,MWh position.
+  The planning note reports \$/MW-day for the 2\,MWh, 1\,MW battery.
 \end{itemize}
 
-\subsection{Charge--discharge price difference}
-\label{sec:ex_spread}
-
-\claim
-The price difference between midday charging and evening discharging, net of round-trip losses, has an sd over parameter draws that is still to be computed.
-
-\evidence
-\begin{itemize}
-\item Round-trip efficiency of 85\% for ERCOT batteries, from \path{notes/battery_operator_questions.md}.
-\item \missing{the midday block has no run yet; the joint hours 16-19 runs give only the evening side}
-\end{itemize}
-
-\subsection{Holding charge for a spike}
-\label{sec:ex_spike}
-
-\claim
-The probability that the maximum price over hours 16 to 19 exceeds a spike level decides whether holding charge for a spike pays.
-That probability depends strongly on the error parameters.
-
-\evidence
-\begin{itemize}
-\item The statistic is $P(\max_{h=16,\dots,19}\lambda_h>\text{spike level})$ and its sd over parameter draws.
-  The spike level is the 0.99 quantile of the price at the fitted parameters: 782.534\,\$/MWh at New York bus 1486 and 376.594\,\$/MWh at Texas bus 7293.
-\item Over 2000 parameter draws the probability has mean 0.0203 and sd 0.0149 on New York (se of the mean 0.0003), and mean 0.0301 and sd 0.0290 on Texas (se 0.0006).
-  The sd is about three quarters of the mean on New York and about the size of the mean on Texas.
-  This sd is the spread of the per-draw means and is not corrected for each draw's own inner sampling error.
-\end{itemize}
-
-\subsection{Duration choice}
-\label{sec:ex_duration}
-
-\claim
-Whether a 4-hour battery earns more than a 2-hour one may depend on the error parameters; this is not computed yet.
-
-\evidence
-\begin{itemize}
-\item Durations of 1, 2 and 4 hours.
-\item The sd over parameter draws of the 4-hour minus 2-hour revenue can be compared with the NYISO market monitor's model, which puts a 4-hour battery about \$10/kW-yr above a 2-hour one (Potomac Economics, 2024 State of the Market Report, printed pp.~20--21).
-  ERCOT's average battery duration at the end of 2024 was 1.6 hours (same report, printed p.~22).
-\item \missing{the 4-hour minus 2-hour revenue difference; the joint hours 16-19 runs give only the 2 MWh, 1 MW rule}
-\end{itemize}
-
-\subsection{Fixed payment or hold}
+\subsection{Day-ahead or real time}
 \label{sec:ex_hold}
 
 \claim
-Distribution uncertainty alone may reverse the choice between accepting a fixed payment and holding the energy to sell over hours 16 to 19; the share of draws that reverse it is not computed yet.
+Averaging over plausible error distributions raises the expected real-time revenue of holding energy.
+Whenever $K$ lies between $V_0$ and $\bar V$, the decision reverses.
+The share of draws with a reversed decision measures how often.
 
 \evidence
 \begin{itemize}
-\item The battery accepts a fixed payment $K$ (\$/MWh of stored energy), or holds its energy and sells it over hours 16 to 19 by the sale rule of Section~\ref{sec:ex_threshold}.
-\item The statistic is the share of parameter draws for which holding pays more than $K$, against the choice at the fitted parameters.
-\item \missing{K to be chosen by the user; at $K=50$ \$/MWh on New York, 0.812 $\pm$ 0.009 of draws for which holding is chosen}
-\item The mean of the four evening prices over the draws is a related statistic the runs do give: 62.35 $\pm$ 0.38 \$/MWh (sd 16.86\,\$/MWh) on New York and 201.45 $\pm$ 0.32 \$/MWh (sd 14.53\,\$/MWh) on Texas.
-\item The earlier single-rule version, with its old numbers, is superseded and kept under Left out (Figure~\ref{fig:reversal}).
+\item \textbf{Decision.}
+  The operator has 1\,MWh of evening energy.
+  Committing it in the day-ahead market sells it for the day-ahead price $K$ (\$/MWh), which is known when the decision is made (the model keeps $K$ known at decision time).
+  The threshold sale rule sells in each of hours 16 to 19 whose real-time price exceeds a threshold $c$, and sells what remains at the end of the window at the real-time price.
+  Holding the energy for real time earns the revenue of this rule.
+  Let $V$ be the per-MWh revenue of the 2\,MWh threshold rule (the rule's revenue for the 2\,MWh battery divided by 2), averaged over real-time prices under one fixed error distribution.
+  The operator holds if $V>K$ and commits otherwise.
+\item \textbf{Thresholds.}
+  The threshold $c$ is the 0.9 quantile of the price at the fitted parameters: 35.71\,\$/MWh at Texas bus 7049, 231.182\,\$/MWh at Texas bus 7293 and 32.516\,\$/MWh at New York bus 1486 (\path{notes/battery_examples.md}, example C).
+\item \textbf{Splitting the battery.}
+  Committing a fraction of the battery to the day-ahead market and holding the rest is the same choice made per MWh, so the decision above applies to each fraction.
+  A price-dependent day-ahead offer works like the threshold rule, so the same comparison applies.
+\item \textbf{Effect of averaging.}
+  Including distribution uncertainty means using $\bar V$, the average of $V$ over the plausible error distributions (parameter draws), in place of $V_0$, the value at the fitted distribution.
+  Averaging raises $V$ in all three cases.
+  Any $K$ between $V_0$ and $\bar V$ flips the decision from commit to hold.
 \end{itemize}
 
-\todo
+\begin{table}[ht]
+\centering
+\caption{Expected revenue $V$ of holding, in \$/MWh, at the fitted distribution ($V_0$) and averaged over the draws ($\bar V$); New York from 2000 draws, Texas from a small run with 20 draws; for New York, $\bar V$ is the mean of $V$ over the draws.}
+\begin{tabular}{llrr}
+Grid & Bus & $V_0$ & $\bar V$ \\
+\hline
+Texas & 7049 & 37.9 & 42.8 \\
+Texas & 7293 & 182.8 & 189.7 \\
+New York & 1486 & 75.5 & 81.8 \\
+\end{tabular}
+\end{table}
+\missing{replace the Texas values in the table with the Texas hourly production run; the New York $\bar V$ is the mean of \texttt{V\_0} over the 2000 draws in \path{results/joint_hours/ny_is_battery_hourly_prod_scarcity_iso/draws.parquet} (se 0.56\,\$/MWh, not counting each draw's own inner sampling error)}
+
 \begin{itemize}
-\item \missing{the midday block needed for the second example}
+\item \textbf{Share of draws that reverse.}
+  The share of draws that reverse is the share of parameter draws for which the better choice differs from the choice at the fitted distribution.
+  On New York bus 1486 the share rises from $0.0230\pm0.0034$ at $K=0.6\,V_0$ to $0.5255\pm0.0112$ at $K=V_0$, and falls to $0.1165\pm0.0072$ at $K=1.5\,V_0$ ($V_0=75.50$\,\$/MWh; \path{results/joint_hours/ny_is_battery_hourly_prod_scarcity_iso/summary.md}).
+  The share depends strongly on $K$, so the paper states $K$ as a fraction of $V_0$ or a dollar value.
+\item \textbf{Texas values.}
+  The Texas rows of the table come from the 20-draw hourly small run, with $V_0=182.82$\,\$/MWh on bus 7293 (\path{results/joint_hours/texas2k_is_battery_hourly_scarcity_iso_fs6000/summary.md}; predictive $189.67\pm3.44$ in \path{results/joint_hours/hourly_small_run_checks.md}).
+  They are replaced when the Texas hourly production run returns.
+\end{itemize}
+
+\begin{table}[ht]
+\centering
+\caption{Share of parameter draws whose better choice differs from the choice at the fitted distribution ($\pm1$ se). New York is from the hourly production run with 2000 draws (bus 1486, $V_0=75.50$\,\$/MWh); the Texas rows are missing until the Texas hourly run is finished.}
+\begin{tabular}{llrrr}
+Grid & $K/V_0$ & $K$ (\$/MWh) & Choice at fitted & Share reversed \\
+\hline
+New York 1486 & 0.6 & 45.30 & hold & $0.0230\pm0.0034$ \\
+New York 1486 & 0.8 & 60.40 & hold & $0.1960\pm0.0089$ \\
+New York 1486 & 0.9 & 67.95 & hold & $0.3265\pm0.0105$ \\
+New York 1486 & 1.0 & 75.50 & either & $0.5255\pm0.0112$ \\
+New York 1486 & 1.1 & 83.05 & commit & $0.3980\pm0.0109$ \\
+New York 1486 & 1.2 & 90.60 & commit & $0.3000\pm0.0102$ \\
+New York 1486 & 1.5 & 113.25 & commit & $0.1165\pm0.0072$ \\
+Texas 7049 & \multicolumn{4}{l}{\missing{TX hourly cluster run}} \\
+Texas 7293 & \multicolumn{4}{l}{\missing{TX hourly cluster run}} \\
+\end{tabular}
+\end{table}
+\missing{fill the Texas rows from the Texas hourly production run}
+
+\subsection{Choice of evening hours}
+\label{sec:ex_hours}
+
+\claim
+The choice of which evening hours to sell barely changes with the error distribution, because the order of hours is set by the daily load and solar shape, which do not depend on the error parameters.
+
+\evidence
+\begin{itemize}
+\item The fitted pair is the pair of hours among 16 to 19 with the highest fitted mean price, and that ranking follows the daily load and solar shape.
+  Keeping the fitted pair instead of the best pair for a parameter draw costs, averaged over the draws, about 0.005\,\$/MWh on New York bus 1486.
+  \missing{TX hourly cluster run: the cost on Texas buses 7049 and 7293}
+  On New York, the best pair differs from the fitted pair in 0.6\% of the 2000 draws.
+  \missing{replace the Texas values with the Texas hourly production run; the small run has 20 draws, source \path{results/joint_hours/hourly_small_run_checks.md}; the New York value is from \path{results/joint_hours/ny_is_battery_hourly_prod_scarcity_iso/summary.md} and the check in that file}
+\item The price levels move with the error distribution, but the daily load and solar shape that rank the hours do not.
+  This is the contrast with Section~\ref{sec:ex_hold}, where the decision depends on the price level.
+\end{itemize}
+
+\subsection{Planning note: battery value}
+\label{sec:ex_planning}
+
+\claim
+What the battery is worth does not enter an operating decision, which is made with the battery already installed, so value and duration are only factors for planning a project.
+The spread of value across plausible distributions is one such factor.
+
+\evidence
+\begin{itemize}
+\item \textbf{Revenue.}
+  The revenue of the threshold rule for the 2\,MWh, 1\,MW battery is measured in \$/MW-day, the daily revenue of the battery per MW of power.
+  Its sd across draws is about a third of its fitted value on New York (sd 50.1 on a fitted 151\,\$/MW-day), with each draw's inner sampling error removed (the production run with 2000 draws; \path{results/joint_hours/hourly_small_run_checks.md}).
+  On Texas bus 7049 the sd is about a quarter of the fitted value (sd 20 on a fitted 76\,\$/MW-day), in the small run, without that correction.
+  \missing{replace the Texas values with the Texas hourly production run; source \path{results/joint_hours/hourly_small_run_checks.md}}
+\item \textbf{Duration.}
+  A 4-hour battery earns more than a 2-hour one, by 26\,\$/MW-day at the fitted distribution on New York bus 1486, with an sd of 26.3 across the draws, with each draw's inner sampling error removed (the production run with 2000 draws; \path{results/joint_hours/ny_is_battery_hourly_prod_scarcity_iso/summary.md} and \path{results/joint_hours/hourly_small_run_checks.md}).
+  The NYISO market monitor's model puts a 4-hour battery about \$10/kW-yr above a 2-hour one (Potomac Economics, 2024 State of the Market Report, printed pp.~20--21).
+  ERCOT's average battery duration at the end of 2024 was 1.6 hours (same report, printed p.~22).
+\item \textbf{Spike probability.}
+  The probability that the maximum price over hours 16 to 19 exceeds the 0.99 quantile of the price at the fitted distribution (782.534\,\$/MWh at New York bus 1486 and 376.594\,\$/MWh at Texas bus 7293) has, over 2000 draws, mean 0.0356 and sd 0.0215 on New York.
+  \missing{TX hourly cluster run: the same mean and sd on Texas}
+  These sds are the spread of the means for each draw and do not have each draw's inner sampling error removed.
 \end{itemize}
 
 
@@ -1510,7 +1602,8 @@ Distribution uncertainty alone may reverse the choice between accepting a fixed 
 
 \evidence
 \begin{itemize}
-\item Limits: one period, DC-OPF, load errors only, summer hours 16 to 19, synthetic grids.
+\item Limits: one period, DC-OPF, load errors only, summer evening hours 16 to 19, synthetic grids.
+  The battery examples also use charging hours 10 and 11.
 \item Two modelling limits:
   \begin{itemize}
   \item The batteries' daily charge and discharge pattern is not modelled.
@@ -1534,7 +1627,7 @@ Distribution uncertainty alone may reverse the choice between accepting a fixed 
 \label{sec:cut}
 \addcontentsline{toc}{section}{Left out of the paper}
 \begin{itemize}
-\item The earlier commit-or-keep battery decision (New York bus 1486, 1\,MWh over hours 16 to 19). Its numbers below are superseded by the fifth example of Section~\ref{sec:ex_hold}, which awaits the joint hours 16 to 19 run; the evidence and its figure (Figure~\ref{fig:reversal}) are kept here.
+\item The earlier commit-or-keep battery decision (New York bus 1486, 1\,MWh over hours 16 to 19). Its evidence and figure (Figure~\ref{fig:reversal}) are kept here, from the hourly production run behind Section~\ref{sec:ex_hold}.
 
 \item $n^*$ on the 5-bus example (\path{results/pjm5_nested}).
 \item Inner importance sampling against plain sampling on two Texas draws (old fit).
@@ -1545,38 +1638,25 @@ Distribution uncertainty alone may reverse the choice between accepting a fixed 
 \end{itemize}
 
 
-\paragraph{Evidence for the earlier commit-or-keep decision (superseded).}
-For a battery at New York bus 1486, distribution uncertainty alone can reverse the choice between a fixed payment and keeping energy for the evening peak.
+\paragraph{Evidence for the commit-or-keep decision.}
+For a battery at New York bus 1486, distribution uncertainty alone can reverse the choice between a fixed payment and keeping energy for the evening peak (\path{results/joint_hours/ny_is_battery_hourly_prod_scarcity_iso/summary.md}; 2000 parameter draws; units \$/MWh).
 \begin{itemize}
-\item Decision: accept a fixed payment $K$ for the stored energy, or keep it over hours 16 to 19 ($N=4$).
-  The operator who keeps sells in the first hour with price above $c_0 = 34.99$ \$/MWh, or at the end of the window at $b = 32$ \$/MWh if no hour does.
-  The probability that some hour exceeds $c_0$ is $q = 1-(1-P(\lambda>c_0))^N$, and keeping pays $V(\theta)=qT+(1-q)b$, where $T$ is the mean price conditional on $\lambda>c_0$.
-  The value at the fitted parameters is $V_0 = V(\theta_0)$.
-\item Stratified nested run with inner importance sampling, capped (\path{results/ny_nested/outer_is/strata_IS_R300top.md}; 3100 draws in 4 strata, 601788 solves). Units: \$/MWh of stored energy.
-  \begin{itemize}
-  \item $\E[V] = 44.66 \pm 0.21$ and $\sigma_{\text{dist}} = 17.29 \pm 0.53$, about 40\% of the mean.
+\item Decision: accept a fixed payment $K$ for the stored energy, or keep it and sell with the threshold rule over hours 16 to 19.
+  $V(\theta)$ is the per-MWh revenue of the rule at parameters $\theta$, and the value at the fitted parameters is $V_0=75.50\pm0.89$.
+\item The mean over draws is $81.78\pm0.56$ and the net between-draw sd is $25.04\pm0.57$, about a third of the mean.
   A payment $K$ near the mean is above or below $V(\theta)$ depending on $\theta$.
-  \item $P(V>60) = 0.1147 \pm 0.0041$ and the 95th percentile of $V$ is $77.38 \pm 1.4$.
-  \item $n^* = 127 \pm 7.8$ samples of hourly prices ($\pm1$ se, from $\sigma_{\text{dist}}=17.29\pm0.53$).
-  \end{itemize}
-\item Reversal at one payment, $K=50$ \$/MWh.
-  At the fitted parameters, accepting $K$ is better, but keeping pays more than accepting $K$ for $0.217\pm0.005$ of the parameter draws.
-  For $0.147\pm0.004$ of the draws, keeping pays more by over 2 inner se (Figure~\ref{fig:reversal}).
-  The inner se is the se of the inner importance-sampling estimate of $V(\theta)$.
 \item The reversals are not inner noise.
-  The median inner se of $V$ per draw is 1.15 \$/MWh, against a between-draw sd of $17.29\pm0.53$ \$/MWh.
-  Correcting for the inner noise (SIMEX) changes the shares by less than 0.01.
+  The median inner se of $V$ per draw is 2.78, against the net between-draw sd of 25.04.
+  The plain sd of one sample at the fitted parameters is 156.27, so $n^*=(156.27/25.04)^2\approx39$.
+\item The share of draws whose better choice differs from the fitted one peaks at $0.5255\pm0.0112$ at $K=V_0$ (Figure~\ref{fig:reversal}).
 \end{itemize}
 
 
 \begin{figure}[ht]
 \centering
 \includegraphics{draft_reversal.pdf}
-\caption{\textbf{Point: near $V_0$, many parameter draws favour a different choice.}
-Blue: the share of parameter draws for which keeping pays more than the payment $K$ (\$/MWh), with the $\pm1$ se shading from bootstrap resampling within strata.
-Black: the choice at the fitted parameters, where keeping is better for $K$ below $V_0=39.78$\,\$/MWh and accepting $K$ above.
-The vertical distance between the blue curve and the black step is the share of draws whose better choice differs from the fitted one.
-\emph{Draft}; New York bus 1486, capped, 3100 draws.}
+\caption{Share of parameter draws whose better choice differs from the choice at the fitted parameters, as a function of the payment $K$ (\$/MWh), for New York bus 1486 (2000 draws, $V_0=75.50$\,\$/MWh); the share peaks at 0.53 at $K=V_0$.
+The Texas panel is to be added \missing{TX hourly cluster run}.}
 \label{fig:reversal}
 \end{figure}
 

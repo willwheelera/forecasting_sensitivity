@@ -49,3 +49,19 @@ def test_column_slicing_known_F():
 def test_zero_exceeders_is_nan():
     T, s2 = tail_mean_draws(np.array([[0.0]]), np.array([[0.0]]), np.array([[np.nan]]), 100, np.array([3.0]))
     assert np.isnan(T[0, 0]) and np.isnan(s2[0, 0])
+
+
+def test_jackknife_tail_reduces_ratio_bias():
+    """lam ~ Exp(1), weights w = 1 + lam / 2, c = 1: T = E[w lam 1{lam>c}] / E[w 1{lam>c}] = 2.25 exactly. With R = 40 samples per draw the plain
+    ratio is biased; the 10-group jackknife (as in moderate_cap_stats.per_draw, nested.tail_corrected's engine) is closer and unbiased to the se."""
+    from lmpsens.nested import group_tail_sums, jackknife_tail
+    rng = np.random.default_rng(5)
+    g, R, k = 20000, 40, 10
+    lam = rng.exponential(1.0, (g, R))
+    W = 1 + lam / 2
+    T, Tjk, _ = jackknife_tail(*group_tail_sums(W, lam[..., None], np.array([1.0]), np.zeros(R, int), k))
+    T, Tjk = T[:, 0], Tjk[:, 0]
+    ok = np.isfinite(Tjk) & np.isfinite(T)
+    bias, bias_jk = T[ok].mean() - 2.25, Tjk[ok].mean() - 2.25
+    se = Tjk[ok].std() / np.sqrt(ok.sum())
+    assert abs(bias_jk) < abs(bias) and abs(bias_jk) < 4 * se
