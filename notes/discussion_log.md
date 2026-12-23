@@ -493,3 +493,91 @@ User positions on what the paper should be (12-15), kept for the record:
 - 2026-12-23 (user): winter selection excludes Winter Storm Uri (2021-02-08..02-21 dropped from ERCOT winter fits) — would distort the statistics.
 - 2026-12-23 (user): keep Winter Storm Elliott (Dec 2022) in winter data — Elliott-type events (~every 2-3 yr) are represented at about their true rate in ~9 winters; Uri (once in decades) is not. Check: winter fits with vs without Elliott.
 - 2026-12-23: Winter TX fast-start calibrated to 12000 MW (summer rule: theta0 adder share ≈ real RTORPA>$1 share; winter model 0.7% vs real 0–0.55%). Cause of high winter scarcity at 6000: winter evening load 85–87 GW (same as summer peak), winter evening solar CF 0.16–0.18 vs 0.36–0.41, larger error sd. Uri was already excluded by dataset.EXCLUDE (2021-02-09..26). Elliott kept; without-Elliott refit changes median nu 4.16→4.27 (ERCOT), 9.19→9.20 (NY), sd <0.3% median, max per-zone 3.4% — negligible. NY winter run started locally 2026-12-23.
+
+
+## 2026-12-23 topic queue cleanup
+- Backup of the previous queue: scratchpad topic_queue_backup.md. Items tagged (stale?) were kept because their status could not be verified.
+- Removed (queue l.13): "12-19 evening, l.902 filled (tab:isratio, Student-t bullet; editor flags fixed); IS runs c...": resolved: Student-t/skew-t ratios and the t check are in paper.tex tab:isratio (l.366-368).
+- Removed (queue l.14): "12-19 17:10, outline \missing runs and analysis (5 background agents; the 12-19 16:45 item...": status note of 12-19 outline agents; all done (discussion_log 12-19), outline superseded by paper.tex.
+- Removed (queue l.15): "l.1097 (repeat the B screening check): drop the item per the 12-14 decision (B is alarm an...": outline-only (l.1097); B ranking dropped 12-14, paper.tex has no B screening/Spearman claim.
+- Removed (queue l.16): "Midday law DONE 12-19 (results/joint_hours/midday_law.md; shifts_12_15.parquet; tracker_la...": superseded: midday two-block example replaced by hourly operating points (decision 12-21); paper.tex has no midday block.
+- Removed (queue l.17): "Jackknife check DONE 12-19 (l.897; results/inner_is_validation/summary.md "Jackknife noise...": resolved: jackknife check recorded in results/inner_is_validation/summary.md and used in paper.tex.
+- Removed (queue l.18): "Outline numbers DONE 12-19 (results/outline_fill_1219/summary.md, items 1-9; follow-ups 10...": DONE status of 12-19 outline numbers; content in results/outline_fill_1219/summary.md and paper.tex.
+- Removed (queue l.19): "DONE 12-20: NY moderate cap = 1000 applied (numbers, draft figures, outline; editor flags...": sub-item of the 12-19 outline-numbers item: NY cap 1000 applied 12-20, done.
+- Removed (queue l.20): "(wording) l.554 "variance rises by only 4%/2%": the theta0 stand-in Var_theta(E)/Var(lambd...": sub-item: variance-rise wording resolved; paper.tex l.597 uses the law-of-total-variance share (1.40% NY, 0.82% TX).
+- Removed (queue l.21): "(battery, with the battery topic) K is undefined in notes; at K=50 NY holds at theta0 and...": sub-item: K choice resolved; paper.tex l.676-677 gives the hold/commit share over a K/V0 sweep.
+- Removed (queue l.22): "Outline follow-ups 10-13 DONE 12-19 (same summary.md): equal-solves gain of inner IS over...": DONE follow-ups 10-13 of the 12-19 outline numbers; recorded in results/outline_fill_1219/summary.md.
+- Removed (queue l.24): "Battery run 12-21: user chose hourly operating points (see discussion log 12-21); coder bu...": status: hourly battery runs finished (NY 12-21, TX synced 12-23, discussion_log).
+- Removed (queue l.32): "Venue fit: DECIDED 12-18 (log). Intro restructure for TEMPR with a notes agent; raise the...": DECIDED 12-18 (discussion_log).
+- Removed (queue l.37): "jk10 vs half-sample T rows (12-11, strata_A_ml_jk10, k = 10 jackknife, same seeds; NY 6,04...": superseded: jk10 vs half-sample on pre-tracker strata_A_ml_jk10; the paper reference is the tracker run with the jackknife.
+- Removed (queue l.40): "n* values from pre-reserve-curve runs still in the outline: table caption l.203 ('6 to 160...": outline-only n* refresh; paper.tex quotes n* from the reserve-curve runs (l.743).
+- Removed (queue l.41): "Standing goal (user 12-09): fill the data gaps in paper_outline.tex. The items below hold...": outline-only standing goal (fill paper_outline.tex gaps); paper.tex is now the draft.
+- Removed (queue l.42): "Nested vs linear interval (12-09 runs). NY E[λ] at 1486/1493/651: nested sd 4.6-5.2 vs lin...": pre-tracker 12-09 comparison with the linear B ratio (B is alarm/attribution only); table design decided 12-10 and built (error_table).
+- Removed (queue l.43): "VOLL split (12-10, strata_A_ml, 2000 draws each, system P(shed) as proxy for P(λ_bus=VOLL)...": continuation of the previous item (12-10 VOLL split on pre-cap/pre-tracker strata_A_ml).
+- Removed (queue l.44): "Family comparison _four (12-09). Family spread (skew-t / JSU / NIG at theta0, paired) is 2...": pre-reserve-curve family comparison _four; superseded by family_paired scarcity_iso runs (paper tab:family).
+- Removed (queue l.45): "subset200 and E_theta[sigma^2(theta)] (12-11, strata_A_ml_subset200, B = 200; NY 604,140 s...": pre-tracker subset200 run; its T-row problem is covered by the plain-variance task kept in Running.
+- Removed (queue l.46): "IS vs plain variance ratio on the ML fit (12-11, is_zone/ml, skew-t zone proposal, N = 900...": superseded: IS vs plain ratios on the ML fit replaced by the reserve-curve ratios in paper.tex tab:isratio.
+- Removed (queue l.47): "cross_group on the strata run (12-11, results/cross_group_effect_strata_A_ml; 1162 s by ha...": superseded: cross_group on strata_A_ml replaced by the tracker and scarcity cross_group runs (results/cross_group_effect_*_tracker*).
+- Removed (queue l.48): "Decisions: agent report "Outline figs 2-4 revisions" (task a1907ec924c33d5d0) is unread; o...": unread outline-figure agent report (12-09) for outline figs now redone; superseded by paper.tex.
+- Removed (queue l.49): "From the 12-14 interval drafts (notes/fig_drafts/draft_intervals, draft_B_vs_sd): (a) TX 5...": 12-14 interval drafts: Fig 4 (intervals) was cut 12-22; (c) resolved (E and excess nested sd equal, 12-19 follow-ups); B in figures dropped.
+- Removed (queue l.54): "Refresh n* (about 6 to 160 in Main points and Contribution) for the reserve curve runs, TX...": outline n* refresh; paper.tex has n* from the reserve-curve runs.
+- Removed (queue l.55): "Interval figure (decided 12-18, follows the 12-14 decision that B is alarm and attribution...": interval figure was cut 12-22 (discussion_log, Fig 4 cut).
+- Merged (queue l.140): "Stratified nested summary: two lines misleading in stratified mode ('B x N 650' and IS par..." into the item at l.56.
+- Removed (queue l.57): "Tracker runs are now the paper's reference (12-15 decision): rebuild n* (tab:prop_nstar),...": done: tracker runs are the reference; tab:nested and n* rebuilt (cross_group/resummarize done 12-16).
+- Removed (queue l.58): "Committed 12-08 as 343e79b (560 tests passed); PDFs, credentials, data parquets and papers...": status note: commit 343e79b of 12-08, recorded in git log.
+- Removed (queue l.60): "tab:nested in paper_outline.tex lacks the 12-10 columns (nested mean ± se, fixed-θ0 se at...": outline tab:nested columns; table now in paper.tex.
+- Removed (queue l.61): "paper_outline.tex ~line 368 '5 to 12 samples on Texas' and old tab:nstar Texas rows are pr...": outline l.368 and old tab:nstar, no longer in paper.tex.
+- Removed (queue l.62): "Outline number check: degenerate gap 59.5 ± 1.5 (now moot: gap retired under the VOLL cap,...": outline number check: degenerate gap retired, other items refer to text no longer in paper.tex.
+- Merged (queue l.164): "(12-09 fill pass) ERCOT p99 142 $/MWh stays \unchecked: no file confirms it; record its so..." into the item at l.63.
+- Merged (queue l.176): "README review (from 12-11): the README is rewritten to current results. Open question: kee..." into the item at l.66.
+- Merged (queue l.79): "Tasks: README 5-bus bullets were carried over from the old README unchecked; verify agains..." into the item at l.66.
+- Removed (queue l.69): "Test split has drifted: the default `uv run pytest` took 720 s on 12-09 (CLAUDE.md says ~7...": resolved: CLAUDE.md now gives ~135 s default suite with slow markers.
+- Removed (queue l.70): "strata_IS_R300top.md says R = 100, but the run used R per stratum [100,100,100,300]. The r...": superseded run strata_IS_R300top (R per stratum); not cited in paper.tex or notes.
+- Removed (queue l.71): "NY mixbus_T: check per-bus hit ESS before using its T rows (inner IS bias, decision 1c)....": superseded: mixbus_T runs (pre-tracker) are not used by the paper.
+- Merged (queue l.178): "TX strata_A_ml_inner crashed 12-12 at the inner-table save (variable inner width across st..." into the item at l.73.
+- Removed (queue l.82): "DONE 12-19 (reserve-curve, cap, shed_split, cap_sweep, joint_hours, family_paired, n*, boo...": DONE 12-19 per its own text (code reviews).
+- Merged (queue l.99): "When the latest-error (lag / day-ahead) mean correction from forecast_test is written into..." into the item at l.97.
+- Merged (queue l.114): "Caching on NY/TX (user focus 2026-11-30: 'caching does not work on realistic systems'). Me..." into the item at l.112.
+- Merged (queue l.116): "Region cache result (coding_queue 18, 2026-11-25; lmpsens/basiscache.py; validation scratc..." into the item at l.112.
+- Merged (queue l.118): "Basis-bits benchmark result (2026-11-25; scratchpad item18b/ a_*.log, N=10,000, seeds 118..." into the item at l.112.
+- Merged (queue l.120): "basiscache review (done): memory = SuperLU over-allocation (~5x nbytes, not a leak); looku..." into the item at l.112.
+- Merged (queue l.122): "MonitoredOPF wired into grid_cases (coder done 2026-11-30; reviewed; coder fixing flags in..." into the item at l.112.
+- Removed (queue l.128): "Texas2k operating point: base B + 4705 MW buffer decided (user, 2026-11-24), see coding_qu...": superseded: 12-sampled-day ERCOT price files replaced by the full-year 2025 prices (item kept under Later); Texas2k operating point decided 11-24.
+- Removed (queue l.129): "(12-08, from the λ_up/λ_dn discussion) How ISOs resolve degenerate LMPs in practice (which...": superseded: degenerate-LMP/which-dual question retired by the VOLL cap and reserve-curve price model.
+- Removed (queue l.134): "TX is_prod s1619 done 12-08 (results/texas2k_is_zone/s1619/summary.md): P(shed) t 0.03083...": superseded: s1619 is_prod runs replaced by the reserve-curve zone is_prod runs (paper tab:isratio).
+- Removed (queue l.138): "TX nested mixbus_T_B2000 done 12-09 (3.3 h, 3.0e6 solves; results/texas2k_nested/mixbus_T_...": superseded: mixbus_T_B2000 pre-tracker run; paper numbers come from the tracker/scarcity runs.
+- Removed (queue l.142): "Variance ratio of inner importance sampling against plain sampling on the current Texas fi...": resolved: variance ratio on the current Texas fit in paper.tex tab:isratio (TX skew-t 1125/1063).
+- Removed (queue l.143): "New York plain reference run with z of −6.9: decide whether it is needed for the capped ne...": resolved 12-09 (z = -6.9 was inner-noise bias, see item at old l.161, itself removed).
+- Removed (queue l.148): "(12-09, outline figures) The New York value at the fitted parameters, V0 = 40.17 ± 0.68, i...": resolved: capped V0 computed (NY 39.78 +- 0.63) and the battery numbers were redone with hourly runs.
+- Removed (queue l.150): "(12-09) The New York panel of draft_floor_all is still pre-cap (100 draws); redraw from a...": outline NY floor panel pre-cap; redrawn 12-21 (outline audit).
+- Removed (queue l.151): "(12-09) Texas mean price at bus 7293 has n* ≈ 6 (single-sample variance dominated by the s...": TX bus 7293 n* ~ 6 pre-cap; TX primary is now 7049 with n* from the reserve-curve runs.
+- Removed (queue l.152): "User idea (12-09): maybe present a comparison of the error estimates from linear B vs nest...": B-vs-nested comparison: B is alarm/attribution only (12-14), not a bar in any paper figure.
+- Removed (queue l.153): "Outline ~line 539: 'n^* = 145 (131 to 160)' is a 5-95% interval; switch to +-1 se to match...": outline l.539 n* interval wording; text rewritten in paper.tex.
+- Removed (queue l.154): "Outline line 389 '(\precap{New York only})' reads oddly, and \precap seems to render its t...": outline l.389 \precap macro; no \precap in paper.tex.
+- Removed (queue l.155): "Texas recap done 12-09 (coder): family, bootstrap, transformed_intervals summaries capped;...": 12-09 recap status note, superseded by reserve-curve reruns.
+- Removed (queue l.156): "Outline ~line 343: 1/nu 0.101 and 0.160 match no pooled summer-peak fit (0.101 = NYISO WES...": outline l.343 1/nu values; text no longer in paper.tex.
+- Removed (queue l.157): "Family run saved only buses 7293, 7049 (relevant to decision 001(c)); P(shed) skew-t 0.009...": pre-reserve family run saved buses 7293/7049 only; family_paired rerun with scarcity_iso supersedes it.
+- Removed (queue l.158): "texas2k_bootstrap summary: shed-decomposition and tail-check sections still use uncapped n...": texas2k_bootstrap rerun with scarcity_iso (12-18); old uncapped sections replaced.
+- Removed (queue l.159): "NY recap done 12-09 (coder): NY VOLL is 2000 $/MWh (not 5000). V0 capped 39.78 +- 0.63; pl...": 12-09 NY recap status note, superseded by the tracker/scarcity reruns.
+- Removed (queue l.160): "NY B = 2000 nested run queued in job_queue.md: ~1.9M solves, ~40 min, 2.3 GB peak. Needs t...": resolved: NY B=2000 nested run replaced by strata runs, done.
+- Removed (queue l.161): "Resolved 12-09: P(V>60) z = -6.9 is inner-noise bias in the plain reference (R = 250; one...": resolved 12-09; outline-only fill-pass instructions.
+- Removed (queue l.162): "(12-09 fill pass) Texas variance ratios 28.4 (skew-t) / 12.6 (Student t) from the coder re...": resolved: TX variance ratios now in paper.tex tab:isratio (no \missing).
+- Removed (queue l.163): "(12-09 fill pass) NY tab:nested lacks se of Q0 and B and both 5-95% interval columns (capp...": outline fill-pass item; tab:nested and intervals rebuilt for paper.tex.
+- Removed (queue l.165): "(12-09 fill pass) Capped NY n* for V is now 127 +- 7.8 (sigma 17.29 +- 0.53); Texas family...": outline numbers (NY n* for V, family means) from pre-tracker runs, superseded.
+- Removed (queue l.169): "(12-09) Four-bus family run: NY done (results/ny_family_paired_four, 400000 solves, 368 s)...": superseded: _four family runs replaced by scarcity_iso family_paired.
+- Removed (queue l.170): "12-10 jk10 implemented (coder; lmpsens/nested.py, experiments/nested.py, outer_strata.py,...": superseded: jk10 pre-tracker reruns; jackknife is in the tracker runs.
+- Removed (queue l.172): "Battery examples (notes/battery_examples.md): §5 numbers assume independent hours and are...": superseded: notes/battery_examples.md section 5 replaced by the hourly battery runs.
+- Removed (queue l.174): "Outline number discrepancies: fig:prop_floor says n* ≈ 127 but tab:prop_nstar gives 110 ±...": outline number discrepancies (fig:prop_floor vs tab:prop_nstar); outline figure superseded.
+- Removed (queue l.186): "Rebuild `notes/paper_outline.tex`: the build from the figures agent (outline figs 2-4 revi...": outline build hang of 12-14; outline superseded by paper.tex.
+- Removed (queue l.188): "NY tracker-law nested run finished (results/ny_nested/strata_A_ml_tracker, exit 0, 6,042,6...": done: tracker run compared and used in paper.tex.
+- Removed (queue l.193): "Midday-charge battery example: two-block day needs a parameter coupling between the 12-15...": superseded: midday-charge two-block example replaced by hourly operating points.
+- Removed (queue l.195): "12-21 running: TX 7049 primary (decided, discussion_log 12-21). general agent: 7049 counte...": 12-21 status note (7049 primary), done per item at old l.198.
+- Removed (queue l.196): "12-21 figures agent done: floor_bus7049 (TX reserve-curve run dir) and draft_family with a...": 12-21 figures status; draft_intervals/draft_exceed not needed after Fig 4 cut.
+- Removed (queue l.197): "12-21 numbers agent done (outline_fill_1219 section 16): 17 of 22 rows from existing outpu...": 12-21 numbers status; rerun recording 7049 done (results/cap_sweep/..._bus7049).
+- Removed (queue l.198): "12-21 DONE: outline rewritten with TX 7049 primary, 7293 beside it, ERCOT price-level para...": DONE status note: outline rewritten with TX 7049 primary.
+- Removed (queue l.199): "12-21 Running/ready: TX inner_buses rerun (prices at all buses incl. 7049; 7293 capped pri...": done: TX inner_buses rerun exists (cap_sweep ..._bus7049).
+- Removed (queue l.200): "(running) Hourly battery: design choices approved 2026-12-21 (NY commitment fixed, IS tune...": status: hourly battery runs done (NY 12-21 15:16; TX synced 12-23).
+- Merged (queue l.207): "(check, same) "7 to 35%" headline vs Table spread 3.7% for TX 7293 at cap 1000: state whic..." into the item at l.204.
+- 2026-12-23 (user): abstract and headline numbers switch to the 1000 $/MWh cap on both grids (the abstract still had the 12-19 VOLL shares 29% / 7-35%). P(shed) bias share is "about half" on both grids (NY 0.515, TX 0.594). n* and detection hours were also VOLL-based; recomputing at cap 1000 from saved samples (agent) before the text edit.
+- 2026-12-23 (user): abstract carries as few numbers as possible, only key results: effect size at cap 1000 (NY ~28%, TX 4-19%); n*, detection hours and P(shed) share in words.
+- 2026-12-23: all paper statistics move to cap 1000 (no mixed-cap tables); remaining items (tab:nested B, tab:T, other nstar rows, family table, figures) being recapped from saved samples where possible, solves queued otherwise.

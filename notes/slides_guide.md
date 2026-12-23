@@ -10,12 +10,9 @@ This file adds project rules and examples to the global guide `~/.claude/guides/
 
 ## Titles
 
-- The title supports the storyline (error model → parameter uncertainty → price uncertainty → methods).
-- The title is about the slide's subject (for example skew), not about a dataset. NY and Texas are scenarios, never compared in a title; a difference between them can be a bullet.
+- The title supports the storyline (error model → parameter uncertainty → price uncertainty → methods). NY and Texas are scenarios, never compared in a title (global "Titles").
 
 ## Figures
 
-- Every panel title names the dataset, abbreviated NY / TX (or NYISO / ERCOT).
+- Panel titles abbreviate the dataset as NY / TX (or NYISO / ERCOT).
 - Axis and colorbar labels: $\xi_B$, $\xi_D$ (MW) for load errors, $\lambda_B$ ($/MWh) for price.
-- Reuse the notes figure on the current base-case map when a slide needs a concept the notes already illustrate.
-- Show spread changes as % of s, not log s.

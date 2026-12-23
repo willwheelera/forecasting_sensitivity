@@ -324,12 +324,12 @@ def cap_line(voll, recap_date):
             f"raw solver LMP." + (f" Statistics recomputed from the saved samples on {recap_date} (--recap, 0 new solves)." if recap_date else ""))
 
 
-def recap(out, case, voll):
+def recap(out, case, voll, suffix=""):
     """No solves: rewrite the 'Arm means' and 'Paired differences' sections of out/summary.md (and the cap line) from out/samples.parquet under the cap;
     adds the arm-pooled mean at each bus. Returns the table of arm-pooled means (name, mean, se)."""
     import datetime
-    f = out / "summary.md"
-    t = f.read_text()
+    t = (out / "summary.md").read_text()
+    f = out / f"summary{suffix}.md"  # suffix "" overwrites summary.md; "_cap1000" writes beside it
     df = pd.read_parquet(out / "samples.parquet")
     buses = list(BUSES[case])
     thr = read_thresholds(pd.read_parquet(out / "thresholds.parquet"))
@@ -381,7 +381,8 @@ def main(args):
     args.tag = args.tag + (f"_{sfx}" if sfx else "")  # price-model suffix of the output dir
     if args.recap:
         _, net_, _ = gc.load_network(CASE, scarcity, fast_start)
-        names, means, se, pooled = recap(gc.ROOT / "results" / (OUT_DIR[CASE] + args.tag), CASE, net_.voll)
+        cap = args.cap if args.cap else net_.voll
+        names, means, se, pooled = recap(gc.ROOT / "results" / (OUT_DIR[CASE] + args.tag), CASE, cap, f"_cap{cap:g}" if args.cap else "")
         for i, nm in enumerate(names):
             print(nm, nest.fmt(pooled[0][i], pooled[1][i]), [nest.fmt(means[a, i], se[a, i]) for a in range(len(ARMS))])
         return
@@ -495,6 +496,7 @@ if __name__ == "__main__":
     ap.add_argument("--workers", type=int, default=1)
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--recap", action="store_true", help="no solves: recompute the arm means and differences of summary.md from samples.parquet under the VOLL cap")
+    ap.add_argument("--cap", type=float, default=None, help="with --recap: cap in $/MWh (default VOLL); writes summary_cap<c>.md beside summary.md")
     ap.add_argument("--check-only", action="store_true", help="recompute only the validation section of summary.md (no solves)")
     gc.add_price_model_args(ap)
     ap.add_argument("--tag", default="", help="suffix for the output dir")

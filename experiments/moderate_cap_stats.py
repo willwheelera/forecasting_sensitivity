@@ -101,6 +101,33 @@ def interval_table(draws):
     return pd.DataFrame(out).T.rename_axis(["cap", "stat"]).reset_index()
 
 
+def interval_boot(draws, cap, nboot=300, seed=0):
+    """Rows (stat) for one cap: summarize of each stat's draws plus bootstrap se of mean, q05, q95, sd (draws resampled within strata; seed fixed).
+    Q0 has no se here (it is one number from the theta0 run)."""
+    rng = np.random.default_rng(seed)
+    rows = {}
+    d = draws[draws.cap == cap]
+    for k, key in [("E", "E"), ("P", "P"), ("E+", "E+"), ("Ps", "Ps"), ("T", "Tjk")]:
+        g = d[d.stat == key].dropna(subset=["Qbar"]).reset_index(drop=True)
+        base = summarize(g)
+        idx = [np.flatnonzero(g.stratum.to_numpy() == h) for h in np.unique(g.stratum)]
+        bs = pd.DataFrame([summarize(g.iloc[np.concatenate([rng.choice(i, len(i)) for i in idx])]) for _ in range(nboot)])
+        rows[k] = pd.concat([base, bs[["mean", "q05", "q95", "sd"]].std(ddof=1).add_suffix("_se")])
+    return pd.DataFrame(rows).T
+
+
+def interval_md(out, draws, caps, nboot=300):
+    """Write out/interval_cap<c>.md for each cap in caps from moderate_cap_draws.parquet (no solves)."""
+    for cap in caps:
+        t = interval_boot(draws, cap, nboot)
+        f = lambda v, s: f"{v:.4g} ± {s:.2g}"  # noqa: E731
+        L = [f"# Interval table at cap {cap:g} $/MWh (statistics use min(lambda, cap)), bootstrap se within strata, {nboot} resamples, seed 0", "",
+             "| stat | Q0 | nested mean ± se | q05 ± se | q95 ± se | nested sd ± se |", "|---|---|---|---|---|---|"]
+        for k, r in t.iterrows():
+            L.append(f"| {k} | {r.Q0:.4g} | {f(r['mean'], r.mean_se)} | {f(r.q05, r.q05_se)} | {f(r.q95, r.q95_se)} | {f(r.sd, r.sd_se)} |")
+        (out / f"interval_cap{cap:g}.md").write_text("\n".join(L) + "\n")
+
+
 def curve_table(ex):
     """One row per threshold x: summarize of exceed_draws.parquet."""
     return pd.DataFrame({x: summarize(g) for x, g in ex.groupby("x")}).T.rename_axis("x").reset_index()
@@ -113,9 +140,15 @@ def main():
     ap.add_argument("--cap", type=float, default=None)
     ap.add_argument("--bus", type=int, default=None, help="price bus (default first; others need experiments.inner_buses output); output dir suffix _bus<id>")
     ap.add_argument("--nx", type=int, default=27)
+    ap.add_argument("--table", action="store_true", help="no recompute: write interval_cap<c>.md (bootstrap se) for the caps in the saved moderate_cap_draws.parquet")
     a = ap.parse_args()
     tag = a.tag or TAGS[a.case]
     voll = cs.VOLL[a.case]
+    if a.table:
+        out = gc.ROOT / "results" / "cap_sweep" / f"{a.case}_{tag}{f'_bus{a.bus}' if a.bus else ''}"
+        d = pd.read_parquet(out / "moderate_cap_draws.parquet")
+        interval_md(out, d, sorted(d.cap.unique()))
+        return
     c = threshold(a.case, tag, a.bus)
     xs = np.geomspace(c, voll, a.nx)
     draws, ex, c = per_draw(a.case, tag, [a.cap or MODERATE[a.case], voll], xs, a.bus)

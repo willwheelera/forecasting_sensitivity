@@ -209,6 +209,114 @@ def run_case(case, run=None):
     return out
 
 
+CAP_BUSES = {"ny": [1486], "texas2k": [7293, 7049, 7337, 6320]}  # price buses of the capped runs; the first is the run's first price bus (cap_sweep.load_run bus=None)
+
+
+def cap_draws(case, tag, cap, bus):
+    """Per-draw statistics of min(lmp, cap) at `bus` from the saved inner IS samples (as experiments.moderate_cap_stats, no solves), plus the second moment.
+    Returns c (threshold, theta0 0.9 quantile of min(lmp, VOLL)), th0 frame (lmp_<bus>, shed_mw capped / 0-1 at theta0), dict stat -> per-draw frame (draw,
+    stratum, Qbar, s2, R) for stat in E (mean), P (> c), X2 (second moment), Ps (shed > 0), and Q0 dict. Units: $/MWh, $^2/MWh^2, probability."""
+    from experiments import cap_sweep as cs, grid_cases as gc, moderate_cap_stats as mcs
+    from lmpsens import nested as nest_lib
+    d = gc.ROOT / "results" / f"{case}_nested" / tag
+    first = CAP_BUSES[case][0]
+    b = None if bus == first else bus
+    inner = pd.read_parquet(d / "inner.parquet", columns=["variant", "draw", "sample", "shed_mw", "logw"])
+    th_s = inner[inner.variant == "theta0"].sort_values("sample").shed_mw.to_numpy(float)
+    inner = inner[inner.variant == "all"].sort_values(["draw", "sample"])
+    run = cs.load_run(case, tag, b)
+    shed_all = inner.shed_mw.to_numpy(float)
+    N = np.bincount(inner.draw.to_numpy())
+    off = np.concatenate([[0], np.cumsum(N)])
+    c = mcs.threshold(case, tag, b)
+    st = lambda lmp, shed: np.stack([np.minimum(lmp, cap), np.minimum(lmp, cap) > c, np.minimum(lmp, cap) ** 2, shed > 0,
+                                     np.maximum(np.minimum(lmp, cap) - c, 0), np.maximum(np.minimum(lmp, cap) - c, 0) ** 2], -1).astype(float)
+    Q0 = st(run["th0"], th_s).mean(0)
+    names = ["E", "P", "X2", "Ps", "Ep", "Ep2"]
+    tj = []
+    parts = {n: [] for n in names}
+    for draws, lmp, W, strat in run["groups"]:
+        sel = off[draws][:, None] + np.arange(lmp.shape[1])
+        R = run["meta"].set_index("draw").R.loc[draws].to_numpy()
+        qb, s2 = nest.is_mean_var(st(lmp, shed_all[sel]), W, Q0, R[:, None], strat)
+        for k, n in enumerate(names):
+            parts[n].append(pd.DataFrame(dict(draw=draws, Qbar=qb[:, k], s2=s2[:, k], R=R)))
+        # k-group jackknife of T = c + E[(x-c)+] / P (as moderate_cap_stats.per_draw); draws with no exceeder in a leave-one-out set are NaN
+        _, tjk, vjk = nest_lib.jackknife_tail(*nest_lib.group_tail_sums(W, np.minimum(lmp, cap)[..., None], c, strat, mcs.JK))
+        tj.append(pd.DataFrame(dict(draw=draws, Qbar=tjk[:, 0], s2=vjk[:, 0] * R, R=R)))
+    parts["T"] = tj
+    meta = run["meta"][["draw", "stratum"]]
+    g = {n: pd.concat(v).merge(meta, on="draw").sort_values("draw").reset_index(drop=True) for n, v in parts.items()}
+    Q0 = dict(zip(names, Q0))
+    Q0["T"] = c + Q0["Ep"] / Q0["P"]
+    th = pd.DataFrame({f"lmp_{bus}": np.minimum(run["th0"], cap), "shed_mw": th_s})
+    return c, th, g, Q0
+
+
+def detection_hours(gE, gX, n_boot=N_BOOT, rng=None):
+    """E_theta[Var(x | theta)] / sigma_dist^2 for a statistic x: gE per-draw frame of E[x] (Qbar, s2, R, stratum), gX of E[x^2] (binary x: E[x^2] = E[x]).
+    Var_theta = X2_b - (Qbar_b^2 - s2_b / R) (the correction removes the inner noise bias of Qbar^2); sigma_dist^2 = weighted variance of Qbar net of s2 / R.
+    Weights 1 / (K n_h) as moderate_cap_stats.summarize; bootstrap of draws within strata. Returns ratio, se, q05, q95, E_theta[Var], sigma_dist^2."""
+    rng = rng or np.random.default_rng(SEED)
+    q, x2, s2R, st = gE.Qbar.to_numpy(), gX.Qbar.to_numpy(), (gE.s2 / gE.R).to_numpy(), gE.stratum.to_numpy()
+    K = len(np.unique(st))
+    est = lambda q, x2, s2R, w: ((w * (x2 - q**2 + s2R)).sum(-1) / w.sum(-1),
+                                 (w * (q - (w * q).sum(-1, keepdims=True) / w.sum(-1, keepdims=True)) ** 2).sum(-1) / w.sum(-1) - (w * s2R).sum(-1) / w.sum(-1))
+    w = 1.0 / (K * pd.Series(st).map(pd.Series(st).value_counts()).to_numpy())
+    ev, v = est(q, x2, s2R, w)
+    idx = np.concatenate([np.flatnonzero(st == h)[rng.integers(0, (st == h).sum(), (n_boot, (st == h).sum()))] for h in np.unique(st)], axis=1)
+    evb, vb = est(q[idx], x2[idx], s2R[idx], w[idx])
+    rb = np.where(vb > 0, evb / np.where(vb > 0, vb, 1), np.inf)
+    return ev / v, rb[np.isfinite(rb)].std(ddof=1), *np.quantile(rb, [0.05, 0.95]), ev, v
+
+
+def run_cap(case, tag, cap):
+    """n* at price cap `cap` ($/MWh) for the capped run `tag`, buses CAP_BUSES[case]: mean price E[min(lam, cap)], spike probability P(min(lam, cap) > c),
+    P(shed), by the (b) route of run_case (stratified nested sd, var1 from the theta0 samples) from the saved inner samples, 0 solves; plus the detection hours
+    E_theta[Var] / sigma_dist^2. Writes results/nstar_<case>_<tag>/nstar_<case>_cap<cap>.{md,parquet}."""
+    out_d = ROOT / "results" / f"nstar_{case}_{tag}"
+    out_d.mkdir(parents=True, exist_ok=True)
+    rng = np.random.default_rng([SEED, 0 if case == "ny" else 1, int(cap)])
+    rng2 = np.random.default_rng([SEED, 0 if case == "ny" else 1, int(cap), 2])  # E+ and T rows, so the E, P, Ps rows keep their earlier draws
+    rows = []
+    for bus in CAP_BUSES[case]:
+        c, th, g, Q0 = cap_draws(case, tag, cap, bus)
+        thr = {str(bus): c}
+        for q, key, name in [("E", "E", f"E[λ{bus}]"), ("P", "P", f"P(λ{bus}>{c:.2f})"), ("Ps", "Ps", "P(shed)"),
+                             ("Ep", "Ep", f"E[(λ{bus}−{c:.2f})+]"), ("T", "T", f"T(λ{bus}>{c:.2f})")]:
+            r_ = rng2 if key in ("Ep", "T") else rng
+            gq = g[key].dropna(subset=["Qbar"]).reset_index(drop=True)
+            K = gq.stratum.nunique()
+            var1 = single_sample_var(name if key != "E" else name, th, thr) if key != "Ps" else binary_var(th.shed_mw.to_numpy() > 0)
+            v1b = var1_resampled(name, th, thr, r_) if key != "Ps" else np.array([binary_var(th.shed_mw.to_numpy()[r_.integers(0, len(th), len(th))] > 0) for _ in range(N_BOOT_V)])
+            v, se_v, nb, lo, hi, p_neg = nstar_b_stratified(var1, gq, "T" if key == "T" else name, np.full(K, 1 / K), r_, v1b)  # T: jackknife Qbar, s2 are already corrected
+            if key == "T":  # no second moment of a ratio: detection hours not defined
+                dh = dh_se = dh_lo = dh_hi = ev = np.nan
+            else:
+                gX = g["X2"] if key == "E" else g["Ep2"] if key == "Ep" else gq  # binary statistics: E[x^2] = E[x]
+                dh, dh_se, dh_lo, dh_hi, ev, _ = detection_hours(gq, gX, rng=r_)
+            rows.append(dict(case=case, cap=cap, bus=bus, quantity=name, Q0=Q0[key], sd1=np.sqrt(var1), var1=var1, sd_nested=np.sqrt(max(v, 0)),
+                             sd_nested_se=se_v / (2 * np.sqrt(v)) if v > 0 else np.nan, nstar_b=nb, nstar_b_q05=lo, nstar_b_q95=hi, share_v_nonpos=p_neg,
+                             hours_mean_var=dh, hours_se=dh_se, hours_q05=dh_lo, hours_q95=dh_hi, evar=ev, R=gq.R.iloc[0], B_draws=len(gq), seed=SEED))
+    out = pd.DataFrame(rows)
+    f = lambda x: f"{x:.3g}"
+    stem = f"nstar_{case}_cap{cap:g}"
+    out.to_parquet(out_d / f"{stem}.parquet", index=False)
+    L = [f"# n* for {case} at price cap {cap:g} $/MWh ({tag})", "",
+         f"Prices min(lambda, {cap:g} $/MWh), recomputed from the saved inner IS samples (inner.parquet, inner_buses.parquet, samples.parquet) of results/{case}_nested/{tag}/, "
+         f"0 solves (experiments.nstar_grids.run_cap; per-draw statistics as experiments.moderate_cap_stats). Threshold c = theta0 0.9 quantile of min(lambda, VOLL) of the run. "
+         f"Seed [{SEED}, case index, cap] for the bootstraps ({N_BOOT} resamples of the outer draws within strata, {N_BOOT_V} of the theta0 samples); outer draws are the saved stratified draws "
+         f"(R = {int(out.R.iloc[0])} inner samples, {out.B_draws.iloc[0]} draws).", "",
+         "n*(b) = Var(single sample at theta0) / sigma_dist^2, sigma_dist the stratified deconvolved nested sd (as run_case). Detection hours = E_theta[Var(x | theta)] / sigma_dist^2 "
+         "(variance of one realised price averaged over the outer draws; interval = bootstrap q05, q95, se = bootstrap sd). Units: E $/MWh, P unitless; Q0, sd in those units.", "",
+         "| bus | quantity | Q0 | single-sample sd | nested sd (deconv.) ± se | n* (b) [q05, q95] | detection hours ± se [q05, q95] |", "|---|---|---|---|---|---|---|"]
+    for r in out.itertuples():
+        L.append(f"| {r.bus} | {r.quantity} | {f(r.Q0)} | {f(r.sd1)} | {f(r.sd_nested)} ± {f(r.sd_nested_se)} | {f(r.nstar_b)} [{f(r.nstar_b_q05)}, {f(r.nstar_b_q95)}] | "
+                 f"{f(r.hours_mean_var)} ± {f(r.hours_se)} [{f(r.hours_q05)}, {f(r.hours_q95)}] |")
+    (out_d / f"{stem}.md").write_text("\n".join(L) + "\n")
+    return out
+
+
 def run_pjm5():
     """n* of the 5-bus example from results/pjm5_nested/table.parquet -> nstar.md there (no solves). Region masses are exact
     quadrature, so Var(single sample) and the linear B have no Monte Carlo error: (a) n* = var1 / B^2 has none;
@@ -236,7 +344,15 @@ if __name__ == "__main__":
     ap.add_argument("--cases", default="ny,texas2k,pjm5", help="comma list of ny, texas2k, pjm5")
     ap.add_argument("--run", default=None, help="case=dir pairs, e.g. ny=<dir>,texas2k=<dir>: read results/<case>_nested/<dir>; "
                     "output to results/nstar_<case>_<dir>/ (cases taken from --run, pjm5 skipped)")
+    ap.add_argument("--cap", type=float, default=None, help="price cap $/MWh: n* and detection hours of the capped run (--run tag or the case's moderate_cap_stats tag) "
+                    "from saved inner samples; writes nstar_<case>_cap<cap>.md next to the VOLL tables (default None = the usual tables at VOLL)")
     a = ap.parse_args()
+    if a.cap is not None:
+        from experiments import moderate_cap_stats as mcs
+        runs = dict(x.split("=") for x in a.run.split(",")) if a.run else {}
+        for c in a.cases.split(",") if a.cases != "ny,texas2k,pjm5" else ["ny", "texas2k"]:
+            print(run_cap(c, runs.get(c, mcs.TAGS[c]), a.cap).drop(columns=["var1", "seed", "case"]).to_string(float_format=lambda x: f"{x:.3g}"))
+        raise SystemExit
     runs = dict(x.split("=") for x in a.run.split(",")) if a.run else {}
     for c in (list(runs) if runs else a.cases.split(",")):
         o = run_pjm5() if c == "pjm5" else run_case(c, runs.get(c))

@@ -1129,6 +1129,82 @@ def expected_plain_variance(per, W):
     return pd.Series((np.where(ok, V.to_numpy(), 0.0) * w[:, None]).sum(0) / (ok * w[:, None]).sum(0), index=V.columns)
 
 
+def recap_delta(args):
+    """Local interval table at a cap, from a finished run's theta0 samples (args.recap = run dir name, args.cap $/MWh, default VOLL): the score estimates
+    (bias, spread, tail, skew, rho, nug_score) need no solves, since the scores are regenerated from the seed (same zth.sample stream as nested_main) and
+    the saved raw LMPs are capped here. Writes delta_cap<c>.parquet beside delta.parquet (cap = VOLL reproduces its score rows). The paired nug row needs
+    2 n/20 solves (args.recap_nug): the arms are solved, saved as nug_arms.parquet, and capped like the rest; without it the row nug is the score row."""
+    case, family = args.case, args.family
+    spec = gc.CASES[case]
+    d = gc.ROOT / "results" / f"{case}_nested" / args.recap
+    smp = pd.read_parquet(d / "samples.parquet")
+    buses = [int(cn_[4:]) for cn_ in smp.columns if cn_.startswith("lmp_") and cn_[4:].isdigit()]
+    spec = dict(spec, buses=tuple(buses))
+    seed = spec["seed"] if args.seed is None else args.seed
+    scarcity = getattr(args, "scarcity", "") or None
+    fast_start = getattr(args, "fast_start_mw", None) or None
+    c, net, zone_all = gc.load_network(case, scarcity, fast_start)
+    cap = args.cap or net.voll
+    m, rc, ks, dirs = band_setup(case, family, c, zone_all)
+    cps = args.corr_pairs if args.corr_pairs is not None else spec.get("corr_pairs", "")
+    if cps and cps != "none":
+        corr_pairs_setup(rc, spec, cps)
+    n = len(smp)
+    rng, S_blocks = np.random.default_rng(seed), []
+    block = args.block or opool.BLOCK
+    for lo in range(0, n, block):
+        _, parts = zth.sample(rng, m, min(block, n - lo))
+        S_blocks.append(group_scores(m, parts, dirs))
+    S = {g: np.concatenate([b_[g] for b_ in S_blocks]) for g in S_blocks[0]}
+    del S_blocks
+    b0 = buses[0]
+    lmp = smp[[f"lmp_{b}" for b in buses]].to_numpy()
+    shed, up, dn = smp.shed_mw.to_numpy().astype(float), smp[f"lmp_up_{b0}"].to_numpy(), smp[f"lmp_dn_{b0}"].to_numpy()
+    lam = capped_lmp(lmp, cap)
+    thr = np.quantile(lam, 0.9, axis=0)
+    Lb = len(buses)
+    names = ([f"E[λ{b}]" for b in buses] + [f"P(λ{b}>{t:.2f})" for b, t in zip(buses, thr)] + ["P(shed)"]
+             + [f"E[λ_up {b0}]", f"E[λ_dn {b0}]", f"E[λ_up−λ_dn {b0}]"] + [f"E[(λ{b}−{t:.2f})+]" for b, t in zip(buses, thr)])
+    up_, dn_ = capped_lmp(up, cap), capped_lmp(dn, cap)
+    F = lnest.capped_statistics(lmp, shed, up_, dn_, thr, cap, excess=True)
+    Q0d, Id = with_tail(F, thr, Lb)
+    fcd, names_d, se_Qd = Id * n / (n - 1), names + tail_names(names, Lb), Id.std(0, ddof=1) / np.sqrt(n)
+    bd = bands(S, m, rc, fcd, args.batch)
+    dstep = {"rho": ks["dt"], "rho_up": ks["t_up"], "rho_dn": ks["t_dn"], "nug": rc["delta"]["nug"],
+             "nug_up": gc.nug_cfg(case)[1][1] - gc.nug_cfg(case)[0], "nug_dn": gc.nug_cfg(case)[1][0] - gc.nug_cfg(case)[0]}
+    if getattr(args, "recap_nug", False):
+        n_p = args.nug_pairs if args.nug_pairs is not None else n // 20
+        f_arms = d / "nug_arms.parquet"
+        if f_arms.exists():
+            ar = pd.read_parquet(f_arms)
+            arms = [(g_[[f"lmp_{b}" for b in buses]].to_numpy(), g_.shed_mw.to_numpy(), g_.up.to_numpy(), g_.dn.to_numpy()) for _, g_ in ar.groupby("arm")]
+        else:
+            cols = np.array([int(np.flatnonzero(c.bus_ids == b)[0]) for b in buses])
+            mon, pilot = opool.start_solver(net, c.pd, m, getattr(args, "solver", "monitored"), seed)
+            opool._W.update(net=net, face=None, pd=c.pd, mon=mon, init=None, faces=False)
+            h_nug, mods = nug_arms(m, rc)
+            tab = None if m["family"] == "gauss" else cop.shape_table(m["nu"], m["g"])
+            arms, rows_ = [], []
+            for a_, ma in enumerate(mods):
+                rng_p = np.random.default_rng([seed, 13])
+                blks = (arm_errors(rng_p.standard_normal((min(block, n_p - lo), len(m["sd"]))), ma, tab) for lo in range(0, n_p, block))
+                lm, sh, _st, lb_ = opool.solve_blocks(None, blks, m["loaded"], cols, cols[0], opool.PLAIN_CHUNK)
+                arms.append((lm, sh, lb_["up"], lb_["dn"]))
+                rows_.append(pd.DataFrame({"arm": a_, "sample": np.arange(len(sh)), **{f"lmp_{b}": lm[:, j] for j, b in enumerate(buses)}, "shed_mw": sh, "up": lb_["up"], "dn": lb_["dn"]}))
+            pd.concat(rows_).to_parquet(f_arms, index=False)
+        h_nug = nug_arms(m, rc)[0]
+        Fa = [lnest.capped_statistics(a[0], a[1], capped_lmp(a[2], cap), capped_lmp(a[3], cap), thr, cap, excess=True) for a in arms]
+        bd["nug_score"] = bd["nug"]
+        bd["nug"] = crn_band(*Fa, h_nug, rc["delta"]["nug"], thr, Lb)
+        dstep["nug_score"] = dstep["nug"]
+    rows = [dict(q=q, group=g, r=0.0 if g in rc["step"] else rc["r"].get(g, 0.0), delta=dstep.get(g, rc["delta"].get(g)), B=b_["B"][qi],
+                 se_B=b_["se_B"][qi], B2=b_["B2"][qi], se_B2=b_["se_B2"][qi], noise=b_["noise"][qi], G=b_["G"][qi],
+                 se_G=b_["se_G"][qi], Q0=Q0d[qi], se_Q=se_Qd[qi]) for qi, q in enumerate(names_d) for g, b_ in bd.items()]
+    out = d / f"delta_cap{cap:g}.parquet"
+    pd.DataFrame(rows).to_parquet(out, index=False)
+    print("wrote", out)
+
+
 def error_table_rows(per, delta, W, n0, solves, rng, nboot=1000, groups=None):
     """Section 6 table, one row per statistic (no OPF solves). per: per-draw table of a stratified nested run (columns q, draw, Qbar, s2,
     R, stratum, ...), delta: its delta.parquet (Q0, se_Q at theta0 from n0 plain samples; B2 per group), W (K,) stratum probabilities,
@@ -1418,6 +1494,9 @@ def parser():
                     help="network, dataset fits and bus correlation (ny, texas2k: experiments/grid_cases)")
     ap.add_argument("--corr-pairs", default=None, help="ny, texas2k nested: comma list of 'log_s:inv_nu', 'bias:inv_nu': draws the same-zone errors "
                     "jointly with the measured cross-tracking r (default: per case, CASES['corr_pairs']: ny both pairs, texas2k none; 'none' = independent groups)")
+    ap.add_argument("--recap", metavar="RUN", default=None, help="no solves (except with --recap-nug): write delta_cap<c>.parquet of results/<case>_nested/RUN (nested.recap_delta); needs the run's --seed, --family, --scarcity, --fast-start-mw")
+    ap.add_argument("--cap", type=float, default=None, help="with --recap: cap, $/MWh (default VOLL)")
+    ap.add_argument("--recap-nug", action="store_true", help="with --recap: solve the 2 n/20 paired nug arms (saved as nug_arms.parquet) for the row nug")
     ap.add_argument("--error-table", metavar="RUN", default=None, help="no solves: write results/<case>_nested/RUN/error_table.md and .parquet (nested.error_table) and exit")
     ap.add_argument("--solver", choices=("monitored", "direct"), default="monitored",
                     help="ny, texas2k: OPF for the samples, lmpsens.monitored.MonitoredOPF (constraint generation) "
@@ -1431,6 +1510,9 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if getattr(args, "faces", False) and getattr(args, "scarcity", None):
         ap.error("--faces is not supported with --scarcity (the dual-face LPs assume the plain model)")
+    if args.recap:
+        cop.set_quantile(args.quantile)
+        return recap_delta(args)
     if args.error_table:
         return error_table(args.case, args.error_table)
     if not args.tracked_rest and (args.day_spread or args.delta_s is not None or args.r_s is not None):
