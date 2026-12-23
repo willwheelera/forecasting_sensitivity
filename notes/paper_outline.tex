@@ -1463,7 +1463,7 @@ Texas & $P(\text{shed})$ & 0.00016 $\pm$ 4e-05 & 0.0002 $\pm$ 4.5e-05 & 0.00013 
 \claim
 Distribution uncertainty changes one battery operating decision.
 The decision that changes is whether to commit evening energy in the day-ahead market or hold it for the real-time market.
-Another decision, which evening hours to sell, does not change.
+Another decision, which evening hours to sell, is the same with or without distribution uncertainty in New York and loses little in Texas.
 What the battery is worth does not enter either decision, so it appears only as a planning note.
 
 \evidence
@@ -1475,8 +1475,7 @@ What the battery is worth does not enter either decision, so it appears only as 
 \item Reserve revenue is a limitation of these examples.
   The model has no reserve offer costs, so reserve prices come only from the reserve curve (on Texas it has floors of 20 and 10\,\$/MWh), while real 2024 day-ahead reserve prices were 4 to 10\,\$/MW-h, dollars per megawatt of reserve capacity per hour (\path{notes/battery_operator_questions.md}).
 \item The New York values come from the hourly production run (2000 parameter draws, hourly operating points, 4\,032\,316 OPF solves; \path{results/joint_hours/ny_is_battery_hourly_prod_scarcity_iso/summary.md}).
-  The Texas values come from a small hourly run with 20 parameter draws (\path{results/joint_hours/texas2k_is_battery_hourly_scarcity_iso_fs6000/summary.md}).
-  \missing{replace the Texas small run values with the Texas hourly production run}
+  The Texas values come from the Texas hourly production run (2000 parameter draws, 2\,660\,956 OPF solves; \path{results/joint_hours/texas2k_is_battery_hourly_prod_scarcity_iso_fs6000/summary.md}).
 \item $V$ and $K$ are in \$/MWh of stored energy, a 1\,MWh position.
   The planning note reports \$/MW-day for the 2\,MWh, 1\,MW battery.
 \end{itemize}
@@ -1511,30 +1510,28 @@ The share of draws with a reversed decision measures how often.
 
 \begin{table}[ht]
 \centering
-\caption{Expected revenue $V$ of holding, in \$/MWh, at the fitted distribution ($V_0$) and averaged over the draws ($\bar V$); New York from 2000 draws, Texas from a small run with 20 draws; for New York, $\bar V$ is the mean of $V$ over the draws.}
+\caption{Expected revenue $V$ of holding, in \$/MWh, at the fitted distribution ($V_0$) and averaged over the draws ($\bar V$); $\bar V$ is the mean of $V$ over 2000 parameter draws on each grid (standard error 0.56 on New York, 0.35 on Texas bus 7049 and 0.44 on bus 7293, not counting each draw's own inner sampling error).}
 \begin{tabular}{llrr}
 Grid & Bus & $V_0$ & $\bar V$ \\
 \hline
-Texas & 7049 & 37.9 & 42.8 \\
-Texas & 7293 & 182.8 & 189.7 \\
+Texas & 7049 & 37.9 & 45.0 \\
+Texas & 7293 & 182.8 & 190.7 \\
 New York & 1486 & 75.5 & 81.8 \\
 \end{tabular}
 \end{table}
-\missing{replace the Texas values in the table with the Texas hourly production run; the New York $\bar V$ is the mean of \texttt{V\_0} over the 2000 draws in \path{results/joint_hours/ny_is_battery_hourly_prod_scarcity_iso/draws.parquet} (se 0.56\,\$/MWh, not counting each draw's own inner sampling error)}
 
 \begin{itemize}
 \item \textbf{Share of draws that reverse.}
   The share of draws that reverse is the share of parameter draws for which the better choice differs from the choice at the fitted distribution.
   On New York bus 1486 the share rises from $0.0230\pm0.0034$ at $K=0.6\,V_0$ to $0.5255\pm0.0112$ at $K=V_0$, and falls to $0.1165\pm0.0072$ at $K=1.5\,V_0$ ($V_0=75.50$\,\$/MWh; \path{results/joint_hours/ny_is_battery_hourly_prod_scarcity_iso/summary.md}).
   The share depends strongly on $K$, so the paper states $K$ as a fraction of $V_0$ or a dollar value.
-\item \textbf{Texas values.}
-  The Texas rows of the table come from the 20-draw hourly small run, with $V_0=182.82$\,\$/MWh on bus 7293 (\path{results/joint_hours/texas2k_is_battery_hourly_scarcity_iso_fs6000/summary.md}; predictive $189.67\pm3.44$ in \path{results/joint_hours/hourly_small_run_checks.md}).
-  They are replaced when the Texas hourly production run returns.
+  On both Texas buses the share is zero for $K\le0.8\,V_0$ and peaks at $K=V_0$ (0.6250 on bus 7049 and 0.5965 on bus 7293), where New York rises gradually from $K=0.6\,V_0$.
+  Above $V_0$, bus 7049 follows New York (0.1165 at $K=1.5\,V_0$) and bus 7293 falls fastest (0.0105).
 \end{itemize}
 
 \begin{table}[ht]
 \centering
-\caption{Share of parameter draws whose better choice differs from the choice at the fitted distribution ($\pm1$ se). New York is from the hourly production run with 2000 draws (bus 1486, $V_0=75.50$\,\$/MWh); the Texas rows are missing until the Texas hourly run is finished.}
+\caption{Share of parameter draws whose better choice differs from the choice at the fitted distribution ($\pm1$ se). New York is from the hourly production run with 2000 draws (bus 1486, $V_0=75.50$\,\$/MWh); the Texas rows are from the Texas hourly production run with 2000 draws (buses 7049 and 7293, $V_0=37.89$ and $182.82$\,\$/MWh).}
 \begin{tabular}{llrrr}
 Grid & $K/V_0$ & $K$ (\$/MWh) & Choice at fitted & Share reversed \\
 \hline
@@ -1545,27 +1542,62 @@ New York 1486 & 1.0 & 75.50 & either & $0.5255\pm0.0112$ \\
 New York 1486 & 1.1 & 83.05 & commit & $0.3980\pm0.0109$ \\
 New York 1486 & 1.2 & 90.60 & commit & $0.3000\pm0.0102$ \\
 New York 1486 & 1.5 & 113.25 & commit & $0.1165\pm0.0072$ \\
-Texas 7049 & \multicolumn{4}{l}{\missing{TX hourly cluster run}} \\
-Texas 7293 & \multicolumn{4}{l}{\missing{TX hourly cluster run}} \\
+Texas 7049 & 0.6 & 22.73 & hold & $0.0000\pm0.0000$ \\
+Texas 7049 & 0.8 & 30.31 & hold & $0.0000\pm0.0000$ \\
+Texas 7049 & 0.9 & 34.10 & hold & $0.0125\pm0.0025$ \\
+Texas 7049 & 1.0 & 37.89 & either & $0.6250\pm0.0108$ \\
+Texas 7049 & 1.1 & 41.67 & commit & $0.4205\pm0.0110$ \\
+Texas 7049 & 1.2 & 45.46 & commit & $0.2840\pm0.0101$ \\
+Texas 7049 & 1.5 & 56.83 & commit & $0.1165\pm0.0072$ \\
+Texas 7293 & 0.6 & 109.69 & hold & $0.0000\pm0.0000$ \\
+Texas 7293 & 0.8 & 146.26 & hold & $0.0000\pm0.0000$ \\
+Texas 7293 & 0.9 & 164.54 & hold & $0.0040\pm0.0014$ \\
+Texas 7293 & 1.0 & 182.82 & either & $0.5965\pm0.0110$ \\
+Texas 7293 & 1.1 & 201.10 & commit & $0.1745\pm0.0085$ \\
+Texas 7293 & 1.2 & 219.38 & commit & $0.0665\pm0.0056$ \\
+Texas 7293 & 1.5 & 274.23 & commit & $0.0105\pm0.0023$ \\
 \end{tabular}
 \end{table}
-\missing{fill the Texas rows from the Texas hourly production run}
 
 \subsection{Choice of evening hours}
 \label{sec:ex_hours}
 
 \claim
-The choice of which evening hours to sell barely changes with the error distribution, because the order of hours is set by the daily load and solar shape, which do not depend on the error parameters.
+Fitting a single distribution gives the same choice of evening hours as accounting for distribution uncertainty in New York.
+In Texas the two choices differ, but the loss from using the fitted choice is small (about 1 to 2.5\% of $V_0$), because the pairs of hours are nearly tied.
+Both contrast with the day-ahead decision, where the share of draws that reverse reaches 0.5 to 0.6.
 
 \evidence
 \begin{itemize}
-\item The fitted pair is the pair of hours among 16 to 19 with the highest fitted mean price, and that ranking follows the daily load and solar shape.
-  Keeping the fitted pair instead of the best pair for a parameter draw costs, averaged over the draws, about 0.005\,\$/MWh on New York bus 1486.
-  \missing{TX hourly cluster run: the cost on Texas buses 7049 and 7293}
-  On New York, the best pair differs from the fitted pair in 0.6\% of the 2000 draws.
-  \missing{replace the Texas values with the Texas hourly production run; the small run has 20 draws, source \path{results/joint_hours/hourly_small_run_checks.md}; the New York value is from \path{results/joint_hours/ny_is_battery_hourly_prod_scarcity_iso/summary.md} and the check in that file}
-\item The price levels move with the error distribution, but the daily load and solar shape that rank the hours do not.
-  This is the contrast with Section~\ref{sec:ex_hold}, where the decision depends on the price level.
+\item \textbf{Comparison.}
+  The battery sells in two of the hours 16 to 19.
+  The fitted pair is the pair with the highest mean price at the fitted distribution.
+  The averaged pair is the pair with the highest mean price over the 2000 parameter draws, which accounts for distribution uncertainty.
+  The loss of the fitted pair is the mean over the draws of the averaged pair's price sum minus the fitted pair's, divided by 2 for \$/MWh, with standard error over the draws (\path{results/joint_hours/hourly_small_run_checks.md}).
+\item \textbf{New York.}
+  The fitted pair and the averaged pair are both hours 17 and 18, so the loss is zero.
+  On bus 1486 the runner-up pair is 4.8\,\$/MWh behind at the fitted parameters.
+\item \textbf{Texas.}
+  The averaged pair is hours 16 and 17 on both buses, while the fitted pair is hours 16 and 18 at bus 7293 and hours 16 and 19 at bus 7049.
+  The fitted pair loses $1.46\pm0.07$\,\$/MWh at bus 7293 (0.8\% of $V_0$) and $0.95\pm0.06$\,\$/MWh at bus 7049 (2.5\% of $V_0$).
+  The loss is small because the pairs are nearly tied at the fitted parameters: the fitted pair is within 0.10\,\$/MWh (bus 7049) and 0.23\,\$/MWh (bus 7293) of the averaged pair.
+\item \textbf{Secondary bound.}
+  A different quantity is the value of knowing each draw's own parameters, which is the mean gain of each draw's best pair over the fitted pair.
+  It is $1.40\pm0.06$\,\$/MWh at bus 7049 (3.7\% of $V_0$) and $2.07\pm0.06$\,\$/MWh at bus 7293 (1.1\% of $V_0$), and 0.005\,\$/MWh in New York.
+  It is an upper bound, because each draw's best pair is the maximum over six noisy pair estimates.
+\item \textbf{Contrast with the day-ahead decision.}
+  The price levels move with the error distribution, so the decision in Section~\ref{sec:ex_hold} reverses in a large share of draws (0.5 to 0.6 at $K=V_0$).
+  The ranking of hours is either stable (New York) or nearly irrelevant (Texas).
+\item \textbf{Why the two differ.}
+  Let $f(a,\theta)$ be the value of action $a$ under parameters $\theta$, $\bar F(a)$ its mean over the draws, and $\Delta(a)=\bar F(a)-f(a,\theta_0)$ the shift from averaging.
+  With $a_0$ best at $\theta_0$ and $a^*$ best on average, $f(a^*,\theta_0)\le f(a_0,\theta_0)$ gives $\bar F(a^*)-\bar F(a_0)\le\Delta(a^*)-\Delta(a_0)$.
+  The fitted choice therefore loses only through the difference between the shifts of the competing actions, not the shift itself.
+  The evening hours share one parameter vector, correlated hourly errors (lag-1 correlation about 0.95) and the scarcity tail, so their shifts nearly cancel.
+  In hold-or-commit the payment $K$ does not depend on $\theta$, so the whole shift $\bar V-V_0$ is a difference of shifts.
+  For $K$ between $V_0$ and $\bar V$ the fitted choice (commit) loses $\bar V-K$ on average, at most $\bar V-V_0$, and outside that window both choices agree.
+  This bound is $6.28\pm1.05$\,\$/MWh (8.3\% of $V_0$) on New York bus 1486, $7.10\pm0.39$ (18.7\%) at Texas bus 7049 and $7.88\pm1.22$ (4.3\%) at bus 7293.
+  The reversal share in Section~\ref{sec:ex_hold} is how often knowing the parameters would change the decision, not the loss from using the fitted distribution.
+  The fitted distribution does nearly as well when the options are equally exposed to the price tail, and can do badly when one option has a fixed price and the other is exposed.
 \end{itemize}
 
 \subsection{Planning note: battery value}
@@ -1580,15 +1612,15 @@ The spread of value across plausible distributions is one such factor.
 \item \textbf{Revenue.}
   The revenue of the threshold rule for the 2\,MWh, 1\,MW battery is measured in \$/MW-day, the daily revenue of the battery per MW of power.
   Its sd across draws is about a third of its fitted value on New York (sd 50.1 on a fitted 151\,\$/MW-day), with each draw's inner sampling error removed (the production run with 2000 draws; \path{results/joint_hours/hourly_small_run_checks.md}).
-  On Texas bus 7049 the sd is about a quarter of the fitted value (sd 20 on a fitted 76\,\$/MW-day), in the small run, without that correction.
-  \missing{replace the Texas values with the Texas hourly production run; source \path{results/joint_hours/hourly_small_run_checks.md}}
+  On Texas bus 7049 the sd is 31.0 on a fitted 75.8\,\$/MW-day, and on bus 7293 it is 38.6 on a fitted 365.6\,\$/MW-day, with the same correction (the Texas production run with 2000 draws).
 \item \textbf{Duration.}
   A 4-hour battery earns more than a 2-hour one, by 26\,\$/MW-day at the fitted distribution on New York bus 1486, with an sd of 26.3 across the draws, with each draw's inner sampling error removed (the production run with 2000 draws; \path{results/joint_hours/ny_is_battery_hourly_prod_scarcity_iso/summary.md} and \path{results/joint_hours/hourly_small_run_checks.md}).
+  On Texas the gain at the fitted distribution is 5.5\,\$/MW-day on bus 7049 (sd 22.6 across the draws) and 234.0\,\$/MW-day on bus 7293 (sd 26.8), with the same correction.
   The NYISO market monitor's model puts a 4-hour battery about \$10/kW-yr above a 2-hour one (Potomac Economics, 2024 State of the Market Report, printed pp.~20--21).
   ERCOT's average battery duration at the end of 2024 was 1.6 hours (same report, printed p.~22).
 \item \textbf{Spike probability.}
   The probability that the maximum price over hours 16 to 19 exceeds the 0.99 quantile of the price at the fitted distribution (782.534\,\$/MWh at New York bus 1486 and 376.594\,\$/MWh at Texas bus 7293) has, over 2000 draws, mean 0.0356 and sd 0.0215 on New York.
-  \missing{TX hourly cluster run: the same mean and sd on Texas}
+  On Texas bus 7293 the mean is 0.0317 and the sd 0.0291, and on bus 7049 the mean is 0.0352 and the sd 0.0326 (the same probability at the 0.99 quantile of 135.629\,\$/MWh at bus 7049).
   These sds are the spread of the means for each draw and do not have each draw's inner sampling error removed.
 \end{itemize}
 
@@ -1655,8 +1687,8 @@ For a battery at New York bus 1486, distribution uncertainty alone can reverse t
 \begin{figure}[ht]
 \centering
 \includegraphics{draft_reversal.pdf}
-\caption{Share of parameter draws whose better choice differs from the choice at the fitted parameters, as a function of the payment $K$ (\$/MWh), for New York bus 1486 (2000 draws, $V_0=75.50$\,\$/MWh); the share peaks at 0.53 at $K=V_0$.
-The Texas panel is to be added \missing{TX hourly cluster run}.}
+\caption{Share of parameter draws whose better choice differs from the choice at the fitted parameters, against the payment as a fraction of the fitted value, $K/V_0$, at New York bus 1486 and Texas buses 7049 and 7293 (2000 draws each).
+Each curve peaks at $K=V_0$, at 0.53, 0.63 and 0.60 respectively.}
 \label{fig:reversal}
 \end{figure}
 

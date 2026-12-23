@@ -18,18 +18,21 @@ def capacity_mw(sheet):
     return float(r[2])
 
 
-def hourly_mean_mw(fuel):
+def hourly_mean_mw(fuel, sheets=("Jul", "Aug")):
     """(24,) mean MW at hour-starting h (0..23) over Jul-Aug 2025 days, summing the four 15-min MWh values of the hour."""
-    d = pd.concat([pd.read_excel(D / "fuel_mix" / "IntGenbyFuel2025.xlsx", m, engine="openpyxl") for m in ("Jul", "Aug")])
+    d = pd.concat([pd.read_excel(D / "fuel_mix" / "IntGenbyFuel2025.xlsx", m, engine="openpyxl") for m in sheets])
     x = d[d.Fuel == fuel].iloc[:, 4:100].to_numpy(float)  # (days, 96) intervals ending 0:15 ... 0:00
     return x.reshape(len(x), 24, 4).sum(2).mean(0)
 
 
 def main():
+    import sys
+    winter = "--season" in sys.argv and sys.argv[sys.argv.index("--season") + 1] == "winter"  # Dec, Jan, Feb 2025 sheets (capacity: the July 2025 report)
+    sheets, out = (("Dec", "Jan", "Feb"), "wind_solar_cf_winter2025.parquet") if winter else (("Jul", "Aug"), "wind_solar_cf_julaug2025.parquet")
     cap = dict(wind=capacity_mw("Wind Chart"), solar=capacity_mw("Solar Chart"))
-    mw = dict(wind=hourly_mean_mw("Wind"), solar=hourly_mean_mw("Solar"))
+    mw = dict(wind=hourly_mean_mw("Wind", sheets), solar=hourly_mean_mw("Solar", sheets))
     t = pd.DataFrame(dict(hour=np.arange(24), wind_cf=mw["wind"] / cap["wind"], solar_cf=mw["solar"] / cap["solar"], wind_mw=mw["wind"], solar_mw=mw["solar"]))
-    t.to_parquet(D / "wind_solar_cf_julaug2025.parquet")
+    t.to_parquet(D / out)
     e = t[t.hour.between(16, 19)]
     print(f"capacity MW {cap}; HE17-20 mean CF wind {e.wind_cf.mean():.4f} solar {e.solar_cf.mean():.4f}\n{t.round(3).to_string(index=False)}")
 

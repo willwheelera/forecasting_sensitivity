@@ -9,6 +9,8 @@ Edit the settings, then run it.  Each job is one `sbatch` of experiments/cluster
                  --case texas2k --midday --method is at B 2 with tiny R.  Run this first.
     tx_hourly    Texas hourly battery production run (experiments.joint_hours).
     tx_hourly_resume  the same with --resume (continues draws.parquet on the cluster).
+    tx_hourly_winter_resume  the winter job with --resume (continues its draws.parquet on the cluster).
+    tx_hourly_winter  the same for Dec-Feb (--season winter); output tag hourly_prod_winter.
     tx_inner     Texas inner prices at every price bus (experiments.inner_buses).
 
 Each job's input files are listed in INPUTS and checked before anything is submitted.
@@ -40,6 +42,7 @@ HOURLY_WORKER_GB, HOURLY_MAIN_GB = 2.5, 4.0
 HOURLY_WORKERS = min(NODE_CPUS - 2, int((MEM_BUDGET_GB - HOURLY_MAIN_GB) // HOURLY_WORKER_GB))
 HOURLY_B = 2000                                     # theta draws besides theta0: B + 1 rows
 HOURLY_S_PER_DRAW, HOURLY_MARGIN = 34.7, 1.5        # measured on the cluster (26 workers, job 7351028: 19898 s for 573 draws)
+HOURLY_OUT_WINTER = "results/joint_hours/texas2k_is_battery_hourly_prod_winter_scarcity_iso_fs12000/draws.parquet"
 HOURLY_OUT = "results/joint_hours/texas2k_is_battery_hourly_prod_scarcity_iso_fs6000/draws.parquet"
 
 # inner_buses: about 0.4 GB per worker plus 1.2 GB main (notes/job_queue.md).
@@ -47,6 +50,7 @@ INNER_WORKERS = NODE_CPUS - 2
 INNER_LOCAL_H, INNER_LOCAL_WORKERS = 14.6, 4
 
 TX_FLAGS = ["--scarcity", "iso", "--fast-start-mw", "6000"]
+TX_FLAGS_WINTER = ["--scarcity", "iso", "--fast-start-mw", "12000"]  # winter calibration, notes/job_queue.md
 INNER_TAG = "strata_A_ml_inner_tracker_scarcity_iso_fs6000"
 
 # ---------------------------------------------------------------------------
@@ -78,10 +82,13 @@ INNER_INPUTS = [p for p in TX_COMMON if not p.startswith(("data/ercot", "data/ER
     f"results/texas2k_nested/{INNER_TAG}/inner.parquet",
     f"results/shed_split/texas2k_{INNER_TAG}/setup_cache.pkl",
 ]
+WINTER_EXTRA = ["results/tailfront_fits/zone_fits_winter.parquet", "data/ERCOT_history/wind_solar_cf_winter2025.parquet"]
 INPUTS = {
     "test": TX_COMMON,
     "tx_hourly": TX_COMMON,
     "tx_hourly_resume": TX_COMMON,
+    "tx_hourly_winter": TX_COMMON + WINTER_EXTRA,
+    "tx_hourly_winter_resume": TX_COMMON + WINTER_EXTRA,
     "tx_inner": INNER_INPUTS,
 }
 
@@ -93,9 +100,9 @@ def hours_to_walltime(local_h, local_workers, workers):
     return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}"
 
 
-def hourly_walltime(done):
+def hourly_walltime(done, s_per_draw=HOURLY_S_PER_DRAW):
     """Slurm walltime 'H:MM:SS' of tx_hourly with `done` of the HOURLY_B + 1 draws finished: remaining draws x HOURLY_S_PER_DRAW x HOURLY_MARGIN, capped at WALL_CAP_H."""
-    h = min((HOURLY_B + 1 - done) * HOURLY_S_PER_DRAW * HOURLY_MARGIN / 3600, WALL_CAP_H)
+    h = min((HOURLY_B + 1 - done) * s_per_draw * HOURLY_MARGIN / 3600, WALL_CAP_H)
     s = int(round(h * 3600))
     return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}"
 
@@ -137,6 +144,14 @@ def submit(job):
         sbatch("jh-tx-hourly", "experiments.joint_hours", "texas2k", wt, NODE_CPUS,
                [*TX_FLAGS, "--method", "is", "--midday", "--B", str(HOURLY_B), "--R", "200", "--r-mid", "60", "--alpha", "0.5",
                 "--workers", str(HOURLY_WORKERS), "--seed", "20262150", "--tag", "hourly_prod", *(["--resume"] if resume else [])])
+    elif job in ("tx_hourly_winter", "tx_hourly_winter_resume"):
+        resume = job == "tx_hourly_winter_resume"
+        done = len(pd.read_parquet(ROOT / HOURLY_OUT_WINTER)) if resume else 0
+        wt = hourly_walltime(done, HOURLY_S_PER_DRAW * 1.37)  # winter fs12000: 10 s vs 7.6 s per draw in the small run
+        print(f"  {HOURLY_WORKERS} workers, walltime {wt}")
+        sbatch("jh-tx-hourly-winter", "experiments.joint_hours", "texas2k", wt, NODE_CPUS,
+               [*TX_FLAGS_WINTER, "--method", "is", "--midday", "--B", str(HOURLY_B), "--R", "200", "--r-mid", "60", "--alpha", "0.5",
+                "--workers", str(HOURLY_WORKERS), "--seed", "20262150", "--season", "winter", "--tag", "hourly_prod", *(["--resume"] if resume else [])])
     elif job == "tx_inner":
         wt = hours_to_walltime(INNER_LOCAL_H, INNER_LOCAL_WORKERS, INNER_WORKERS)
         print(f"  {INNER_WORKERS} workers, walltime {wt}")

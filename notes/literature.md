@@ -1117,3 +1117,9 @@ Summary: `references/summaries/caputo2023.md`.
 
 ### li2007a — see the entry at the top of this file
 Summary: `references/summaries/li2007a.md`. Used under statement 2 (Sec. II, pp. 1639–1640).
+
+## Risk-averse hedging sources (read 2026-12-23; summaries in references/summaries/)
+- Bessembinder & Lemmon 2002, J. Finance 57(3):1347-1382, 10.1111/1540-6261.00463. Producers maximize E[profit] - (A/2)Var; optimal forward sale eq. 9 (p.1357) = (P_F - E P_W)/(A Var P_W) + hedge term; standard form from Anderson & Danthine 1980, Rolfo 1980. Single period. Use: source for the mean-variance day-ahead share.
+- Yurdakul & Billimoria 2023, IEEE PESGM, 10.1109/PESGM52003.2023.10253330. CVaR self-scheduling of storage, NEM forecast-error scenarios; risk aversion makes dispatch myopic, lowers profit. Real-time only. Calls operator risk aversion non-observable.
+- Wang & Udell 2026, arXiv 2606.14050 (preprint). Mean-CVaR day-ahead battery bidding, CAISO 2024; theta 1 to 0.7 costs <5% mean revenue, improves tail. No real-time leg.
+- None of the three treats uncertainty in the price/error distribution itself, and none cites evidence that real storage operators are risk averse.

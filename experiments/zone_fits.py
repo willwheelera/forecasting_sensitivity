@@ -27,12 +27,20 @@ STARTS = {"skewt": [[0, 0, np.log(6), 0.0], [0, 0, np.log(3), 0.0]], "t": [[0, 0
           "nig": [[np.log(1.5), 0.0, 0, 0], [np.log(3), 0.1, 0, 0.2]]}
 
 
+SEASON_MONTHS = dict(summer=(6, 7, 8), winter=(12, 1, 2))
+DROP = ()  # (start, end) day ranges dropped from the fitted hours (sensitivity check, --drop-elliott)
+SEASON = "summer"  # --season winter: Dec-Feb hours 16-19, writes zone_fits_winter.parquet (summer file untouched)
+
+
 def summer_errors():
-    """(T, Z) standardised summer 16-19 errors in ZONES order."""
+    """(T, Z) standardised 16-19 errors of the season SEASON (default summer, Jun-Aug) in ZONES order."""
     df = load_errors()
     x, _ = standardised(df)
     t = df.pivot(index="t", columns="zone", values="error")[list(ZONES)].dropna().index
-    return x[(t.month >= 6) & (t.month <= 8) & (t.hour >= 16) & (t.hour <= 19)]
+    k = t.month.isin(SEASON_MONTHS[SEASON]) & (t.hour >= 16) & (t.hour <= 19)
+    for a, b in DROP:
+        k &= ~((t >= a) & (t < pd.Timestamp(b) + pd.Timedelta(days=1)))
+    return x[k]
 
 
 def raw_summer():
@@ -104,9 +112,21 @@ def main(argv=None):
     import warnings
     ap = argparse.ArgumentParser()
     ap.add_argument("--fams", default=",".join(FAMS), help="comma list of families to (re)fit")
+    ap.add_argument("--season", default="summer", choices=tuple(SEASON_MONTHS))
+    ap.add_argument("--drop-elliott", action="store_true", help="winter only: drop 2022-12-22..26 (Winter Storm Elliott); writes zone_fits_winter_noelliott.parquet")
     ap.add_argument("--raw", action="store_true", help="fit raw (unstandardised) errors, write zone_fits_raw.parquet")
     args = ap.parse_args(argv)
     fams = args.fams.split(",")
+    global SEASON, OUT
+    SEASON = args.season
+    if SEASON != "summer":
+        assert not args.raw, "--raw is summer only"
+        OUT = OUT.with_name(f"zone_fits_{SEASON}.parquet")
+    if args.drop_elliott:
+        assert SEASON == "winter"
+        global DROP
+        DROP = (("2022-12-22", "2022-12-26"),)
+        OUT = OUT.with_name("zone_fits_winter_noelliott.parquet")
     assert set(fams) <= set(FAMS), fams
     warnings.filterwarnings("ignore", category=Warning, module="scipy")
     if args.raw:

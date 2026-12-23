@@ -175,8 +175,14 @@ def theta_hash(th, th_mid=None):
     return h.hexdigest()
 
 
-def thresholds(a, spec, net, buses):
-    """c0 (L,) = 0.9 and spike (L,) = 0.99 quantile of the capped prices of the centre run of the price model (theta0 samples)."""
+def thresholds(a, spec, net, buses, pool=None, m=None, cols=None, seed=0, rho=0.0):
+    """c0 (L,) = 0.9 and spike (L,) = 0.99 quantile of the capped prices of the centre run of the price model (theta0 samples).
+    Season other than summer (no centre run): the same quantiles of a.n_thr plain theta0 snapshot samples of this season's model
+    (one hour at the snapshot, rng [seed, 57]), solved through the pool."""
+    if a.season != "summer":
+        x = jh.block_errors(np.random.default_rng([seed, 57]), m, m["b"], 1.0, cop.shape_table(m["nu"], m["g"]), a.n_thr, 1, rho)
+        lam = solve_blocks(pool, m, cols, x)[0][:, 0]
+        return np.quantile(lam, 0.9, axis=0), np.quantile(lam, 0.99, axis=0)
     d = pd.read_parquet(ROOT / "results" / f"{a.case}_nested" / gc.centre_tag(a.scarcity or None, a.fast_start_mw) / "samples.parquet")
     lam = dcopf.capped_lmp(d[[f"lmp_{b}" for b in buses]].to_numpy(), net.voll)
     return gc.centre_c(d, buses, net.voll), np.quantile(lam, 0.99, axis=0)
@@ -199,11 +205,16 @@ def main(argv=None):
     ap.add_argument("--r-mid", type=int, default=None, help="--midday: IS blocks per draw for the midday hours (default R // 2; plain sampling of the midday prices is too noisy: VOLL is reached)")
     ap.add_argument("--r0-mult", type=int, default=8, help="--midday: theta0 gets this many times the blocks (R and --n-mid)")
     ap.add_argument("--coupling", type=float, default=0.8, help="--midday: midday latent = coupling evening latent + sqrt(1 - coupling^2) independent")
+    ap.add_argument("--season", default="summer", choices=tuple(gc.SEASONS), help="error-model cell, zone fits, hourly load ratio and wind/solar months (grid_cases.set_season); non-summer: the tag gets the suffix _<season> and the thresholds c0, spike come from plain theta0 snapshot samples (--n-thr)")
+    ap.add_argument("--n-thr", type=int, default=4000, help="non-summer seasons: theta0 snapshot samples for c0 and spike")
     ap.add_argument("--workers", type=int, default=1)
     ap.add_argument("--tag", default="")
     ap.add_argument("--resume", action="store_true", help="continue a killed run: keep the rows of draws.parquet, check seed, settings and theta against meta.json, run the remaining draws")
     gc.add_price_model_args(ap)
     a = ap.parse_args(argv)
+    gc.set_season(a.season)
+    if a.season != "summer":
+        a.tag = f"{a.tag}_{a.season}" if a.tag else a.season
     spec = gc.CASES[a.case]
     out = ROOT / "results" / "joint_hours"
     out.mkdir(parents=True, exist_ok=True)
@@ -229,7 +240,6 @@ def main(argv=None):
     groups = nested.nested_groups("all", ["bias", "spread", "tail", "skew", "rho", "nug"])
     buses = tuple(int(b) for b in a.buses.split(",")) if a.buses else tuple(spec["buses"][:2])
     cols = np.array([int(np.flatnonzero(c.bus_ids == b)[0]) for b in buses])
-    c0, spike = thresholds(a, spec, net, buses)
     mon, pilot = opfpool.start_solver(net, c.pd, m, "monitored", seed)
     hrs = HOURS + HOURS_M if a.midday else None  # hourly operating points: one Network (and monitored set) per hour in every worker
     pool = opfpool.make_pool(gc.pool_source(a.case, scarcity, fs, hrs), a.workers, pilot["lines"], False)
@@ -237,6 +247,7 @@ def main(argv=None):
         opfpool._W.update(net=net, face=None, pd=c.pd, mon=mon, init=None, faces=False)
         if hrs:
             opfpool._W["hours"] = opfpool.hour_states(gc.network_source(a.case, scarcity, fs, hrs)[2], mon, list(pilot["lines"]))
+    c0, spike = thresholds(a, spec, net, buses, pool, m, cols, seed, rho)
     hsc = {h: gc.hour_inputs(a.case, h, c.bus_ids)[0][m["loaded"]] for h in hrs} if hrs else {}  # hour's load ratio at the loaded buses
     tab0, mod0 = cop.shape_table(m["nu"], m["g"]), (m["b"], 1.0, m["nu"], m["g"])
     print(f"{a.case} buses {buses}, c0 {np.round(c0, 2).tolist()}, spike {np.round(spike, 2).tolist()} $/MWh, rho {rho}, seed {seed}, "
@@ -258,10 +269,10 @@ def main(argv=None):
 
     if a.check:
         xp = jh.block_errors(np.random.default_rng([seed, 52, 0]), m, m["b"], 1.0, tab0, a.n, H, rho)
-        lp = solve_blocks(pool, m, cols, xp)[0]
+        lp = solve_h(xp, HOURS)[0]  # --midday: at the hourly operating points
         sp = draw_stats(lp, None, c0, spike)
         xi, w = is_blocks(0, m, mod0, tab0)
-        li = solve_blocks(pool, m, cols, xi)[0]
+        li = solve_h(xi, HOURS)[0]
         si = draw_stats(li, w, c0, spike)
         np.savez(out / f"check_{a.case}{'_' + a.tag if a.tag else ''}.npz", seed=seed, plain=lp, IS=li, w=w, c0=c0, spike=spike)
         rows = [dict(bus=buses[j], stat=key, plain=sp[f"{key}_{j}"], se_plain=sp[f"se_{key}_{j}"], IS=si[f"{key}_{j}"], se_IS=si[f"se_{key}_{j}"],
@@ -344,7 +355,7 @@ def main(argv=None):
     qs = pd.DataFrame(dict(mean=q.mean(), sd_over_draws=q.std(), se_of_mean=q.std() / np.sqrt(len(q))))
     (d / "summary.md").write_text(
         f"# Joint hours {HOURS[0]}-{HOURS[-1]}, {a.case}, method {a.method}\n\nbuses {buses}, c0 {np.round(c0, 3).tolist()}, spike {np.round(spike, 3).tolist()} $/MWh "
-        f"(centre run {gc.centre_tag(scarcity, fs)}), rho {rho}, seed {seed}, {a.B} tracker-law draws plus theta0, "
+        f"({'centre run ' + gc.centre_tag(scarcity, fs) if a.season == 'summer' else 'plain theta0 snapshot samples, n ' + str(a.n_thr)}), rho {rho}, seed {seed}, {a.B} tracker-law draws plus theta0, "
         f"{'n ' + str(a.n) if a.method == 'plain' else 'R ' + str(a.R) + ', alpha ' + str(a.alpha)}; {n_solves} OPF solves ({n_setup} proposal scan and pilot), {T:.0f} s.\n\n"
         f"{'Afternoon charging hours ' + str(HOURS_M) + ' (2-hour block): ' + str(a.r_mid) + ' plain blocks per draw (12-15 law), hourly operating points (load, renewables, commitment per hour; errors scaled by the hour load ratio), coupling ' + str(a.coupling) + ', theta0 x' + str(a.r0_mult) + '.' + chr(10) + chr(10) if a.midday else ''}"
         f"Outer law: same-zone groups drawn jointly with r = {a.corr_r} (as the nested runs).\n\n"

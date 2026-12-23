@@ -1112,3 +1112,18 @@ def test_recap_nested_uncapped_reproduces_saved_and_cap_lowers_mean():
     rc = nest.recap_nested(n, ns, thr, 40.0)
     assert (rc.loc[m, "Qbar"].to_numpy() <= n.loc[m, "Qbar"].to_numpy() + 1e-9).all()
     assert (rc.loc[m, "Qbar"].to_numpy() < n.loc[m, "Qbar"].to_numpy() - 1e-6).any()
+
+
+def test_season_default_is_summer_and_restores():
+    """The default season reproduces the summer settings; winter swaps them and set_season('summer') restores them."""
+    snap = (gc.SEASON, dict(gc.CELL), gc.ZONE_FITS, gc.CF_FILE, {k: v["months"] for k, v in gc.HOURLY.items()}, gc.charging_hours())
+    assert snap[0] == "summer" and snap[1]["period"] == "summer"
+    assert snap[2].name == "zone_fits.parquet" and snap[3].name == "wind_solar_cf_julaug2025.parquet"
+    assert snap[4]["ny"] == (6, 7, 8)
+    try:
+        gc.set_season("winter")
+        assert gc.ZONE_FITS.name == "zone_fits_winter.parquet" and gc.HOURLY["ny"]["months"] == (12, 1, 2)
+        assert gc.charging_hours() == (10, 11)
+    finally:
+        gc.set_season("summer")
+    assert (gc.SEASON, dict(gc.CELL), gc.ZONE_FITS, gc.CF_FILE, {k: v["months"] for k, v in gc.HOURLY.items()}, gc.charging_hours()) == snap

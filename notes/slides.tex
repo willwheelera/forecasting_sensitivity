@@ -373,41 +373,41 @@ $B$ is the linear change of the statistic for one typical yearly change of each 
  & $V_0$ & $\bar V$ \\
 \midrule
 NY 1486 & 75.50 & 81.78 \\
-TX 7049 & 37.9 & 42.8 \\
-TX 7293 & 182.8 & 189.7 \\
+TX 7049 & 37.9 & 45.0 \\
+TX 7293 & 182.8 & 190.7 \\
 \bottomrule
 \end{tabular}\\[0.2em]
-\$/MWh; NY 2000 draws.
-\pend{TX: 20-draw small run, hourly cluster run}
+\$/MWh; 2000 draws per grid.
 }
 
 % figure: notes/fig_drafts/draft_reversal.pdf (paper Fig. reversal)
 % source: paper.tex Hold or Commit (reversals 0.5255 at K/V0=1.0, 0.1960 at 0.8)
 \slideA{Draws that reverse the decision}{draft_reversal.pdf}{0.46}{%
 \begin{itemize}
-\item Share of parameter draws whose better choice differs from the choice at $\theta_0$, against payment $K$ (NY bus 1486).
-\item Peak at $K=V_0$: 0.5255 (standard error 0.0112), a coin flip.
+\item Share of parameter draws whose better choice differs from the choice at $\theta_0$, against payment $K$ (NY bus 1486, TX buses 7049 and 7293).
+\item Peak at $K=V_0$: 0.5255 (standard error 0.0112) at NY 1486, a coin flip.
 \item At $K=0.8\,V_0$: 0.1960 (0.0089), about one draw in five.
-\item Texas: \pend{TX hourly cluster run}
+\item Texas: zero up to $K=0.8\,V_0$, then a peak of 0.6250 (0.0108) at bus 7049 and 0.5965 (0.0110) at bus 7293.
 \end{itemize}
 }
 
 % source: paper.tex Other Decisions
-\begin{frame}{Choice of sale hours barely changes}
+\begin{frame}{Choice of sale hours}
 \begin{itemize}
-\item The effect flips hold or commit but not which two evening hours to sell.
-\item Revenue per MW-day also varies across plausible distributions, so the uncertainty reaches longer-horizon planning.
+\item In NY, the fitted distribution and the average over plausible distributions choose the same two hours (17 and 18), so nothing is lost.
+\item In TX, averaging picks hours 16 and 17. The fitted distribution picks 16 and 18 (bus 7293) or 16 and 19 (bus 7049).
+\item The loss is small because the hour pairs are nearly tied at the fitted parameters, and the hold-or-commit decision reverses in 0.5 to 0.6 of draws.
+\item Revenue per MW-day also varies across plausible distributions.
 \end{itemize}
-\vspace{0.5em}
+\vspace{0.1em}
 \centering\small\renewcommand{\arraystretch}{1.2}
-\begin{tabular}{@{}lll@{}}
+\begin{tabular}{@{}lrrr@{}}
 \toprule
- & NY 1486 & TX 7049 \\
+ & NY 1486 & TX 7049 & TX 7293 \\
 \midrule
-cost of keeping the fitted hour pair (\$/MWh) & 0.005 & \pend{TX run} \\
-draws with a different best pair & 0.6\% & \pend{TX run} \\
-revenue standard deviation across distributions (\$/MW-day) & 50.1 & 20 \pend{small run} \\
-revenue at fitted parameters (\$/MW-day) & 151 & 76 \\
+loss from the fitted hour pair (\$/MWh) & 0 & $0.95\pm0.06$ & $1.46\pm0.07$ \\
+loss as share of $V_0$ & 0\% & 2.5\% & 0.8\% \\
+revenue standard deviation (\$/MW-day) & 50.1 & 31.0 & 38.6 \\
 \bottomrule
 \end{tabular}
 \end{frame}

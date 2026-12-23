@@ -80,6 +80,12 @@ CASES = {"ny": dict(dataset="nyiso", buses=(1486, 1493), zones=ROOT / "data" / "
 # scan SEED + 5; zone scans (is_main --proposal zone) default_rng([SEED + 6, j]); Hutchinson probes seed 0
 # low_s: common-direction score below which a shed sample counts as "low s" in the zone-mixture summary
 CELL = dict(grouping="season", period="summer", block="16-19")
+# Season of the hourly battery runs (default summer = every earlier result). set_season("winter") switches the error-model cell (CELL period),
+# the zone fits file, the months of the hourly load ratio and the ERCOT wind/solar capacity-factor file; the env var LMPSENS_SEASON carries it to
+# worker processes. Tracker law, bus correlation and nug stay the summer 16-19 ones (not refitted per season).
+SEASONS = dict(summer=dict(period="summer", months=dict(ny=(6, 7, 8), texas2k=(7, 8)), suffix="", tx_sheets=("Jul", "Aug")),
+               winter=dict(period="winter", months=dict(ny=(12, 1, 2), texas2k=(12, 1, 2)), suffix="_winter", tx_sheets=("Dec", "Jan", "Feb")))
+SEASON = "summer"
 
 
 # ---- inputs ---------------------------------------------------------------------------------------------------------
@@ -92,14 +98,14 @@ def zone_cell(dataset):
     return c.pivot_table(index="zone", columns="parameter", values="mean")[["b", "log_s"]]
 
 
-ZONE_FITS = ROOT / "results" / "tailfront_fits" / "zone_fits.parquet"  # experiments/zone_fits.py
+ZONE_FITS = ROOT / "results" / "tailfront_fits" / "zone_fits.parquet"  # experiments/zone_fits.py (winter: zone_fits_winter.parquet, set_season)
 
 
-def zone_fit_marginals(dataset, zones, fits=ZONE_FITS, fam="skewt"):
+def zone_fit_marginals(dataset, zones, fits=None, fam="skewt"):
     """Per-zone maximum-likelihood marginal of family fam (skewt, or t: Student-t with th3 = 0; plain ML rows of
     zone_fits.parquet), DataFrame indexed by zones with nu = exp th2 + 2, g = th3, mean = th0 and sd = exp th1
     (standardised units): lmpsens SkewT(th0, exp th1, exp th2 + 2, th3), same (nu, g) convention as lmpsens.copula."""
-    f = pd.read_parquet(fits)
+    f = pd.read_parquet(ZONE_FITS if fits is None else fits)
     th = f[(f.dataset == dataset) & (f.fam == fam)].set_index("zone").loc[list(zones)]
     return pd.DataFrame({"nu": np.exp(th.th2) + 2, "g": th.th3, "mean": th.th0, "sd": np.exp(th.th1)}, index=list(zones))
 
@@ -294,10 +300,25 @@ def add_price_model_args(ap):
     ap.add_argument("--fast-start-mw", type=float, default=None, help="quick-start capacity Q (MW) joining the Network; output dir suffix _fs<Q>")
 
 
+def set_season(season):
+    """Switch the module to a season of SEASONS ("summer" = the default, unchanged): CELL period, ZONE_FITS, HOURLY months, CF_FILE; also sets
+    LMPSENS_SEASON so spawned workers pick it up."""
+    global SEASON, ZONE_FITS
+    sp = SEASONS[season]
+    SEASON = season
+    os.environ["LMPSENS_SEASON"] = season
+    CELL["period"] = sp["period"]
+    ZONE_FITS = ROOT / "results" / "tailfront_fits" / f"zone_fits{sp['suffix']}.parquet"
+    for case, mo in sp["months"].items():
+        HOURLY[case]["months"] = mo
+    global CF_FILE
+    CF_FILE = ROOT / "data" / "ERCOT_history" / ("wind_solar_cf_julaug2025.parquet" if season == "summer" else f"wind_solar_cf{sp['suffix']}2025.parquet")
+
+
 EVENING = (16, 17, 18, 19)  # hour-starting hours of the evening block (HE17-20); the snapshot's load and renewables are their average
 HOURLY = dict(ny=dict(file="nyiso_errors.parquet", years=(2021, 2022, 2023, 2024, 2025), months=(6, 7, 8)),
               texas2k=dict(file="ercot_errors_inuse.parquet", years=(2025,), months=(7, 8)))  # forecast data behind the hourly load scaling
-CF_FILE = ROOT / "data" / "ERCOT_history" / "wind_solar_cf_julaug2025.parquet"  # data_prep/ercot_wind_solar_cf.py
+CF_FILE = ROOT / "data" / "ERCOT_history" / "wind_solar_cf_julaug2025.parquet"  # data_prep/ercot_wind_solar_cf.py [--season winter]
 PRICE_FILE = ROOT / "data" / "ERCOT_history" / "prices_2025.parquet"
 
 
@@ -326,7 +347,9 @@ def hour_inputs(case, hour, bus_ids):
 
 def charging_hours(first=10, last=15, n=2):
     """The n consecutive hour-starting hours in [first, last] with the lowest mean Jul-Aug 2025 ERCOT real-time hub-average price
-    (HB_BUSAVG, local time), as a tuple. The same hours are used for both grids."""
+    (HB_BUSAVG, local time), as a tuple. The same hours are used for both grids. Other seasons: the summer choice (10, 11), fixed so that seasons compare."""
+    if SEASON != "summer":
+        return (10, 11)
     p = pd.read_parquet(PRICE_FILE)
     p = p[(p.market == "RT") & (p.price_type == "SPP") & (p.location == "HB_BUSAVG")]
     t = p.time.dt.tz_convert("America/Chicago")
@@ -464,3 +487,6 @@ def nug_grid(case):
     g = g[~g.check].sort_values("nug")
     sc = [c_ for c_ in g.columns if c_.startswith("share[")]
     return dict(nug=g.nug.to_numpy(), ell=g.ell.to_numpy(), share=g[sc].to_numpy(), zones=[c_[6:-1] for c_ in sc])
+
+
+set_season(os.environ.get("LMPSENS_SEASON", "summer"))

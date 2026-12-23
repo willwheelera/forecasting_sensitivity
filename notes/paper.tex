@@ -210,8 +210,7 @@ Removing that noise gives the squared range of a yearly parameter
 \begin{equation}
 \Delta^2=\overline{d^2}-\sigma_\text{fit}^2+2\sum_k w(k)\gamma(k).
 \end{equation}
-Here $\overline{d^2}$ is the mean over test years of the squared tracking error.
-The noise variance of the fit to the test year that the tracker predicts is $\sigma_\text{fit}^2$.
+Here $\overline{d^2}$ is the mean squared tracking error over test years, and $\sigma_\text{fit}^2$ is the variance of the fitting noise in a test year.
 The tracker's weight on the data $k$ days back is $w(k)$, and $\gamma(k)$ is the autocovariance of that fit's noise at lag $k$.
 The sum with $2w(k)\gamma(k)$ is needed because the fit noise is autocorrelated, so the noise in the data the tracker uses is correlated with the noise in the test-year fit.
 
@@ -670,29 +669,71 @@ For $K$ between $V_0$ and $\bar V$, committing is therefore better at $\theta_0$
 
 At New York bus 1486, $V_0=75.50\pm0.89$ and $\bar V=81.78\pm0.56$\,\$/MWh (2000 draws), so the window in which the decision flips is about 6.3\,\$/MWh wide.
 A single draw can put $V$ far from $K$: over draws $V$ has a median of 76.80, a 1\% quantile of 43.13 and a 99\% quantile of 160.13, with a between-draw standard deviation of 25.04$\pm$0.57 against a one-sample standard deviation of 156.27 ($n^*=38.9$).
-At Texas, $V_0$ and $\bar V$ are 37.9 and 42.8 at bus 7049 and 182.8 and 189.7 at bus 7293 \missing{TX hourly production run; these are from a 20-draw small run}.
+At Texas, $V_0$ and $\bar V$ are 37.9 and 45.0 at bus 7049 and 182.8 and 190.7 at bus 7293 (2000 draws).
 
 The decision reverses in a large share of draws, because the window between $V_0$ and $\bar V$ is small against the between-draw spread of $V$.
 Whether $V$ exceeds $K$ then depends mostly on which distribution is drawn.
 The fraction of draws whose decision differs from the fitted one (Fig.~\ref{fig:reversal}) peaks at 0.5255$\pm$0.0112 at $K/V_0=1.0$, where about half the draws reverse the decision, and is 0.1960$\pm$0.0089 at 0.8 on New York.
-The Texas rows are \missing{TX hourly cluster run}.
+At Texas the share is zero up to $K/V_0=0.8$ and peaks at 0.6250$\pm$0.0108 at bus 7049 and 0.5965$\pm$0.0110 at bus 7293 at $K/V_0=1.0$.
+The share is how often knowing the parameters would change the decision, not the loss from using the fitted distribution, which is at most $\bar V-V_0$: $6.3\pm1.1$\,\$/MWh (8.3\% of $V_0$) on New York, $7.1\pm0.4$ (19\%) at bus 7049 and $7.9\pm1.2$ (4\%) at bus 7293.
+
+How much would knowing the parameters be worth before committing?
+The expected value of knowing the parameters is $\mathbb{E}_\theta[\max(V,K)]-\max(\bar V,K)$ over the parameter draws, because $K$ does not depend on $\theta$.
+It is largest near $K=\bar V$.
+At $K=\bar V$ it is $9.75\pm0.20$\,\$/MWh on New York bus 1486, $6.37\pm0.23$ at Texas bus 7293 and $4.71\pm0.21$ at bus 7049.
 
 \begin{figure}[t]
 \centering
 \includegraphics{p_draft_reversal.pdf}
-\caption{Share of parameter draws whose better choice differs from the choice at $\theta_0$, against the payment $K$ at New York bus 1486.}
+\caption{Share of parameter draws whose better choice differs from the choice at $\theta_0$, against the payment $K$ as a fraction of $V_0$, at New York bus 1486 and Texas buses 7049 and 7293 (2000 draws each).}
 \label{fig:reversal}
 \end{figure}
 
 \subsection{Other Decisions}
 
-The distribution effect changes the hold-or-commit decision but not the choice of which two evening hours to sell.
-On New York, keeping the fitted pair costs about 0.005\,\$/MWh, and the best pair differs in 0.6\% of the 2000 draws.
-The Texas costs are \missing{TX hourly cluster run}.
+The choice of which two evening hours to sell is the same with or without distribution uncertainty on New York and loses little on Texas.
+Accounting for distribution uncertainty means choosing the pair of hours with the highest mean price over the 2000 draws, while the fitted choice is the pair with the highest mean price at $\theta_0$.
+On New York, both choices are hours 17 and 18, so nothing is lost.
+On Texas, averaging over the draws picks hours 16 and 17, while the fitted distribution picks hours 16 and 18 at bus 7293 and hours 16 and 19 at bus 7049.
+Using the fitted pair loses on average $1.46\pm0.07$\,\$/MWh at bus 7293 (0.8\% of $V_0$) and $0.95\pm0.06$\,\$/MWh at bus 7049 (2.5\% of $V_0$), because the pairs are nearly tied at $\theta_0$, within 0.23 and 0.10\,\$/MWh of each other.
+By contrast, the hold-or-commit decision reverses in 0.5 to 0.6 of the draws at $K=V_0$.
+Let $f(a,\theta)$ be the value of action $a$ under parameters $\theta$, $\bar F(a)$ its mean over the draws, and $\Delta(a)=\bar F(a)-f(a,\theta_0)$ the shift from averaging.
+With $a_0$ best at $\theta_0$ and $a^*$ best on average, $f(a^*,\theta_0)\le f(a_0,\theta_0)$ gives $\bar F(a^*)-\bar F(a_0)\le\Delta(a^*)-\Delta(a_0)$.
+The fitted choice therefore loses only through the difference between the shifts of the competing actions, not the shift itself.
+The evening hours share one parameter vector, correlated hourly errors (lag-1 correlation about 0.95) and the scarcity tail, so their shifts nearly cancel.
+In hold-or-commit the payment $K$ does not depend on $\theta$, so the whole shift $\bar V-V_0$ is a difference of shifts.
+For $K$ between $V_0$ and $\bar V$ the fitted choice (commit) loses $\bar V-K$ on average, at most $\bar V-V_0$, and outside that window both choices agree.
+The fitted distribution does nearly as well when the options are equally exposed to the price tail, and can do badly when one option has a fixed price and the other is exposed.
+
+For the choice of evening hours the expected value of knowing the parameters is at most $0.61\pm0.02$\,\$/MWh (Texas bus 7293) and $0.005\pm0.003$ on New York, because the evening hours share one parameter vector.
 
 Planning revenue carries the same spread, so the uncertainty reaches a longer-horizon decision.
-In \$/MW-day, the revenue standard deviation is 50.1 on a fitted value of 151 on New York, and 20 on 76 at Texas bus 7049 \missing{small run without inner-noise correction; replace with the TX hourly cluster run}.
-The Texas revenue values are \missing{TX hourly cluster run}.
+In \$/MW-day, the revenue standard deviation is 50.1 on a fitted value of 151 on New York, 31.0 on 75.8 at Texas bus 7049, and 38.6 on 365.6 at bus 7293.
+
+\subsection{Risk-Averse Split}
+
+Does the spread of $V$, and not only its mean, change a decision?
+An operator who dislikes variance would split the energy between a day-ahead commitment at the price $K$ and real time, and distribution uncertainty widens the variance that the split responds to.
+The parameters stay fixed over a season of $n$ days.
+Let $V$ be the season's mean revenue per MWh from holding for real time, with variance $\mathrm{Var}\,V=s_w^2/n+s_b^2$.
+Here $s_w$ is the standard deviation of one day's revenue at $\theta_0$, and $s_b$ is the standard deviation across parameter draws of the mean of $V$.
+As an illustration, take a mean-variance operator with risk aversion $\lambda$.
+The standard forward-hedge rule~\cite{bessembinder2002} then holds the fraction $w=(\mathbb{E}V-K)/(\lambda\,\mathrm{Var}\,V)$ of the energy for real time.
+Storage scheduling with risk-averse objectives is treated in~\cite{yinjun-wang2026}, \missing{cite Yurdakul and Billimoria 2023}.
+
+The comparison is between the share with distribution uncertainty and the share at the fitted distribution, at equal mean so that only the spread differs, since the averaged and fitted means differ by $\bar V-V_0$.
+Their ratio is
+\begin{equation}
+\frac{w_{\text{uncertain}}}{w_{\text{fitted}}}=\frac{s_w^2/n}{s_w^2/n+s_b^2}.
+\end{equation}
+The ratio does not depend on $\lambda$ or $K$, and it is below 1 whenever $s_b>0$, so accounting for distribution uncertainty shrinks the real-time share.
+
+For a season of $n=90$ days with independent days the ratio is $0.30\pm0.02$ on New York bus 1486, $0.33\pm0.12$ at Texas bus 7293 and $0.40\pm0.17$ at bus 7049.
+Days are correlated at lag 24 ($\rho=0.46$ to 0.49), which multiplies $s_w^2$ by $(1+\rho)/(1-\rho)$.
+With correlated days the ratio at $n=90$ is $0.54\pm0.03$, $0.59\pm0.15$ and $0.66\pm0.21$ on the same three buses.
+Over $n=30$ to 365 days the ratio on New York bus 1486 runs from $0.57\pm0.03$ to $0.10\pm0.01$ with independent days and from $0.78\pm0.02$ to $0.22\pm0.02$ with correlated days.
+The Texas ratios are similar to New York's.
+They are less precise because rare scarcity days dominate the spread of one day's revenue.
 
 \section{Conclusion}
 \label{sec:conclusion}
@@ -701,9 +742,9 @@ Uncertainty in the forecast-error distribution changes price statistics substant
 With a stepped reserve price, the standard deviation of the expected evening price across plausible distributions is 29\% of its value on New York bus 1486 and 35\% and 7.3\% at Texas buses 7049 and 7293, and averaging over them shifts the mean upward.
 A practitioner who reports a price statistic from one fitted distribution should therefore add the nested uncertainty once the sample count passes $n^*$ (9 to 59 samples for the mean and the spike probability), and should expect to need 26 to 120 comparable hours of realised prices to detect the effect.
 Bias and spread are the parameters to track, since they account for most of the local sensitivity of the mean price and of $P(\text{shed})$, although the nugget dominates $P(\lambda_{7293}>c)$.
-A hold-or-commit decision should be checked against the spread of plausible distributions, because the effect flips it while leaving the choice of evening hours unchanged.
+A hold-or-commit decision should be checked against the spread of plausible distributions, because the effect flips it, so the fitted choice can lose up to $\bar V-V_0$, while the choice of evening hours changes little.
 
-The main limit is scope: the results cover single-period DC-OPF without security constraints or reserve offer costs, load errors only, summer hours 16 to 19 and synthetic grids.
+The main limit is scope: the results cover single-period DC-OPF without security constraints, load errors only, summer hours 16 to 19 and synthetic grids.
 The model has no battery charge and discharge schedule, which affects evening price levels, and reserve revenue is not modelled (day-ahead reserve prices in 2024 were 4 to 10\,\$/MW-h).
 The nested intervals cover parameter drift and the family comparison separately covers the choice of family, and neither covers events rarer than the record.
 Winter Storm Uri lies outside the summer hours studied.
