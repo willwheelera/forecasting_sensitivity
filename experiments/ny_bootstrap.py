@@ -1,4 +1,4 @@
-"""Direct-sampling (nonparametric) error model on the NY case, with a two-level Bayesian bootstrap over days.
+"""Data-sampling (nonparametric, bootstrap of historical errors) error model on the NY case, with a two-level Bayesian bootstrap over days.
 
 Data: NYISO hourly zonal day-ahead load errors, actual - raw ISO forecast (MW; data/nyiso_errors.parquet through
 experiments.dataset.load_errors), all June-August days, hours 16-19 (local hour-beginning; period.BLOCKS '16-19'),
@@ -441,6 +441,9 @@ def main(args):
     out = ROOT / "results" / gc.tagged("ny_bootstrap" if case == "ny" else f"{case}_bootstrap", scarcity, fast_start)
     if args.recap:  # no solves: statistics of the saved samples.parquet (raw solver LMPs) under the cap
         meta, lmp, shed, spill, up, dn, lp, T, pilot = load_saved(out, buses)
+        if args.subdir:  # write the recapped outputs to out/<subdir>, leaving the cap of the original run untouched
+            out = out / args.subdir
+            out.mkdir(exist_ok=True)
         N = len(meta)
         days = pd.factorize(meta.day)[0]
         D = days.max() + 1
@@ -561,7 +564,7 @@ def write_summary(out, args, r):
     """summary.md of main; r: dict of the run's arrays and counters (see main)."""
     meta, m, names, ref, N, D, lp, T = (r[k] for k in ("meta", "m", "names", "ref", "N", "D", "lp", "T"))
     ys = meta.groupby("year").day.nunique()
-    L = [f"# Direct-sampling error model, {args.case} (raw ISO forecast errors, actual - forecast)", "",
+    L = [f"# Data-sampling error model, {args.case} (raw ISO forecast errors, actual - forecast)", "",
          f"Data: {D} summer (Jun-Aug) days x hours 16-19 = {N} hours, season-years {ys.index.min()}-{ys.index.max()} "
          f"({len(ys)} years, {ys.min()}-{ys.max()} days each), complete days only, hours pooled raw. Zone error scaled by "
          f"L_z / mean actual load of the zone's {'season-year cell (the parametric convention)' if args.denom == 'cell' else 'hour'}. "
@@ -648,6 +651,7 @@ if __name__ == "__main__":
     ap.add_argument("--K", type=int, default=20, help="step 2: perturbed outer draws (plus the shape-only draw 0)")
     ap.add_argument("--recap", action="store_true", help="no solves: recompute the statistics and summary.md from the saved samples.parquet under the cap")
     ap.add_argument("--voll", type=float, default=None, help="price cap min(lmp, VOLL) $/MWh of every statistic (default: the case's shed cost)")
+    ap.add_argument("--subdir", default="", help="--recap only: write summary.md and replicates to results/.../<subdir> (e.g. cap1000)")
     ap.add_argument("--limit", type=int, default=0, help="first N hours only (small run)")
     a = ap.parse_args()
     a.nested = a.nested or gc.centre_tag(a.scarcity or None, a.fast_start_mw or None)

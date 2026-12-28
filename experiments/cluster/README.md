@@ -39,8 +39,12 @@ Totals: test and tx_hourly 28 MB (18 and 19 files, no `inner`, `delta`, `pkl`), 
 ## Submit (from the repo root on the login node; `--dry-run` prints only)
 ```
 uv run python -m experiments.cluster.submit test          # 10 min; read results/slurm/vacc-test-<id>.out first
-uv run python -m experiments.cluster.submit tx_hourly     # 26 workers (about 2.5 GB each, 70 GB budget), walltime 28:55 (2001 draws x 34.7 s x 1.5, measured at 26 workers; 19 h)
-uv run python -m experiments.cluster.submit tx_hourly_resume  # continues a killed run with --resume; walltime = remaining draws x 34.7 s x 1.5 (1427 left: 20:37)
+uv run python -m experiments.cluster.submit                  # default: the four hourly battery runs below, each with --cap 1000 (statistics at min(lambda, 1000) and, in _voll columns, at VOLL)
+uv run python -m experiments.cluster.submit tx_hourly     # 26 workers (about 2.5 GB each, 70 GB budget), walltime 28:55 (2001 draws x 34.7 s x 1.5, measured at 26 workers); output tag hourly_cap1000
+uv run python -m experiments.cluster.submit tx_hourly_winter         # Dec-Feb, fs 12000; walltime 30:00 cap (2001 draws x 34.7 s x 1.37 x 1.5); tag hourly_cap1000_winter
+uv run python -m experiments.cluster.submit ny_hourly     # NY summer: walltime 1:40 (local 6485 s at 12 workers scaled to 26, x 2); NY inputs 44 MB (17 files)
+uv run python -m experiments.cluster.submit ny_hourly_winter         # NY Dec-Feb: walltime 2:08 (local 8299 s); 15 files, 37 MB
+uv run python -m experiments.cluster.submit <job>_resume  # continues a killed run with --resume (walltime from the draws left)
 uv run python -m experiments.cluster.submit tx_inner      # 38 workers (0.4 GB each), walltime 3:04 (14.6 h at 4 workers x 4/38 x 2)
 ```
 Measured locally (Texas, B 2, 4 workers): peak 1.2 GB for the largest process (hourly path and inner_buses). Each job is a full node (40 cpus, 80 GB).
@@ -51,4 +55,4 @@ rsync -av <cluster>:<repo>/results/joint_hours/ results/joint_hours/
 rsync -av <cluster>:<repo>/results/slurm/ results/slurm/
 rsync -av <cluster>:<repo>/results/texas2k_nested/strata_A_ml_inner_tracker_scarcity_iso_fs6000/inner_buses*.parquet results/texas2k_nested/strata_A_ml_inner_tracker_scarcity_iso_fs6000/
 ```
-The tx_hourly output is `results/joint_hours/texas2k_is_battery_hourly_prod_scarcity_iso_fs6000/` (`draws.parquet` is saved per draw, so a killed job leaves partial output).
+The tx_hourly output is `results/joint_hours/texas2k_is_battery_hourly_cap1000_scarcity_iso_fs6000/` (NY: `ny_is_battery_hourly_cap1000[_winter]_scarcity_iso/`; the earlier `hourly_prod` outputs priced at VOLL stay untouched) (`draws.parquet` is saved per draw, so a killed job leaves partial output).

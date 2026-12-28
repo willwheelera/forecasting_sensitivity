@@ -7,10 +7,10 @@ Edit the settings, then run it.  Each job is one `sbatch` of experiments/cluster
 
     test         10 min: gurobipy and Gurobi versions, a tiny LP, then experiments.joint_hours
                  --case texas2k --midday --method is at B 2 with tiny R.  Run this first.
-    tx_hourly    Texas hourly battery production run (experiments.joint_hours).
-    tx_hourly_resume  the same with --resume (continues draws.parquet on the cluster).
-    tx_hourly_winter_resume  the winter job with --resume (continues its draws.parquet on the cluster).
-    tx_hourly_winter  the same for Dec-Feb (--season winter); output tag hourly_prod_winter.
+    ny_hourly, ny_hourly_winter, tx_hourly, tx_hourly_winter   the four hourly battery production runs
+                 (experiments.joint_hours, --cap 1000: every statistic at min(lambda, 1000) and, in _voll columns, at VOLL, from
+                 the same solves).  Output tags hourly_cap1000 and hourly_cap1000_winter (winter: --season winter, Dec-Feb).
+    <job>_resume the same with --resume (continues draws.parquet on the cluster).
     tx_inner     Texas inner prices at every price bus (experiments.inner_buses).
 
 Each job's input files are listed in INPUTS and checked before anything is submitted.
@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 # ----------------------------------------------------------------- settings
 
-JOBS = ["test"]            # any of test, tx_hourly, tx_hourly_resume, tx_inner; start with "test"
+JOBS = ["ny_hourly", "ny_hourly_winter", "tx_hourly", "tx_hourly_winter"]  # any of test, tx_inner and the HOURLY jobs with or without _resume
 DRY_RUN = False            # True prints the sbatch commands instead of submitting
 PARTITION = "general"
 NODE_CPUS = 40             # cores per node
@@ -42,13 +42,15 @@ HOURLY_WORKER_GB, HOURLY_MAIN_GB = 2.5, 4.0
 HOURLY_WORKERS = min(NODE_CPUS - 2, int((MEM_BUDGET_GB - HOURLY_MAIN_GB) // HOURLY_WORKER_GB))
 HOURLY_B = 2000                                     # theta draws besides theta0: B + 1 rows
 HOURLY_S_PER_DRAW, HOURLY_MARGIN = 34.7, 1.5        # measured on the cluster (26 workers, job 7351028: 19898 s for 573 draws)
-HOURLY_OUT_WINTER = "results/joint_hours/texas2k_is_battery_hourly_prod_winter_scarcity_iso_fs12000/draws.parquet"
-HOURLY_OUT = "results/joint_hours/texas2k_is_battery_hourly_prod_scarcity_iso_fs6000/draws.parquet"
+CAP = "1000"                                        # --cap of the hourly runs ($/MWh)
+NY_LOCAL_S = dict(summer=6485.0, winter=8299.0)     # local runs, 2001 draws, 12 workers (results/joint_hours/log_ny_battery_hourly_prod*.txt)
+NY_LOCAL_WORKERS, NY_MARGIN = 12, 2.0               # NY on the cluster not yet measured: scale by workers, margin 2
 
 # inner_buses: about 0.4 GB per worker plus 1.2 GB main (notes/job_queue.md).
 INNER_WORKERS = NODE_CPUS - 2
 INNER_LOCAL_H, INNER_LOCAL_WORKERS = 14.6, 4
 
+NY_FLAGS = ["--scarcity", "iso"]
 TX_FLAGS = ["--scarcity", "iso", "--fast-start-mw", "6000"]
 TX_FLAGS_WINTER = ["--scarcity", "iso", "--fast-start-mw", "12000"]  # winter calibration, notes/job_queue.md
 INNER_TAG = "strata_A_ml_inner_tracker_scarcity_iso_fs6000"
@@ -82,15 +84,40 @@ INNER_INPUTS = [p for p in TX_COMMON if not p.startswith(("data/ercot", "data/ER
     f"results/texas2k_nested/{INNER_TAG}/inner.parquet",
     f"results/shed_split/texas2k_{INNER_TAG}/setup_cache.pkl",
 ]
+# NY inputs: every file the case loads (found by logging the reads of a small joint_hours run, summer and winter).
+NY_COMMON = [
+    "data/UW_PERFORM_NY/On_Peak_2019_v23/nyiso_on_peak_v23_shunts_as_gen.m",
+    "data/UW_PERFORM_NY/bus_zones.csv",
+    "data/nyiso_errors.parquet",
+    "results/ny_buscorr_frac_s1619/adopted.parquet",
+    "results/ny_buscorr_frac_s1619/nug_grid.parquet",
+    "results/ny_buscorr_frac_s1619/nug_range.parquet",
+    "results/ny_buscorr_frac_s1619/pairs.parquet",
+    "results/nyiso_bias_tracking/delta.parquet",
+    "results/nyiso_cross_tracking/corr.parquet",
+    "results/nyiso_param_table/tracking.parquet",
+    "results/nyiso_param_table/uncertainty.parquet",
+    "results/nyiso_params/variation.parquet",
+    "results/tracker_range/ny/shifts.parquet",
+    "results/tracker_range/ny/shifts_12_15.parquet",
+]
 WINTER_EXTRA = ["results/tailfront_fits/zone_fits_winter.parquet", "data/ERCOT_history/wind_solar_cf_winter2025.parquet"]
-INPUTS = {
-    "test": TX_COMMON,
-    "tx_hourly": TX_COMMON,
-    "tx_hourly_resume": TX_COMMON,
-    "tx_hourly_winter": TX_COMMON + WINTER_EXTRA,
-    "tx_hourly_winter_resume": TX_COMMON + WINTER_EXTRA,
-    "tx_inner": INNER_INPUTS,
+TX_WINTER = TX_COMMON + WINTER_EXTRA
+NY_SUMMER = NY_COMMON + ['data/ERCOT_history/prices_2025.parquet', 'results/ny_nested/strata_A_ml_inner_tracker_scarcity_iso/samples.parquet', 'results/tailfront_fits/zone_fits.parquet']
+NY_WINTER = NY_COMMON + ['results/tailfront_fits/zone_fits_winter.parquet']
+HOURLY = {  # job -> (name, case, flags, season, seed, R, r_mid, input files, output dir, seconds per draw at the cluster's workers)
+    "ny_hourly": ("jh-ny-hourly", "ny", NY_FLAGS, "summer", "20262100", "300", "100", NY_SUMMER,
+                  "results/joint_hours/ny_is_battery_hourly_cap1000_scarcity_iso", NY_LOCAL_S["summer"] / 2001 * NY_LOCAL_WORKERS / HOURLY_WORKERS * NY_MARGIN / HOURLY_MARGIN),
+    "ny_hourly_winter": ("jh-ny-hourly-winter", "ny", NY_FLAGS, "winter", "20262100", "300", "100", NY_WINTER,
+                         "results/joint_hours/ny_is_battery_hourly_cap1000_winter_scarcity_iso", NY_LOCAL_S["winter"] / 2001 * NY_LOCAL_WORKERS / HOURLY_WORKERS * NY_MARGIN / HOURLY_MARGIN),
+    "tx_hourly": ("jh-tx-hourly", "texas2k", TX_FLAGS, "summer", "20262150", "200", "60", TX_COMMON,
+                  "results/joint_hours/texas2k_is_battery_hourly_cap1000_scarcity_iso_fs6000", HOURLY_S_PER_DRAW),
+    "tx_hourly_winter": ("jh-tx-hourly-winter", "texas2k", TX_FLAGS_WINTER, "winter", "20262150", "200", "60", TX_WINTER,
+                         "results/joint_hours/texas2k_is_battery_hourly_cap1000_winter_scarcity_iso_fs12000", HOURLY_S_PER_DRAW * 1.37),  # winter fs12000: 10 s vs 7.6 s per draw in the small run
 }
+INPUTS = {"test": TX_COMMON, "tx_inner": INNER_INPUTS}
+for _j, _v in HOURLY.items():
+    INPUTS[_j] = INPUTS[_j + "_resume"] = _v[7]
 
 
 def hours_to_walltime(local_h, local_workers, workers):
@@ -136,22 +163,16 @@ def submit(job):
         sbatch("vacc-test", "experiments.cluster.licence_check", "texas2k", "0:10:00", 8,
                ["--method", "is", "--midday", "--B", "2", "--R", "4", "--r-mid", "2", "--alpha", "0.5",
                 "--workers", "8", "--seed", "1", "--tag", "cluster_test", *TX_FLAGS])
-    elif job in ("tx_hourly", "tx_hourly_resume"):
-        resume = job == "tx_hourly_resume"
-        done = len(pd.read_parquet(ROOT / HOURLY_OUT)) if resume else 0
-        wt = hourly_walltime(done)
-        print(f"  {HOURLY_WORKERS} workers, {done} draws done, walltime {wt}")
-        sbatch("jh-tx-hourly", "experiments.joint_hours", "texas2k", wt, NODE_CPUS,
-               [*TX_FLAGS, "--method", "is", "--midday", "--B", str(HOURLY_B), "--R", "200", "--r-mid", "60", "--alpha", "0.5",
-                "--workers", str(HOURLY_WORKERS), "--seed", "20262150", "--tag", "hourly_prod", *(["--resume"] if resume else [])])
-    elif job in ("tx_hourly_winter", "tx_hourly_winter_resume"):
-        resume = job == "tx_hourly_winter_resume"
-        done = len(pd.read_parquet(ROOT / HOURLY_OUT_WINTER)) if resume else 0
-        wt = hourly_walltime(done, HOURLY_S_PER_DRAW * 1.37)  # winter fs12000: 10 s vs 7.6 s per draw in the small run
-        print(f"  {HOURLY_WORKERS} workers, walltime {wt}")
-        sbatch("jh-tx-hourly-winter", "experiments.joint_hours", "texas2k", wt, NODE_CPUS,
-               [*TX_FLAGS_WINTER, "--method", "is", "--midday", "--B", str(HOURLY_B), "--R", "200", "--r-mid", "60", "--alpha", "0.5",
-                "--workers", str(HOURLY_WORKERS), "--seed", "20262150", "--season", "winter", "--tag", "hourly_prod", *(["--resume"] if resume else [])])
+    elif job.removesuffix("_resume") in HOURLY:
+        name, case, flags, season, seed, R, r_mid, _, out, s_draw = HOURLY[job.removesuffix("_resume")]
+        resume = job.endswith("_resume")
+        done = len(pd.read_parquet(ROOT / out / "draws.parquet")) if resume else 0
+        wt = hourly_walltime(done, s_draw)
+        print(f"  {HOURLY_WORKERS} workers, {done} draws done, {s_draw:.1f} s per draw x {HOURLY_MARGIN}, walltime {wt}")
+        sbatch(name, "experiments.joint_hours", case, wt, NODE_CPUS,
+               [*flags, "--method", "is", "--midday", "--B", str(HOURLY_B), "--R", R, "--r-mid", r_mid, "--alpha", "0.5", "--cap", CAP,
+                "--workers", str(HOURLY_WORKERS), "--seed", seed, *(["--season", "winter"] if season == "winter" else []),
+                "--tag", "hourly_cap1000", *(["--resume"] if resume else [])])
     elif job == "tx_inner":
         wt = hours_to_walltime(INNER_LOCAL_H, INNER_LOCAL_WORKERS, INNER_WORKERS)
         print(f"  {INNER_WORKERS} workers, walltime {wt}")

@@ -120,3 +120,16 @@ def test_afternoon_model_is_the_12_15_fit():
     assert not np.allclose(mm["b_zone"], m["b_zone"])
     assert np.allclose(mm["R"], m["R"])
     assert np.allclose(mm["sd"] / m["sd"], (mm["sd_frac"] / m["sd_frac"])[m["zone"]], rtol=1e-6)
+
+
+def test_within_sd_hand_and_is():
+    from experiments import joint_hours as ej
+
+    f = np.array([0.0, 2.0, 4.0, 6.0])
+    sd, se = ej.within_sd(f, None)
+    assert abs(sd - np.sqrt(5.0)) < 1e-12  # plain: population sd of the rows
+    rng = np.random.default_rng(0)
+    y = rng.normal(0, 2, 40000)  # proposal N(0, 2^2) for the target N(0, 1): weights p / q
+    w = (np.exp(-y ** 2 / 2) / np.sqrt(2 * np.pi)) / (np.exp(-y ** 2 / 8) / np.sqrt(8 * np.pi))
+    sd, se = ej.within_sd(y, w)
+    assert abs(sd - 1.0) < 4 * se + 0.02

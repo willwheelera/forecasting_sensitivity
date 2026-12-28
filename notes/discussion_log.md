@@ -581,3 +581,32 @@ User positions on what the paper should be (12-15), kept for the record:
 - 2026-12-23 (user): abstract and headline numbers switch to the 1000 $/MWh cap on both grids (the abstract still had the 12-19 VOLL shares 29% / 7-35%). P(shed) bias share is "about half" on both grids (NY 0.515, TX 0.594). n* and detection hours were also VOLL-based; recomputing at cap 1000 from saved samples (agent) before the text edit.
 - 2026-12-23 (user): abstract carries as few numbers as possible, only key results: effect size at cap 1000 (NY ~28%, TX 4-19%); n*, detection hours and P(shed) share in words.
 - 2026-12-23: all paper statistics move to cap 1000 (no mixed-cap tables); remaining items (tab:nested B, tab:T, other nstar rows, family table, figures) being recapped from saved samples where possible, solves queued otherwise.
+- 2026-12-24: Summary text fixes done: stratified nested summaries state actual per-draw N (NY mean 3021, 2370-3640; TX mean 658, 130-1300), 11 of 13 patched (jk10, subset200 lack the sentence); bootstrap summaries titled 'Data-sampling error model'; cross_group_effect header names strata_A_ml (the runs actually loaded).
+- 2026-12-24: Number trace done: experiments/paper_numbers.py -> results/paper_numbers/summary.md sources grid sizes, reserve frequencies, 1/nu medians, tab:longrecord, scan counts (7535 NY = 2035+5500, 5838 TX = 1838+4000); all match. Raw TX prices 10072-11016 stale (pre-reserve-curve); now ~6600. 0.13 = max zone tracker mean offset, not Delta'.
+- 2026-12-24: NY family_paired --check-only fixed: superseded pooled-shape 'prod' arm rows kept from the earlier summary (run did not record its shape), relabelled superseded; arm means unchanged. TX summary has the same prod rows, left as is.
+- 12-24 paper edits applied: cap-1000 tables, floor figure p_floor_cap1000, raw TX price 5000 (paper_numbers; queue's 6600 not in sources), test-years wording, family ratio = sd over three family means, 0.13/0.09 tracker offset wording.
+
+## 2026-12-28 topic queue cleanup
+- Removed (Decisions, TX result on fs6000 base, cap 300 / VOLL 5000 numbers): obsolete: VOLL and cap-300 headline numbers; paper statistics use the 1000 $/MWh cap on both grids.
+- Removed (Running, Figures DONE 12-19): status note; the plain-variance bug it found kept as a task.
+- Removed (Refresh outline numbers: pooled screening numbers in paper_outline.tex): obsolete: outline retired; paper.tex has no Spearman/33-of-34 evidence. Draft-figure deletion kept as a task.
+- Removed (Tasks, notes text: distance correlation model in grids/setup.tex, Lambert/Triebe sentence, Owen/Veach/Elvira citations): obsolete: setup.tex text replaced by paper.tex, which does not cite them; the ERCOT p99 142 and Zotero ids kept.
+- Removed (Tasks, exceedance curves and battery fixed-K example into write-up and slides): superseded: paper.tex has the battery section; exceedance figure cut with Fig 4 (12-22).
+- Removed (Tasks, section 7 table data-sampling rows): resolved: cap-1000 update of paper.tex (tab:family data sampling column).
+- Removed (Checks, NY plain mean 34.07 -> 34.06, local B bootstrap over theta0, tail-front skew-t sheds less): obsolete: old runs and the tail-front shape (superseded by the joint ML skew-t); B is not an sd.
+- Removed (Later, script naming case118_nested / is_prod): partly resolved: experiments/nested.py and is_prod.py exist; leftover check kept as a task.
+- Removed (Later, regenerate inner_is_validation summary after 12-08 scan fix): resolved: summary regenerated 12-21; outline's 1.09 / 1.04 quotes no longer used.
+- Removed (Later, V unit in drafts): kept as a check (paper.tex says $/MWh).
+- Removed (Later, c0 = 34.99 vs c = 32.49): resolved: paper.tex uses one threshold c (0.9 quantile at theta0, l.695).
+- Removed (Later, family claim without a number): resolved: paper.tex l.548 gives the ratio of the family spread to the nested sd.
+- Removed (Later, sigma_dist se 0.53 vs 0.51): obsolete: VOLL-era NY V number (17.29) not in paper.tex.
+- Removed (Later, paper_outline.tex:624 O(1/R) bias of 7% at R=100): obsolete: outline retired; sentence not in paper.tex.
+- Removed (Later, abstract "7% to 35%" and Table spread 3.7%): resolved: abstract now 28% on NY and 4% to 19% on TX at cap 1000.
+- Removed (Later, abstract n* "26 to 120"): resolved: abstract says "tens to hundreds of samples"; intro gives 9 to 58 for the mean and spike probability.
+- Removed (Later, conclusion "bias dominates mean and P(shed)"): resolved: paper.tex l.114, 680, 809 say "about half" for P(shed) (NY 0.515, TX 0.594).
+- Removed (Later, EVPI from draws, decide where VOI goes): resolved: EVPI numbers are in paper.tex (l.741); Fig. 7 (reversal share) stays for now (user).
+- Removed (Later, editor flags on cap-1000 edits with 12-23 line numbers): superseded by the 12-24 cap-1000 edits; replaced by one editor-pass task.
+- Removed (Later, cap-1000 stats all computed): resolved: cap-1000 tables applied to paper.tex 12-24; remaining battery-figure question kept as a decision.
+- Moved: fit_tail_check result, intro references, storage lit, battery examples, README, slides, page cap, hedge-share sources, nug order, tracker_range into "Decisions for the user"; the rest into "Tasks". "(stale?)" tags dropped.
+- Added decision: retire paper_outline.tex (paper.tex supersedes it).
+- 2026-12-28: battery runs (joint_hours, NY+TX, summer+winter) redone at cap 1000 for consistency with the 12-23 rule 'all paper statistics at cap 1000'; one rerun records both cap 1000 (primary) and VOLL (_voll, upper bound) so no further rerun is needed. All four go to the cluster via submit.py. TX winter not yet run, so it gets the cap from the start.

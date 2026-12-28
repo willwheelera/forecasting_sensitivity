@@ -318,6 +318,32 @@ def splice_validation(text, new):
     return text[:i] + new + (text[j + 1:] if j >= 0 else "")
 
 
+def carry_superseded(old, new):
+    """(new with the superseded 'prod' arm rows and shape table of the old summary text kept verbatim, plus a note).
+    The saved run's prod arm used the earlier pooled skew-t production shape, which build_model no longer returns and
+    which the run did not record, so it cannot be recomputed; if old has no prod rows, new is returned unchanged."""
+    i = old.find("## Validation")
+    if i < 0 or "\n| prod |" not in old[i:]:
+        return new
+    k = old.index("## Tailfront", i)
+    j = old.find("\n## ", k + 3)
+    sec = old[i:j if j >= 0 else len(old)]
+    rows = [r for r in sec.splitlines() if r.startswith("| prod |")]
+    shape = sec[sec.index("| zone"):].strip()
+    out, vi = [], 0
+    for line in new.splitlines():
+        if line.startswith("## Tailfront"):
+            out += [line, "", "Kept from the earlier summary: the saved prod arm used the pooled skew-t shape (superseded; build_model now "
+                    "returns the per-zone joint-ML shape, so nu_prod, g_prod here are not recomputed).", "", shape]
+            break
+        out.append(line)
+        if line.startswith("| nig |"):  # last arm row of each of the two validation tables
+            out.append(rows[vi]); vi += 1
+    note = ("The prod rows are kept from the earlier summary (pooled skew-t shape, superseded; not recomputed, and the first table's "
+            "prod row used the older definition: mean 0, sd 1).")
+    return "\n".join(out).replace("\n\nSample checks", "\n\n" + note + "\n\nSample checks", 1) + "\n"
+
+
 def cap_line(voll, recap_date):
     """Sentence for summary.md: the statistics use min(lmp, voll); samples.parquet holds the raw solver LMP."""
     return (f"Prices: every statistic below uses the capped price min(lmp, VOLL = {voll:g} $/MWh) (lmpsens.dcopf.capped_lmp); samples.parquet holds the "
@@ -401,7 +427,7 @@ def main(args):
         mom = arm_check(m, fits, splines, seed, n, args.batch)
         new = "\n".join(validation_lines(mom) + ["", "## Tailfront skew-t vs production shape per zone", "",
                         zone_closeness(m, fits).to_markdown(index=False, floatfmt=".4g"), ""]) + "\n"
-        f.write_text(splice_validation(t, new))
+        f.write_text(splice_validation(t, carry_superseded(t, new)))
         print(new)
         return
     chol = np.linalg.cholesky(m["R"])

@@ -1,6 +1,6 @@
 # NY paired runs over the error marginal family (common random numbers)
 
-n = 100000 samples per arm, arms ('skewt', 'jsu', 'nig', 'prod'): skewt / jsu / nig = tailfront fits (summer 16-19 standardised zone errors, plain ML), prod = production skew-t theta0 (grid quantile). Gaussian copula R, bias b, sd of the production model (build_model('ny'), fixed). Same raw normals per batch (batch 5000; batch j: default_rng(SeedSequence(20261930, spawn_key=(j,))), seed = CASES['ny'] seed + 30). Errors: raw ISO forecast error (MW); λ in $/MWh; P dimensionless; ± is one se.
+n = 100000 samples per arm, arms ('skewt', 'jsu', 'nig', 'prod'): skewt / jsu / nig = tailfront fits (summer 16-19 standardised zone errors, plain ML), prod = the earlier production model, a pooled skew-t shape (superseded: build_model now returns the per-zone joint-ML shape, so prod is not the current production model). Gaussian copula R, bias b, sd of the production model (build_model('ny'), fixed). Same raw normals per batch (batch 5000; batch j: default_rng(SeedSequence(20261930, spawn_key=(j,))), seed = CASES['ny'] seed + 30). Errors: raw ISO forecast error (MW); λ in $/MWh; P dimensionless; ± is one se.
 
 OPF solves: 400000 (400014 LP solves incl. 14 re-solves), OPF time 998 s (sum over chunks), solve wall time 399 s, workers 3, pilot seed 20262930, peak memory 1.71 GB (main process).
 
@@ -8,18 +8,20 @@ max |z| over the run 5.58 (spline grid to 7.49999999999968).
 
 ## Validation: error moments per arm (exact, not sample sd)
 
-Exact mean and sd of the standardised transform U(z) per zone, z ~ N(0, 1), by quadrature: the spline on |z| <= 7.5 plus the exact marginal out to |z| = 20, so the sd error reflects the standardisation, not the cut-off. A sample sd is noise-dominated where the left tail index nuL <= 4 (4th moment infinite). 'E[U^2] beyond |z| = 7.5' is the part of E[U^2] in the never-sampled tail beyond the spline grid.
+Exact mean and sd of the transform U(z) = T(z) per zone, z ~ N(0, 1), by quadrature (the spline on |z| <= 7.5 plus the exact marginal out to |z| = 20), against the fit's own mean and sd (standardised units), so the error reflects the spline and the cut-off. A sample sd is noise-dominated where the left tail index nuL <= 4 (4th moment infinite). 'E[U^2] beyond |z| = 7.5' is the part of E[U^2] in the never-sampled tail beyond the spline grid.
 
-| arm | max abs(sd - 1) over zones | max abs(mean) over zones | max E[U^2] beyond abs(z) = 7.5 |
+| arm | max abs(sd - sd_fit) over zones | max abs(mean - mean_fit) over zones | max E[U^2] beyond abs(z) = 7.5 |
 |---|---|---|---|
-| skewt | 4.7e-11 | 2.5e-11 | 3.0e-09 |
+| skewt | 4.7e-11 | 2.5e-11 | 3.1e-09 |
 | jsu | 1.5e-11 | 8.0e-12 | 1.2e-10 |
 | nig | 2.2e-10 | 4.1e-11 | 2.6e-11 |
 | prod | 2.3e-09 | 9.0e-10 | 3.8e-10 |
 
-Sample checks of the shared normal draws and copula (the same for every arm up to the transform, so not a check of the arms): sample IQR of U at one bus per zone against its exact IQR, and the sample mean of x against b sd.
+The prod rows are kept from the earlier summary (pooled skew-t shape, superseded; not recomputed, and the first table's prod row used the older definition: mean 0, sd 1).
 
-| arm | max abs(IQR ratio - 1) over zones | max over buses of abs(mean - b sd) / se |
+Sample checks of the shared normal draws and copula (the same for every arm up to the transform, so not a check of the arms): sample IQR of U at one bus per zone against its exact IQR, and the sample mean of x against b sd + sd mean_fit (se = sd * sd_fit / sqrt(n); a max over about k correlated buses, so it is expected near the max of k standard normals, about 3.5 for k = 1000).
+
+| arm | max abs(IQR ratio - 1) over zones | max over buses of abs(mean - b sd - sd mean_fit) / se |
 |---|---|---|
 | skewt | 0.008 | 2.29 |
 | jsu | 0.008 | 2.29 |
@@ -27,6 +29,8 @@ Sample checks of the shared normal draws and copula (the same for every arm up t
 | prod | 0.008 | 2.29 |
 
 ## Tailfront skew-t vs production shape per zone
+
+Kept from the earlier summary: the saved prod arm used the pooled skew-t shape (superseded; build_model now returns the per-zone joint-ML shape, so nu_prod, g_prod here are not recomputed).
 
 | zone   |   nu_fit |   nu_prod |     g_fit |   g_prod |   mean_fit |   sd_fit |   nuL_fit |   nuL_prod | nuL_fit<=4 (4th moment infinite)   | nuL_prod<=4   |
 |:-------|---------:|----------:|----------:|---------:|-----------:|---------:|----------:|-----------:|:-----------------------------------|:--------------|
@@ -41,7 +45,6 @@ Sample checks of the shared normal draws and copula (the same for every arm up t
 | NORTH  |    7.95  |     9.948 | -0.04972  | -0.03223 | -0.0002309 |   0.9961 |     6.638 |      8.574 | False                              | False         |
 | NYC    |    9.299 |     9.948 | -0.02254  | -0.03223 | -0.0001108 |   1.003  |     8.417 |      8.574 | False                              | False         |
 | WEST   |   10.56  |     9.948 | -0.03798  | -0.03223 | -0.0003567 |   1.002  |     8.793 |      8.574 | False                              | False         |
-
 ## Arm means ± se
 
 | statistic | skewt | jsu | nig | prod |

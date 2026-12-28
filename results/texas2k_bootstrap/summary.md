@@ -1,4 +1,4 @@
-# Direct-sampling error model, texas2k (raw ISO forecast errors, actual - forecast)
+# Data-sampling error model, texas2k (raw ISO forecast errors, actual - forecast)
 
 Data: 827 summer (Jun-Aug) days x hours 16-19 = 3308 hours, season-years 2017-2025 (9 years, 91-92 days each), complete days only, hours pooled raw. Zone error scaled by L_z / mean actual load of the zone's season-year cell (the parametric convention). Bus draw: Gaussian base-model covariance (nug 0.5) conditioned on the zone sums; seed 20262100. Bootstrap: B = 2000 replicates, seeds 20262101 (two-level), 20262102 (predictive). Costs: shed 5000 $/MWh, spill 30 $/MWh. Solver: MonitoredOPF (seed 20263100 pilot).
 

@@ -264,14 +264,14 @@ def analyse(case, c, n_r=400, seed=0):
 PN = list(PAIRS.values())
 
 
-def write_summary(tab, devs):
+def write_summary(tab, devs, runs):
     L = ["# Effect of correlated parameter-group errors on the linear interval (NY, Texas2k)", "",
          "Linear (delta-method) sd B of each statistic from the four per-zone groups b (zone-sd units), log s, 1/nu, g "
          "(rho, nug not included), combined independently (B_ind, as results/<case>_nested/<tag>/delta.parquet "
          "pooled over those groups) and with the measured same-zone correlation matrix of the tracking errors "
          "(B_corr, var = g^T D C D g; 1/nu - g set to 0, between-zone cross terms 0). The groups are per zone, so r is "
          "applied within each zone only. Source of r: results/{nyiso,ercot}_cross_tracking/corr.parquet (primary noise "
-         f"method, target ii, zones pooled). Runs: results/ny_nested/{CASES['ny']['tag']}, results/texas2k_nested/{CASES['texas2k']['tag']} (the summer 16-19 "
+         f"method, target ii, zones pooled). Runs: {', '.join(runs[c_] for c_ in tab.case.unique())} (the summer 16-19 "
          "correlation fit, n = 100000 theta0 samples, no new OPF solves). B^2 debiased for gradient noise in both forms.",
          "se: bootstrap over samples (gradients) and r ~ N(r, se) jointly; se_g, se_r each alone. 'cross share' = "
          "2 r_ab sum_z sd sd g g / B_ind^2 of the pair (plug-in), the dominant pair is the one with the largest |share|.", ""]
@@ -306,7 +306,7 @@ def main():
     if a.out:
         OUT = ROOT / "results" / a.out
     OUT.mkdir(parents=True, exist_ok=True)
-    tabs, devs = [], {}
+    tabs, devs, runs = [], {}, {}
     for case in a.cases.split(","):
         f = OUT / f"{case}_grad.npz"
         if a.from_cache:
@@ -316,11 +316,12 @@ def main():
                      run=np.array(str(run_dir(case, a.tag).relative_to(ROOT))))
             np.savez_compressed(f, **c)
         devs[case] = float(c["dev"])
+        runs[case] = str(c["run"])
         tabs.append(analyse(case, c, seed=20262200 + CASES[case]["idx"]))
         print(tabs[-1][["stat", "B_ind", "B_corr", "ratio", "se", "dominant"]].to_string(index=False, float_format="%.4g"), flush=True)
     tab = pd.concat(tabs, ignore_index=True)
     tab.to_parquet(OUT / "table.parquet", index=False)
-    write_summary(tab, devs)
+    write_summary(tab, devs, runs)
 
 
 if __name__ == "__main__":

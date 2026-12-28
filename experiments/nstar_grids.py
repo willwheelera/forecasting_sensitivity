@@ -209,7 +209,7 @@ def run_case(case, run=None):
     return out
 
 
-CAP_BUSES = {"ny": [1486], "texas2k": [7293, 7049, 7337, 6320]}  # price buses of the capped runs; the first is the run's first price bus (cap_sweep.load_run bus=None)
+CAP_BUSES = {"ny": [1486, 1493, 651, 818], "texas2k": [7293, 7049, 7337, 6320]}  # price buses of the capped runs; the first is the run's first price bus (cap_sweep.load_run bus=None)
 
 
 def cap_draws(case, tag, cap, bus):

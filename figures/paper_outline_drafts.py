@@ -249,20 +249,19 @@ def nstar_table():
 def draft_budget2():
     GR = ["bias", "spread", "skew", "corr.", "nugget", "tail"]
     COLS = [C1, C2, C3, "#52514e", "#9b9a96", "#d6d5d1"]
-    COL = {"bias": 2, "spread": 3, "tail": 4, "skew": 5, "corr.": 6, "nugget": 9}
-    def b2(cell):
-        m = re.search(r"B² (-?[\d.e+-]+)", cell)
-        return max(float(m.group(1)), 0.0)
+    names = {"bias": "bias", "spread": "spread", "skew": "skew", "corr.": "rho", "nugget": "nug", "tail": "tail"}
+    delta = {n: pd.read_parquet(SPEC[n] + "/delta_cap1000.parquet").set_index(["q", "group"]).B2 for n in SPEC}   # cap 1000 $/MWh, saved by nested --recap
     fig, axes = new_fig(*pick((1, 2), (2, 1)), figsize=pick((6.8, 2.4), (COL_W, 2.8)), sharex=PAPER, layout="constrained")
     for ax, name in zip(np.ravel(axes), SPEC):
         sp = stats_for(name); sel = sp[0:2] + sp[2:4] + sp[-1:]
         for i, (lab, qn) in enumerate(sel):
-            v = np.array([b2(rows_of(name)[qn][COL[g]]) for g in GR]); s = v / v.sum(); left = 0
+            v = np.array([max(delta[name][(qn, names[g])], 0.0) for g in GR]); s = v / v.sum(); left = 0
             for j, xv in enumerate(s):
                 ax.barh(i, xv, left=left, color=COLS[j], edgecolor="white", lw=0.4, label=GR[j] if i == 0 else None); left += xv
         ax.set(yticks=range(len(sel)), yticklabels=[l.replace("\n", " ") for l, _ in sel], xlim=(0, 1), title=name,
                xlabel="share of $B^2$"); ax.invert_yaxis()
-        print("budget", name, [(l.replace("\n", " "), {g: round(float(x), 3) for g, x in zip(GR, np.array([b2(rows_of(name)[qn][COL[g]]) for g in GR]) / sum(b2(rows_of(name)[qn][COL[g]]) for g in GR))}) for l, qn in sel])
+        for l, qn in sel:
+            v = np.array([max(delta[name][(qn, names[g])], 0.0) for g in GR]); print("budget", name, l.replace("\n", " "), dict(zip(GR, (v / v.sum()).round(3))))
     if PAPER:
         fig.legend(*axes[1].get_legend_handles_labels(), ncol=3, fontsize=7, frameon=False, loc="outside lower center")
     else:

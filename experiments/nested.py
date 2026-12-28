@@ -474,6 +474,9 @@ def nested_runs(args, pool, m, rc, delta, names, thr, loaded, cols, seed, varian
         if getattr(args, "R_strata_from", None):  # the allocation must be the one size_strata predicted the se of
             assert args.strata["nh"].tolist() == load_sizing(args.R_strata_from)["nh"], "--R-strata-from: n_h differs from its sizing"
         args.B = int(args.strata["nh"].sum())
+        if ist is not None and ist["prop"].get("kind") == "mix_bus":  # samples per draw of stratum h, N_h = n0 + sum n_j (for the summary text)
+            args.strata["Nh"] = np.array([(lambda c_: c_[0] + c_[1].sum())(iis.mix_bus_counts(int(r_), ist["alpha"], len(ist["prop"]["props"]), ist["prop"].get("fracs")))
+                                          for r_ in args.strata["Rh"]])
         print(f"strata: n_h {args.strata['nh'].tolist()}, R_h {args.strata['Rh'].tolist()}, B {args.B}", flush=True)
     for var in variants:
         groups, vi = nested_groups(var, delta.group.unique()), VARIANT_IDS.index(var)
@@ -703,6 +706,10 @@ def nested_text(res, args, seed, Q0, se_Q, names):
     nn = getattr(args, "n_inner", None)  # mix_bus: N = n0 + sum n_j samples per draw
     if getattr(args, "strata", None) is not None:
         ptxt = f"samples per draw N = n0 + sum n_j of the shared design with nominal R_h = {np.asarray(args.strata['Rh']).tolist()} by stratum"
+        if args.strata.get("Nh") is not None:  # N varies by stratum: state the actual counts, not a fixed N
+            Nh, nh = np.asarray(args.strata["Nh"]), np.asarray(args.strata["nh"])
+            ptxt += (f" (N_h = {Nh.tolist()} for n_h = {nh.tolist()} draws; the per-draw N is not fixed: mean {(nh * Nh).sum() / nh.sum():.0f}, range {Nh.min()}-{Nh.max()}; "
+                     f"{int((nh * Nh).sum())} inner solves per variant)")
     else:
         ptxt = f"N = {nn} samples (n0 + sum n_j of the shared design; R = {args.R} is nominal; {args.B * nn} solves per variant)" if nn else f"R = {args.R} samples"
     law = (getattr(args, "rc_law", None) or {})
@@ -755,8 +762,8 @@ def nested_text(res, args, seed, Q0, se_Q, names):
             Bl, Bse = st.delta_B, st.delta_B_se
         strat = getattr(args, "strata", None) is not None
         L += [f"### variant {var} ({solves} solves)", "",
-              *(["Stratified outer draws: the nested sd here has no se; the se of sigma_dist and the weighted mean are in the 'Stratified outer draws' table below.", ""] if strat else []),
-              "| statistic | Q0 ± se | nested sd ± se | linear B ± se | nested 5-95% | linear 5-95% (Q0 ± 1.645 B) | mean - Q0 | inner sd (sd/√R) |",
+              *(["Stratified outer draws: the nested sd here is given without se (the unstratified se is not defined); the se of sigma_dist and the weighted mean are in the 'Stratified outer draws' table below.", ""] if strat else []),
+              "| statistic | Q0 ± se | " + ("nested sd" if strat else "nested sd ± se") + " | linear B ± se | nested 5-95% | linear 5-95% (Q0 ± 1.645 B) | mean - Q0 | inner sd (sd/√R) |",
               "|---|---|---|---|---|---|---|---|"]
         for j, (r, B, Bs) in enumerate(zip(st.itertuples(), Bl, Bse)):
             lin = f"{fmt(Q0[j] - 1.645 * B)} – {fmt(Q0[j] + 1.645 * B)}" if B > 0 else "n/a"
@@ -1354,7 +1361,8 @@ def resummarize_nested(case, tag):
     nn = re.search(r"x N = (\d+) samples \(n0", old)  # mix_bus inner design: N per draw, as nested_main's args.n_inner
     Rh = nest.drop_duplicates("draw").groupby("stratum").R.first().to_numpy() if "stratum" in nest else None
     args = SimpleNamespace(case=case, B=nest.draw.nunique(), R=int(nest.R.iloc[0]), corr_pairs=cps,
-                           strata=None if Rh is None else {"Rh": Rh},
+                           strata=None if Rh is None else {"Rh": Rh, "nh": np.bincount(nest.drop_duplicates("draw").stratum.to_numpy()),
+                                                           "Nh": strata_Nh(old)},
                            n_inner=int(nn.group(1)) if nn else None,
                            rho_clip={v_: [(int(a_), float(b_), float(c_)) for a_, b_, c_ in re.findall(r"\((\d+), ([-\d.]+), ([-\d.]+)\)", t_)]
                                      for v_, t_ in re.findall(r" Variant (\S+): \d+ of \d+ rho draws beyond the zbar bound, "
@@ -1386,6 +1394,13 @@ def resummarize_nested(case, tag):
     if Rh is not None:
         rest = strata_inner_text(rest, Rh)
     (d / "summary.md").write_text(old[:i] + new + rest)
+
+
+def strata_Nh(txt):
+    """N_h (K,) read back from the 'all N = [...] samples' sentence of a stratified summary's inner-IS section (None if absent)."""
+    import re
+    m = re.search(r"all N = \[([\d, ]+)\] samples", txt)
+    return None if m is None else np.array([int(x) for x in m.group(1).split(",")])
 
 
 def strata_inner_text(txt, Rh):

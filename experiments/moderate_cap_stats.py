@@ -15,6 +15,7 @@ from experiments import nested as nst
 from lmpsens import nested as lnest
 
 TAGS = {"ny": "strata_A_ml_inner_tracker_scarcity_iso", "texas2k": "strata_A_ml_inner_tracker_scarcity_iso_fs6000"}
+FIRST_BUS = {"ny": 1486, "texas2k": 7293}  # price bus of the cap_sweep folder without a _bus suffix
 MODERATE = {"ny": 1000.0, "texas2k": 1000.0}
 JK = 10  # inner-sample groups of the jackknife of T (as nested --jk-groups)
 NAMES = ["E", "P", "E+", "T*", "Ps", "Tl"]  # T* = E[lam 1{lam > c}] (numerator of T; T = T* / P); Tl = (x - T0) 1{x > c} / P0, whose IS mean has the linearised inner variance of T (centred at 0)
@@ -126,6 +127,25 @@ def interval_md(out, draws, caps, nboot=300):
         for k, r in t.iterrows():
             L.append(f"| {k} | {r.Q0:.4g} | {f(r['mean'], r.mean_se)} | {f(r.q05, r.q05_se)} | {f(r.q95, r.q95_se)} | {f(r.sd, r.sd_se)} |")
         (out / f"interval_cap{cap:g}.md").write_text("\n".join(L) + "\n")
+
+
+def cap_error_table(case, bus, cap, n0=100000):
+    """Error table (columns as nested.error_table: q, Q0, Q0_se, nested_mean, nested_sd, sigma2_plain, n0) at cap $/MWh for one price bus, no solves.
+    Q0, nested mean and sd are `summarize` of results/cap_sweep/<case>_<tag>[_bus<b>]/moderate_cap_draws.parquet (T = Tjk rows); Q0_se from
+    delta_cap<c>.parquet of the nested run; sigma2_plain = E_theta sigma^2 (evar) from results/nstar_<tag>/nstar_<case>_cap<c>.parquet (NaN for T).
+    Rows E, P, E+, T of the bus only; the statistic names come from the nstar table. n0 = theta0 samples behind Q0_se."""
+    tag = TAGS[case]
+    d = pd.read_parquet(gc.ROOT / "results" / "cap_sweep" / (f"{case}_{tag}" + ("" if bus == FIRST_BUS[case] else f"_bus{bus}")) / "moderate_cap_draws.parquet")
+    d = d[d.cap == cap]
+    ns = pd.read_parquet(gc.ROOT / "results" / f"nstar_{case}_{tag}" / f"nstar_{case}_cap{cap:g}.parquet")
+    ns = ns[ns.bus.astype(str) == str(bus)].set_index("quantity")
+    dl = pd.read_parquet(gc.ROOT / "results" / f"{case}_nested" / tag / f"delta_cap{cap:g}.parquet").groupby("q").se_Q.first()
+    rows = []
+    for q, key in zip([q for q in ns.index if q != "P(shed)"], ["E", "P", "E+", "Tjk"]):
+        g = d[d.stat == key].dropna(subset=["Qbar"])
+        r = summarize(g)
+        rows.append(dict(q=q, Q0=r.Q0, Q0_se=dl[q], nested_mean=r["mean"], nested_sd=r.sd, sigma2_plain=ns.evar[q], n0=n0))
+    return pd.DataFrame(rows)
 
 
 def curve_table(ex):
