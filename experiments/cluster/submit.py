@@ -172,7 +172,7 @@ def submit(job):
         sbatch(name, "experiments.joint_hours", case, wt, NODE_CPUS,
                [*flags, "--method", "is", "--midday", "--B", str(HOURLY_B), "--R", R, "--r-mid", r_mid, "--alpha", "0.5", "--cap", CAP,
                 "--workers", str(HOURLY_WORKERS), "--seed", seed, *(["--season", "winter"] if season == "winter" else []),
-                "--tag", "hourly_cap1000", *(["--resume"] if resume else [])])
+                "--tag", "hourly_cap1000", *(["--resume", "--chunk", "25"] if resume and case == "texas2k" else ["--resume"] if resume else [])])
     elif job == "tx_inner":
         wt = hours_to_walltime(INNER_LOCAL_H, INNER_LOCAL_WORKERS, INNER_WORKERS)
         print(f"  {INNER_WORKERS} workers, walltime {wt}")

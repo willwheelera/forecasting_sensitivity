@@ -699,21 +699,23 @@ def mix_event(lam, shed, thr, bus=None, shed_event=False, lam_shed=3000.0):
     return (lam > np.asarray(thr)).any(1) if bus is None else lam[:, bus] > np.asarray(thr)[bus]
 
 
-def solve_lam(pool, m, cols, x):
+def solve_lam(pool, m, cols, x, chunk=None):
     """lam (n, len(cols)) $/MWh and shed (n,) MW at the MW points x (n, k); target None (no dual face), so _solve_chunk directly
-    (solve_chunks expects the face output)."""
-    tasks = ((x[lo:lo + opool.IS_CHUNK], m["loaded"], cols, None) for lo in range(0, len(x), opool.IS_CHUNK))
+    (solve_chunks expects the face output). chunk: samples per pool task (None: opfpool.IS_CHUNK)."""
+    chunk = opool.IS_CHUNK if chunk is None else chunk
+    tasks = ((x[lo:lo + chunk], m["loaded"], cols, None) for lo in range(0, len(x), chunk))
     outs = list(pool.imap(opool._solve_chunk, tasks) if pool is not None else map(opool._solve_chunk, tasks))
     return np.concatenate([o[0] for o in outs]), np.concatenate([o[1] for o in outs])
 
 
-def solve_lam_hours(pool, m, cols, x, hours):
+def solve_lam_hours(pool, m, cols, x, hours, chunk=None):
     """lam (n, H, len(cols)) $/MWh and shed (n, H) MW of the blocks x (n, H, k) MW, hour index h solved at the operating point of hour
     hours[h] (opfpool hour_states; hours[h] None: the snapshot). All chunks of all hours go to the pool at once."""
     n, H, _ = x.shape
-    tasks = [(x[lo:lo + opool.IS_CHUNK, h], m["loaded"], cols, None, hours[h]) for h in range(H) for lo in range(0, n, opool.IS_CHUNK)]
+    chunk = opool.IS_CHUNK if chunk is None else chunk
+    tasks = [(x[lo:lo + chunk, h], m["loaded"], cols, None, hours[h]) for h in range(H) for lo in range(0, n, chunk)]
     outs = list(pool.imap(opool._solve_chunk, tasks) if pool is not None else map(opool._solve_chunk, tasks))
-    per = -(-n // opool.IS_CHUNK)
+    per = -(-n // chunk)
     lam = np.stack([np.concatenate([o[0] for o in outs[h * per:(h + 1) * per]]) for h in range(H)], 1)
     shed = np.stack([np.concatenate([o[1] for o in outs[h * per:(h + 1) * per]]) for h in range(H)], 1)
     return lam, shed

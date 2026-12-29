@@ -73,7 +73,7 @@ def lag1_table(dataset, hours=HOURS):
 STATS = ("none", "spike", "mean", "rev")
 
 
-def solve_blocks(pool, m, cols, x, hours=None, scale=None):
+def solve_blocks(pool, m, cols, x, hours=None, scale=None, chunk=None):
     """(n, H, len(cols)) capped prices $/MWh of the blocks x (n, H, k) MW, one OPF per hour through the pool (None: opfpool._W's own
     solver); also the solve time (s). hours (H,) hour-starting hours: hour index h is solved at that hour's operating point
     (opfpool.hour_states), with the errors x[:, h] multiplied by scale[h] (H, k) (the hour's load ratio at the loaded buses: the error
@@ -83,9 +83,9 @@ def solve_blocks(pool, m, cols, x, hours=None, scale=None):
     n, H, k = x.shape
     t0 = time.perf_counter()
     if hours is None:
-        lam = iis.solve_lam(pool, m, cols, x.reshape(n * H, k))[0]
+        lam = iis.solve_lam(pool, m, cols, x.reshape(n * H, k), chunk)[0]
         return dcopf.capped_lmp(lam, m["voll"]).reshape(n, H, -1), time.perf_counter() - t0
-    lam = iis.solve_lam_hours(pool, m, cols, x * scale[None], hours)[0]
+    lam = iis.solve_lam_hours(pool, m, cols, x * scale[None], hours, chunk)[0]
     return dcopf.capped_lmp(lam, m["voll"]), time.perf_counter() - t0
 
 
@@ -226,6 +226,7 @@ def main(argv=None):
     ap.add_argument("--n-thr", type=int, default=4000, help="non-summer seasons: theta0 snapshot samples for c0 and spike")
     ap.add_argument("--cap", type=float, default=1000.0, help="price cap $/MWh: every statistic is computed at min(lambda, cap) (unsuffixed columns) and at VOLL (columns suffixed _voll) from the same solves")
     ap.add_argument("--workers", type=int, default=1)
+    ap.add_argument("--chunk", type=int, default=None, help="samples per pool task in the draw solves (default opfpool.IS_CHUNK = 250); scheduling only, so --resume ignores it")
     ap.add_argument("--tag", default="")
     ap.add_argument("--resume", action="store_true", help="continue a killed run: keep the rows of draws.parquet, check seed, settings and theta against meta.json, run the remaining draws")
     gc.add_price_model_args(ap)
@@ -283,7 +284,7 @@ def main(argv=None):
         return x, w
 
     def solve_h(x, hours):  # --midday: blocks at their hours' operating points; else every hour at the snapshot
-        return solve_blocks(pool, m, cols, x, hours, np.array([hsc[h] for h in hours])) if a.midday else solve_blocks(pool, m, cols, x)
+        return solve_blocks(pool, m, cols, x, hours, np.array([hsc[h] for h in hours]), a.chunk) if a.midday else solve_blocks(pool, m, cols, x, chunk=a.chunk)
 
     if a.check:
         xp = jh.block_errors(np.random.default_rng([seed, 52, 0]), m, m["b"], 1.0, tab0, a.n, H, rho)
@@ -318,7 +319,7 @@ def main(argv=None):
     d.mkdir(parents=True, exist_ok=True)
     rows, t0, T = [], time.perf_counter(), 0.0
     meta = dict(seed=seed, theta_hash=theta_hash(th, th_mid if a.midday else None),
-                settings={k_: v for k_, v in vars(a).items() if k_ not in ("workers", "resume", "B")})
+                settings={k_: v for k_, v in vars(a).items() if k_ not in ("workers", "resume", "B", "chunk")})
     if a.resume:
         rows = pd.read_parquet(d / "draws.parquet").to_dict("records")
         assert [rw["theta"] for rw in rows] == list(range(len(rows))) and len(rows) <= a.B + 1, "draws.parquet is not a prefix of this run"
