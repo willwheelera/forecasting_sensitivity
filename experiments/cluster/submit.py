@@ -113,7 +113,7 @@ HOURLY = {  # job -> (name, case, flags, season, seed, R, r_mid, input files, ou
     "tx_hourly": ("jh-tx-hourly", "texas2k", TX_FLAGS, "summer", "20262150", "200", "60", TX_COMMON,
                   "results/joint_hours/texas2k_is_battery_hourly_cap1000_scarcity_iso_fs6000", HOURLY_S_PER_DRAW),
     "tx_hourly_winter": ("jh-tx-hourly-winter", "texas2k", TX_FLAGS_WINTER, "winter", "20262150", "200", "60", TX_WINTER,
-                         "results/joint_hours/texas2k_is_battery_hourly_cap1000_winter_scarcity_iso_fs12000", HOURLY_S_PER_DRAW * 1.37),  # winter fs12000: 10 s vs 7.6 s per draw in the small run
+                         "results/joint_hours/texas2k_is_battery_hourly_cap1000_winter_scarcity_iso_fs12000", 80.2),  # winter fs12000 measured on the cluster (cap-1000 run: 81699 s for 1019 draws); the earlier 1.37 x summer guess was 1.7x too fast
 }
 INPUTS = {"test": TX_COMMON, "tx_inner": INNER_INPUTS}
 for _j, _v in HOURLY.items():
