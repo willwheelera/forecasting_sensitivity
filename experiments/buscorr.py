@@ -55,7 +55,7 @@ local_family.parquet and a summary.md section.
 nug 0.5, interval [0.3, 0.7], tangent points 0.49 / 0.51) and free; writes results/<case>_buscorr_frac/adopted.parquet
 (variant, nug, fixed, param, value, chi2, dof, dchi2, flat), read by experiments/grid_cases.
 
-Run:  uv run python experiments/buscorr.py [--case ny texas2k] [--target pooled|summer1619] [--frac | --local | --adopt]
+Run:  uv run python experiments/buscorr.py [--case ny texas2k] [--target pooled|summer1619|winter1619] [--frac | --local | --adopt]
 """
 
 import os
@@ -110,7 +110,9 @@ NS_SEED, NS_STARTS, NS_JITTER = 20261125, 2, 0.5  # random starts for per-zone f
 
 SEASONS = ("winter", "spring", "summer", "autumn")
 BLOCKS = ("0-3", "4-7", "8-11", "12-15", "16-19", "20-23")  # not "all": that cell is not de-trended by hour
-TARGETS = ("summer1619", "pooled")
+TARGETS = ("summer1619", "winter1619", "pooled")
+TARGET_PERIOD = {"summer1619": "summer", "winter1619": "winter"}      # season-cell targets: the season of the 16-19 cell
+TARGET_SUFFIX = {"pooled": "", "summer1619": "_s1619", "winter1619": "_w1619"}   # results/<case>_buscorr_frac<suffix>/
 # Variants scored by the extra leave-out schemes (LOYO, LOPO, LOCO); others get "-" there.
 CONTENDERS = ("exp_size", "exp_share", "exp_sharez", "matern52_sharez", "ns_exp_size")
 
@@ -159,8 +161,8 @@ def build_targets(p, target="summer1619"):
     does not affect the rho fit), and dict: Y DataFrame (years, pairs) per-year rho (NaN where missing), cells
     (24, n years, P) per-cell rho (NaN for a pair's incomplete years; pooled only, else None), cell labels, dropped
     (year, pair) rows."""
-    if target == "summer1619":
-        q = p[(p.grouping == CELL["grouping"]) & (p.period == CELL["period"]) & (p.block == CELL["block"])]
+    if target in TARGET_PERIOD:
+        q = p[(p.grouping == CELL["grouping"]) & (p.period == TARGET_PERIOD[target]) & (p.block == CELL["block"])]
         rq = q[q.parameter == "rho"].set_index(["year", "zone"])
         v, s = rq.value, rq.se
         ls = q[q.parameter == "log_s"].set_index(["year", "zone"]).value
@@ -175,7 +177,7 @@ def build_targets(p, target="summer1619"):
     r["a"], r["b"] = ab.str[0], ab.str[1]
     frac = np.exp(ls.groupby(level="zone").mean())
     Y = v.unstack("zone").reindex(columns=r.index)
-    if target != "summer1619":  # (24, years, P), NaN for a pair's incomplete years
+    if target not in TARGET_PERIOD:  # (24, years, P), NaN for a pair's incomplete years
         cells = np.stack([cv[c].unstack("zone").reindex(index=Y.index, columns=r.index).to_numpy()
                           for c in cv.columns])
     return r.reset_index(names="pair"), frac, dict(Y=Y, cells=cells, labels=labels, dropped=dropped)
@@ -612,7 +614,7 @@ def run(case, unidentified=False, target="pooled", max_nfev=None):
     zones.to_parquet(out / "zones.parquet")
     bus.to_parquet(out / "bus.parquet")
 
-    tdesc = ("season summer, block 16-19" if target == "summer1619" else
+    tdesc = (f"season {TARGET_PERIOD[target]}, block 16-19" if target in TARGET_PERIOD else
              "pooled: per year the equal-weight mean of rho over the 4 seasons x 6 hour blocks (each cell "
              "de-trended and standardised by its own bias and scale; block 'all' excluded), then mean over years; "
              f"{tx['dropped']} (year, pair) rows dropped for missing cells")
@@ -978,8 +980,9 @@ def run_adopt(case, target="pooled"):
     names, f0, q0, Qd, HA, fit_at = (a0[k] for k in ("names", "f0", "q0", "Qd", "HA", "fit_at"))
     rows, res = [], [(q0["nug"], False, f0)]
     nugs = ADOPT_NUG
-    if target == "summer1619":  # nug identified up to a range: scaled dchi2 = (chi2 - chi2_free) / (chi2_free / dof) <= 1
-        nug0, rng = ADOPT_NUG0_S1619[case], {}
+    if target in TARGET_PERIOD:  # nug identified up to a range: scaled dchi2 = (chi2 - chi2_free) / (chi2_free / dof) <= 1
+        # summer: the chosen ADOPT_NUG0_S1619; winter: the free fit's nug rounded to 0.01 (the rule behind the NY summer value)
+        nug0, rng = (ADOPT_NUG0_S1619[case] if target == "summer1619" else float(np.round(q0["nug"], 2))), {}
         d = lambda f_: (f_["chi2"] - f0["chi2"]) / max(1.0, f0["chi2"] / f0["dof"])  # noqa: E731
         lo, hi = 0.0, NUG_TOP
         t0_, t1_ = d(fit_at(lo)) < 1.0, d(fit_at(hi)) < 1.0
@@ -1371,7 +1374,7 @@ if __name__ == "__main__":
     ap.add_argument("--adopt", action="store_true",
                     help="refit the adopted --frac variant at fixed nug ADOPT_NUG (results/<case>_buscorr_frac/adopted.parquet)")
     args = ap.parse_args()
-    FRAC_SUFFIX = {"pooled": "", "summer1619": "_s1619"}[args.target]  # derived, so a pooled fit never lands in an s1619 dir
+    FRAC_SUFFIX = TARGET_SUFFIX[args.target]  # derived, so a pooled fit never lands in an s1619 dir
     for c in args.case:
         if args.pairz_constrained:
             run_pairz_constrained(c, args.target)

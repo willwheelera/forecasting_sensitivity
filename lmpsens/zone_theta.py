@@ -268,18 +268,21 @@ def zone_theta(rng, m, rc, groups, n_draw, latent=None):
 TRACKER_CASES = dict(ny=("ny", "nyiso"), texas2k=("tx", "ercot"))  # nested case -> (results/tracker_range/<dir>, results/<dataset>_bias_tracking)
 
 
-def tracker_law(case, zones, cell="16_19"):
+def tracker_law(case, zones, cell="16_19", season=""):
     """rc["law"] of the tracker law (results/tracker_range/<case>/summary.md): per-zone bias range bias_delta (Z,) = tracker error
     about today's bias (results/<dataset>_bias_tracking/delta.parquet, curve+ewma 14, target i, zone sd units; replaces the scalar
     yearly Delta_b), and shape centre shifts shift[log_s | inv_nu | g] (Z,) = tracked fit - raw fit of the cell
     (results/tracker_range/<case>/shifts.parquet, parameter units), added to theta0. Zone order as `zones`. cell "16_19" (default) or "12_15": the shifts file
-    shifts_12_15.parquet of the other block (the bias tracker is the whole-day one, the same for both)."""
+    shifts_12_15.parquet of the other block (the bias tracker is the whole-day one, the same for both).
+    season "" (default, summer files as before) or "winter": the Dec-Feb centre shifts tracker_range/<case>/shifts_winter[_12_15].parquet (the
+    bias range delta.parquet is a year-round fit, the same in both seasons)."""
     import pandas as pd
     root = pathlib.Path(__file__).resolve().parents[1]
     key, ds = TRACKER_CASES[case]
+    sfx = f"_{season}" if season else ""
     t = pd.read_parquet(root / "results" / f"{ds}_bias_tracking" / "delta.parquet")
     t = t[(t.estimator == "curve+ewma 14") & (t.target == "i")].set_index("series").delta
-    sh = pd.read_parquet(root / "results" / "tracker_range" / key / ("shifts.parquet" if cell == "16_19" else f"shifts_{cell}.parquet"))
+    sh = pd.read_parquet(root / "results" / "tracker_range" / key / (f"shifts{sfx}.parquet" if cell == "16_19" else f"shifts{sfx}_{cell}.parquet"))
     sh = sh.assign(d=sh.tracked - sh.raw).pivot(index="zone", columns="parameter", values="d")
     zones = [str(z) for z in zones]
     assert set(zones) <= set(t.index) and set(zones) <= set(sh.index), "tracker_law: zone names differ from the tracker files"

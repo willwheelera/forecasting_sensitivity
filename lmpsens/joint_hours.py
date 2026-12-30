@@ -131,3 +131,32 @@ def reversal_share(V, V0, K):
     """Share of draws whose choice 'hold' (V > K) or 'accept' differs from the choice at theta0 (V0 > K). V (n,) hold revenue per MWh
     of the draws, V0 scalar, K (q,) payments -> (q,)."""
     return ((V[:, None] > K[None]) != (V0 > K)[None]).mean(0)
+
+
+def between_sd(x, se):
+    """Between-draw sd with inner sampling noise removed: sqrt(max(var(x, ddof=1) - mean(se^2), 0)). x, se (n,) -> scalar."""
+    return np.sqrt(max(x.var(ddof=1) - np.mean(se ** 2), 0.0))
+
+
+def hold_commit_evpi(V, K):
+    """EVPI of knowing theta in hold-or-commit: mean_draws max(V, K) - max(mean V, K). V (n,) hold values, K (q,) payments -> (q,)."""
+    return np.maximum(V[:, None], K[None]).mean(0) - np.maximum(V.mean(), K)
+
+
+def pair_evpi(ps):
+    """Mean over draws of the draw's best pair value minus the value of the pair best on average. ps (n, 6) pair price sums
+    (pair value = sum / 2) -> scalar."""
+    return (ps.max(1).mean() - ps.mean(0).max()) / 2
+
+
+def fitted_pair_loss(ps, ps0):
+    """Loss per draw of the pair best at theta0 against the pair best on average, (sum_avg - sum_fit)/2. ps (n, 6) draw pair sums,
+    ps0 (6,) theta0 pair sums -> (loss (n,), index of averaged pair, index of fitted pair)."""
+    ia, i0 = int(ps.mean(0).argmax()), int(ps0.argmax())
+    return (ps[:, ia] - ps[:, i0]) / 2, ia, i0
+
+
+def risk_split_ratio(sw, sb, n, f=1.0):
+    """Ratio of real-time shares uncertain/fitted, (f sw^2/n) / (f sw^2/n + sb^2). sw, sb scalars (or broadcastable), n, f arrays -> array."""
+    a = f * sw ** 2 / n
+    return a / (a + sb ** 2)

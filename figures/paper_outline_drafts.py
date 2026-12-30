@@ -304,23 +304,31 @@ def draft_battery2():
 
 # 7. battery decision: reversal over K -----------------------------------------------------------------
 def draft_reversal():
-    """Share of parameter draws whose hold-or-commit choice differs from the choice at theta0, against K / V0 (NY bus 1486 only;
-    the TX panels are to be added when the cluster runs are back)."""
-    c = pd.read_parquet(HOURLY + "reversal_curve_0.parquet")
-    V0, _, V, _ = hourly_V(0)
-    chk = __import__("lmpsens.joint_hours", fromlist=["x"]).reversal_share(V, V0, c.K.to_numpy())
-    assert np.allclose(chk, c.share), "stored curve differs from the draws"
-    TX = R + "joint_hours/texas2k_is_battery_hourly_prod_scarcity_iso_fs6000/"
-    curves = [("New York 1486", c, C1), ("Texas 7049", pd.read_parquet(TX + "reversal_curve_1.parquet"), C2),
-              ("Texas 7293", pd.read_parquet(TX + "reversal_curve_0.parquet"), C3)]
-    fig, ax = new_fig(figsize=pick((3.3, 2.6), (COL_W, 2.6)), layout="constrained")
-    for lab, d, col in curves:
-        plots.band_series(ax, d.K_over_V0, d.share, d.se, color=col)
-    ax.legend(handles=[plt.Line2D([], [], color=col, lw=1.2, marker="o", ms=2.5, label=lab) for lab, _, col in curves], frameon=False)
-    ax.set(ylim=(0, 0.7), xlabel="K / V0", ylabel="share of draws, choice reversed")
-    ax.grid(color=GRID, lw=0.5)
+    """Share of parameter draws whose hold-or-commit choice differs from the choice at theta0, against K / V0, at the 1000 $/MWh price
+    cap; summer and winter panels (shared axes), NY bus 1486 and Texas buses 7049 and 7293."""
+    from lmpsens import joint_hours
+    J = R + "joint_hours/"
+    runs = {"Summer": ("ny_is_battery_hourly_cap1000_scarcity_iso", "texas2k_is_battery_hourly_cap1000_scarcity_iso_fs6000"),
+            "Winter": ("ny_is_battery_hourly_cap1000_winter_scarcity_iso", "texas2k_is_battery_hourly_cap1000_winter_scarcity_iso_fs12000")}
+    series = [("New York 1486", 0, 0, C1), ("Texas 7049", 1, 1, C2), ("Texas 7293", 1, 0, C3)]   # (label, run, curve index, colour)
+    fig, axs = plt.subplots(1, 2, figsize=pick((6.4, 2.6), (COL_W, 2.5)), sharex=True, sharey=True, layout="constrained")
+    for ax, (season, dirs) in zip(axs, runs.items()):
+        for lab, r, j, col in series:
+            d = J + dirs[r] + "/"
+            summ = open(d + "summary.md").read()
+            assert ("buses (1486, 1493)" if r == 0 else "buses (7293, 7049)") in summ   # curve index j = position in this tuple
+            c = pd.read_parquet(d + "reversal_curve_%d.parquet" % j)
+            dr = pd.read_parquet(d + "draws.parquet")
+            V0, V = dr[dr.theta == 0].iloc[0][f"V_{j}"], dr[dr.theta > 0][f"V_{j}"].to_numpy()
+            assert np.allclose(joint_hours.reversal_share(V, V0, c.K.to_numpy()), c.share), "stored curve differs from the draws: " + d
+            plots.band_series(ax, c.K_over_V0, c.share, c.se, color=col)
+            print("reversal %s %s (V0 %.2f, %d draws):" % (season, lab, V0, len(V)),
+                  ", ".join("K/V0 %.2f: %.4f +- %.4f" % (x.K_over_V0, x.share, x.se) for x in c.itertuples() if x.K_over_V0 in (0.6, 0.8, 1.0, 1.2, 1.5)))
+        ax.set(title=season, xlabel="K / V0")
+        ax.grid(color=GRID, lw=0.5)
+    axs[0].set(ylim=(0, 0.7), ylabel="share of draws, choice reversed")
+    axs[1].legend(handles=[plt.Line2D([], [], color=col, lw=1.2, marker="o", ms=2.5, label=lab) for lab, _, _, col in series], frameon=False, fontsize=6.5)
     save(fig, "draft_reversal")
-    print("reversal NY bus 1486 (V0 %.2f, %d draws):" % (V0, len(V)), ", ".join("K/V0 %.2f: %.4f +- %.4f" % (r.K_over_V0, r.share, r.se) for r in c.itertuples() if r.K_over_V0 in (0.6, 0.8, 1.0, 1.2, 1.5)))
 
 
 # 8. nested intervals and B against nested sd (strata_A_ml, NY and TX) -----------------------------------

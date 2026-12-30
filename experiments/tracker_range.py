@@ -1,11 +1,12 @@
-"""Within-summer framing check: do the nested runs (error-model parameters drawn around the summer 16-19 cell fit theta0 with the
+"""Within-season (summer by default, LMPSENS_TRACK_SEASON=winter for Dec-Feb) framing check: do the nested runs (error-model parameters drawn around the season's 16-19 cell fit theta0 with the
 year-to-year range Delta) still apply when the operator tracks the bias?  Step 1 (this file, `shifts`): refit the skew-t to the TRACKED
 error (raw ISO error actual - ISO forecast, minus the causal prediction mu of the tracker forecast_skill.REF, MW) on the same
-summer (Jun-Aug) hours 16-19, zones and test years, standardised per (zone, season-year) as zone_fits, and report theta0' - theta0 per
+hours 16-19 of the season's months (summer Jun-Aug; winter Dec-Feb), zones and test years, standardised per (zone, season-year) as zone_fits, and report theta0' - theta0 per
 parameter in units of the yearly Delta of that parameter (results/<dataset>_param_table/uncertainty.parquet).
 Dataset from the environment (DATASET=nyiso|ercot).  Run: DATASET=nyiso uv run python -m experiments.tracker_range shifts
 Step 2 (reweight the stored outer draws): DATASET=nyiso ... --case ny ;  DATASET=ercot ... --case tx"""
 import argparse
+import os
 import sys
 
 import numpy as np
@@ -14,6 +15,12 @@ import pandas as pd
 from experiments import forecast_skill as fs, zone_fits as zf
 from experiments.dataset import NAME, ZONES, ROOT
 from experiments.families import standardised
+from experiments.period import SEASON
+
+TRACK_SEASON = os.environ.get("LMPSENS_TRACK_SEASON", "")   # '' = summer cell (default); 'winter' = Dec-Feb cell, files get the suffix _winter
+TRACK_SUFFIX = f"_{TRACK_SEASON}" if TRACK_SEASON else ""
+
+CELL_MONTHS = [m for m, n in SEASON.items() if n == (TRACK_SEASON or "summer")]   # months of the cell: summer (6-8) unless LMPSENS_TRACK_SEASON is set
 
 HOURS = (16, 19)   # cell hours (inclusive) of cell_fit / pred_mean_check; set by `shifts --hours H0 H1` (4-h blocks of families.standardised)
 
@@ -38,7 +45,7 @@ def cell_fit(df, col):
     d = df.assign(error=df[col])
     x, _ = standardised(d)
     w = d.pivot(index="t", columns="zone", values="error")[list(ZONES)].dropna()
-    k = (w.index.month >= 6) & (w.index.month <= 8) & (w.index.hour >= HOURS[0]) & (w.index.hour <= HOURS[1])
+    k = w.index.month.isin(CELL_MONTHS) & (w.index.hour >= HOURS[0]) & (w.index.hour <= HOURS[1])
     w, x = w[k], x[k]
     from experiments.period import season_cell
     cid = season_cell(w.index)
@@ -56,7 +63,7 @@ def pred_mean_check(df):
     causal tracker prediction = error - tracked (MW). Returns dict zone -> (mu_b, b)."""
     from experiments.period import season_cell
     w = {c: df.pivot(index="t", columns="zone", values=c)[list(ZONES)].dropna() for c in ("error", "tracked")}
-    k = (w["error"].index.month >= 6) & (w["error"].index.month <= 8) & (w["error"].index.hour >= HOURS[0]) & (w["error"].index.hour <= HOURS[1])
+    k = w["error"].index.month.isin(CELL_MONTHS) & (w["error"].index.hour >= HOURS[0]) & (w["error"].index.hour <= HOURS[1])
     e, tr = w["error"][k], w["tracked"][k.copy()]
     cid = season_cell(e.index)
     out = {}
@@ -244,8 +251,9 @@ if __name__ == "__main__":
             HOURS = (int(sys.argv[i + 1]), int(sys.argv[i + 2]))
         t = shifts()
         out = ROOT / "results" / "tracker_range" / f"shifts_{NAME}.parquet"
-        if HOURS != (16, 19):
-            out = ROOT / "results" / "tracker_range" / dict(nyiso="ny", ercot="tx")[NAME] / f"shifts_{HOURS[0]}_{HOURS[1]}.parquet"
+        if HOURS != (16, 19) or TRACK_SEASON:     # winter files: results/tracker_range/<ny|tx>/shifts_winter[_H0_H1].parquet
+            out = ROOT / "results" / "tracker_range" / dict(nyiso="ny", ercot="tx")[NAME] / (
+                f"shifts{TRACK_SUFFIX}" + ("" if HOURS == (16, 19) else f"_{HOURS[0]}_{HOURS[1]}") + ".parquet")
         out.parent.mkdir(parents=True, exist_ok=True)
         t.to_parquet(out)
         print(t.pivot(index="zone", columns="parameter", values="shift").round(2).to_string())

@@ -213,17 +213,18 @@ def net_load_mw(case, fuel):
     return case.pd.sum() - case.gen[np.isin(fuel, ("wind", "solar")), 8].sum()
 
 
-def commit_merit(case, fuel, net_load, buffer_mw):
-    """(G,) bool commitment by fuel cost only (no start-up costs, network ignored). Must-run fuels are on. Merit
-    fuels are added in increasing average variable cost at Pmax until committed dispatchable (non-wind/solar)
+def commit_merit(case, fuel, net_load, buffer_mw, on0=None, merit=TEXAS2K_MERIT, avail=None):
+    """(G,) bool commitment by fuel cost only (no start-up costs, network ignored). Must-run units are on: by default
+    the fuels of TEXAS2K_MUST_RUN, or the (G,) bool `on0` if given. Units of the fuels `merit` are added in increasing
+    average variable cost at Pmax until committed dispatchable (non-wind/solar)
     capacity >= net_load + buffer_mw (MW). A unit whose Pmin would push committed Pmin above net_load is skipped.
-    If the target can't be reached, all fitting units are on. Status-0 units of the file are available (status is
-    set from scratch); the Pmin check uses dispatchable Pmin only, as net_load already removes wind/solar Pmax."""
+    avail: optional (G,) bool, only these units may be added (default all). Raises ValueError if the target is not
+    reached (the Pmin skip rule or too little capacity), with the shortfall in MW. Status-0 units of the file are candidates unless `avail` excludes them (NY does); the Pmin check uses dispatchable Pmin only, as net_load already removes wind/solar Pmax."""
     gen = case.gen
-    on = np.isin(fuel, TEXAS2K_MUST_RUN)
+    on = np.isin(fuel, TEXAS2K_MUST_RUN) if on0 is None else np.array(on0, bool)
     disp = on & ~np.isin(fuel, ("wind", "solar"))
     cap, pmin = gen[disp, 8].sum(), gen[disp, 9].sum()
-    cand = np.flatnonzero(np.isin(fuel, TEXAS2K_MERIT))
+    cand = np.flatnonzero(np.isin(fuel, merit) & ~on & (True if avail is None else np.asarray(avail, bool)))
     cand = cand[np.argsort(avg_cost(case)[cand], kind="stable")]
     target = net_load + buffer_mw
     for i in cand:  # greedy over units, sequential by nature (skips depend on the running Pmin)
@@ -234,6 +235,8 @@ def commit_merit(case, fuel, net_load, buffer_mw):
         on[i] = True
         cap += gen[i, 8]
         pmin += gen[i, 9]
+    if cap < target - 1e-6:
+        raise ValueError(f"commit_merit: committed dispatchable capacity {cap:.0f} MW is {target - cap:.0f} MW short of the target {target:.0f} MW")
     return on
 
 
@@ -360,14 +363,44 @@ def ny_fuel():
     return np.array(re.findall(r"'([^']*)'", txt[txt.index("mpc.genfuel"):].split("};")[0]))
 
 
-def ny_fast_start_mask(case, q_mw):
+NY_MERIT = ("ng", "coal", "dfo", "rfo")  # thermal fuels of the NY case that ny_commit_merit may switch on or off; every other unit keeps the file's status
+
+
+def ny_reserve_ratio():
+    """k = online Pmax (all status-1 units incl. wind and solar, MW) over total load (MW) of the NY On-Peak case file, about 1.148:
+    the summer commitment's capacity margin, which the winter merit-order commitment keeps."""
+    c = read_matpower(NY_ONPEAK)
+    return float(c.gen[c.gen[:, 7] > 0, 8].sum() / c.pd.sum())
+
+
+NY_UNITS_TABLE = NY_ONPEAK.parent / "GenCostTable4MATPOWERv23_ShuntsNotShown.csv"  # 615 rows = the case's units without the 34 shunts, same order, bus and Pmax
+NY_EIA860 = NY_ONPEAK.parents[2] / "eia860" / "ny_ratings_2019.parquet"  # data_prep/eia860_ratings.py: EIA-860 2019 capacities; the case Pmax equals its nameplate (season-neutral, tests/test_ny_case.py)
+
+
+def ny_commit_merit(case):
+    """(G,) bool merit-order commitment of the NY units at the load of `case` (case.pd.sum() MW), for seasons other than summer.
+    Only thermal units that are on in the file (the 2019 On-Peak case; the file-off ones are off in the Off-Peak case too, so unavailable,
+    not uneconomic) are candidates: the winter set is a merit-order subset of the file-on thermal units. Every unit that is on in the file and not of a thermal fuel in NY_MERIT (hydro, nuclear, import, wind, solar, other, wood, the
+    zero-capacity and negative pseudo-units; all zero or near-zero marginal cost or fixed) stays on, as must-run; offline non-thermal
+    units stay off. Thermal units (ng, coal, dfo, rfo; file-on only) are then added in increasing average cost at Pmax
+    (commit_merit) until total online Pmax >= k * load, k = ny_reserve_ratio(); the target is passed to commit_merit as net_load =
+    load - (wind + solar Pmax) with buffer (k - 1) * load, so that its dispatchable-capacity test is the total-Pmax test."""
+    fuel, g = ny_fuel(), case.gen
+    ws = g[np.isin(fuel, ("wind", "solar")) & (g[:, 7] > 0), 8].sum()
+    load = case.pd.sum()
+    on0 = (g[:, 7] > 0) & ~np.isin(fuel, NY_MERIT)
+    return commit_merit(case, fuel, load - ws, (ny_reserve_ratio() - 1.0) * load, on0=on0, merit=NY_MERIT, avail=g[:, 7] > 0)
+
+
+def ny_fast_start_mask(case, q_mw, status=None):
     """(G,) bool of NY quick-start units: the file's offline (status 0) gas ("ng") units with Pmax > 0 in merit order
     (average cost at Pmax), until their summed Pmax first reaches `q_mw` MW (fast_start_pick). Same rule as Texas2k."""
     g = case.gen
-    return fast_start_pick(case, (ny_fuel() == "ng") & (g[:, 7] <= 0) & (g[:, 8] > 0), q_mw)
+    off = (g[:, 7] <= 0) if status is None else ~np.asarray(status, bool)  # offline in the file, or in the given commitment
+    return fast_start_pick(case, (ny_fuel() == "ng") & off & (g[:, 8] > 0), q_mw)
 
 
-def ny_case(voll=2000.0, spill_cost=30.0, fast_start_mw=None, load_scale=None):
+def ny_case(voll=2000.0, spill_cost=30.0, fast_start_mw=None, load_scale=None, merit_commit=False):
     """(MatpowerCase, Network) for the UW PERFORM NY 2019 on-peak case (1576 buses, 2366 lines, 411 of 649 units on).
     Bus zones come from data_prep/ny_zones.py (data/UW_PERFORM_NY/bus_zones.csv), not from the case's area column.
     The case's own unit status is kept; cost is its linear c1 (0-207 $/MWh; no in-service unit has c2 != 0, so a pwl
@@ -379,12 +412,16 @@ def ny_case(voll=2000.0, spill_cost=30.0, fast_start_mw=None, load_scale=None):
     join with status 1, Pmin 0 and a flat cost floored at the dearest unit running at forecast load (with_fast_start); the
     case then has more units on than the file. None (default) or 0: the file's own commitment, nothing else changes.
     load_scale ((N,) per-bus factor on the load, hourly operating points): the file's commitment is kept at every hour (pragmatic: the
-    snapshot's method; the file's renewables are kept too)."""
+    snapshot's method; the file's renewables are kept too).
+    merit_commit (non-summer seasons): replace the file's commitment by ny_commit_merit at the (scaled) load of this case, as Texas2k
+    commits per operating point; default False = the file's own status (summer, bit-identical)."""
     case = read_matpower(NY_ONPEAK)
     if load_scale is not None:
         case = scale_load(case, load_scale)
+    if merit_commit:
+        case = with_status(case, ny_commit_merit(case))
     if fast_start_mw:
-        fs = ny_fast_start_mask(case, fast_start_mw)
         status = case.gen[:, 7] > 0
+        fs = ny_fast_start_mask(case, fast_start_mw, status)
         case = with_status(with_fast_start(case, status, fs, voll=voll, spill_cost=spill_cost), status | fs)
     return case, from_matpower(case, voll=voll, spill_cost=spill_cost)

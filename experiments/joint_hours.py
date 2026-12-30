@@ -4,7 +4,7 @@ nested example (case-neutral, --case ny|texas2k).
 --measure-rho: lag-1 correlation of consecutive hours of the raw ISO forecast error (actual - forecast, MW) in summer
 (Jun-Aug) days, per zone and for the zone total, each from the pairs of hours (16,17), (17,18), (18,19): (ns) rank-based
 normal scores per (season-year, hour, zone) cell, the scale of the copula's Z; (std) the error standardised by the cell mean
-and sd. Writes results/joint_hours/rho_<dataset>.parquet. RHO holds the values used (mean over zones of ns, rounded).
+and sd. Writes results/joint_hours/rho_<dataset>.parquet. measured_rho gives the value used (mean over zones of ns, rounded); --season winter writes rho_<dataset>_winter.parquet.
 Default run: theta0 and B draws of the tracker law (as results/*/strata_A_ml_inner_tracker: all six groups), blocks of H = 4 hours
 by lmpsens.joint_hours, one OPF per hour through a (monitored) pool as the nested runs. --method plain: n blocks per draw; --method is:
 the shared per-bus design of lmpsens.joint_hours.block_is_draw (proposal built at theta0 by inner_is.mix_bus_proposal, threshold c0 of
@@ -17,9 +17,9 @@ Seeds (np.random.default_rng): theta draws [seed, 51], plain blocks of draw i (0
 proposal pilot [seed, 17, bus]; seed default grid_cases.CASES[case]["seed"]. Prices are min(LMP, VOLL), $/MWh; errors raw ISO
 day-ahead forecast errors (actual - forecast), MW.
 --midday (with --method is): battery examples over two afternoon charging hours and 16-19 in one run (results/joint_hours/<case>_is_battery[_tag]).
-Every hour has its own operating point (grid_cases.load_network(hour=h): zone loads scaled by the mean Jul-Aug day-ahead forecast of the hour over that of
+Every hour has its own operating point (grid_cases.load_network(hour=h): zone loads scaled by the mean day-ahead forecast of the season's months (Jul-Aug summer, Dec-Feb winter) of the hour over that of
 HE17-20, Texas wind/solar capacity factors and commitment per hour; one Network per hour in every worker), and the evening blocks use these hourly states
-(without --midday every hour is the snapshot). Charging hours = the two consecutive hour-starting hours of 10-15 with the lowest Jul-Aug 2025 ERCOT RT hub price,
+(without --midday every hour is the snapshot). Charging hours = the two consecutive hour-starting hours of 10-15 with the lowest 2025 ERCOT RT hub price of the season's months,
 (10, 11) (grid_cases.charging_hours), the same for both grids. Afternoon block per draw: errors of the 12-15 fitted law, not the evening one. Centre theta0 =
 the 12-15 summer cell's own fit (grid_cases.afternoon_model: bias, spread, tail, skew), draws from zone_theta with the 12-15 tracker law
 (zth.tracker_law(cell="12_15")) at latent = 0.8 evening latent + 0.6 independent normal (stream [seed, 55]; same 0.8 for every group; the bus
@@ -47,14 +47,28 @@ from lmpsens import opfpool
 from lmpsens import zone_theta as zth
 
 ROOT = Path(__file__).resolve().parents[1]
-RHO = dict(ny=0.95, texas2k=0.947)  # --measure-rho, mean over zones of the normal-score lag-1 correlation
+RHO_MONTHS = dict(summer=(6, 7, 8), winter=(12, 1, 2))  # months of the --measure-rho days (the season's error days)
 HOURS = (16, 17, 18, 19)
 
 
-def lag1_table(dataset, hours=HOURS):
-    """DataFrame, rows (kind ns | std, pair 16-17 ... and mean), columns zones + TOTAL: lag-1 correlation of summer errors, from data/nyiso_errors.parquet or data/ercot_errors_inuse.parquet."""
+def rho_file(dataset, season="summer"):
+    """Path of the measured lag-1 table of the season (summer: rho_<dataset>.parquet, as before)."""
+    return ROOT / "results" / "joint_hours" / f"rho_{dataset}{'' if season == 'summer' else '_' + season}.parquet"
+
+
+def measured_rho(dataset, season="summer"):
+    """Lag-1 correlation used by the runs: mean over zones of the 3-pair normal-score mean of rho_file(dataset, season), rounded to 3 decimals."""
+    t = pd.read_parquet(rho_file(dataset, season))
+    return float(round(t.drop(columns="TOTAL").loc[("ns", "mean")].mean(), 3))
+
+
+def lag1_table(dataset, hours=HOURS, season="summer"):
+    """DataFrame, rows (kind ns | std, pair 16-17 ... and mean), columns zones + TOTAL: lag-1 correlation of the season's errors (summer Jun-Aug, winter Dec-Feb;
+    ERCOT winter excludes Winter Storm Uri 2021-02-09..26, as dataset.load_errors, from data/nyiso_errors.parquet or data/ercot_errors_inuse.parquet."""
     d = pd.read_parquet(ROOT / "data" / ("nyiso_errors.parquet" if dataset == "nyiso" else "ercot_errors_inuse.parquet"))
-    d = d[d.t.dt.month.isin([6, 7, 8]) & d.t.dt.hour.isin(hours)]
+    d = d[d.t.dt.month.isin(RHO_MONTHS[season]) & d.t.dt.hour.isin(hours)]
+    if season == "winter" and dataset == "ercot":
+        d = d[~((d.t >= "2021-02-09") & (d.t < "2021-02-27"))]
     w = d.assign(yr=d.t.dt.year, day=d.t.dt.normalize(), h=d.t.dt.hour).pivot_table(index=["yr", "day", "h"], columns="zone", values="error")
     w["TOTAL"] = w.sum(axis=1, min_count=w.shape[1])
     cell = w.groupby(level=["yr", "h"])
@@ -215,7 +229,7 @@ def main(argv=None):
     ap.add_argument("--check", action="store_true", help="theta0 only: plain (--n) against IS (--R), battery statistics with se")
     ap.add_argument("--R", type=int, default=300, help="IS: blocks per theta, n0 = round(alpha R) from p and R - n0 per price bus")
     ap.add_argument("--alpha", type=float, default=0.5, help="IS: share of blocks from p (the nested runs' --is-alpha)")
-    ap.add_argument("--rho", type=float, default=None, help=f"lag-1 correlation (default RHO[case] = {RHO})")
+    ap.add_argument("--rho", type=float, default=None, help=f"lag-1 correlation (default: measured_rho of the season, results/joint_hours/rho_<dataset>[_winter].parquet)")
     ap.add_argument("--buses", default=None, help="comma-separated price buses (default the first two of CASES[case]['buses'])")
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--midday", action="store_true", help="battery examples: charging hours (HOURS_M) and 16-19 at hourly operating points (needs --method is), see the docstring")
@@ -238,8 +252,8 @@ def main(argv=None):
     out = ROOT / "results" / "joint_hours"
     out.mkdir(parents=True, exist_ok=True)
     if a.measure_rho:
-        t = lag1_table(spec["dataset"])
-        t.to_parquet(out / f"rho_{spec['dataset']}.parquet")
+        t = lag1_table(spec["dataset"], season=a.season)
+        t.to_parquet(rho_file(spec["dataset"], a.season))
         z = t.drop(columns="TOTAL")
         print(f"{spec['dataset']}: mean over zones\n{z.mean(axis=1).round(3).to_string()}\nTOTAL\n{t['TOTAL'].round(3).to_string()}\n"
               f"zone range of the 3-pair mean: ns {z.loc[('ns', 'mean')].min():.3f} {z.loc[('ns', 'mean')].max():.3f}")
@@ -249,13 +263,13 @@ def main(argv=None):
     from lmpsens import monitored as lmon
 
     HOURS_M = gc.charging_hours()
-    seed, rho, H = spec["seed"] if a.seed is None else a.seed, RHO[a.case] if a.rho is None else a.rho, len(HOURS)
+    seed, rho, H = spec["seed"] if a.seed is None else a.seed, measured_rho(spec["dataset"], a.season) if a.rho is None else a.rho, len(HOURS)
     scarcity, fs = a.scarcity or None, a.fast_start_mw or None
     a.r_mid = a.R // 2 if a.r_mid is None else a.r_mid
     c, net, zone_all = gc.load_network(a.case, scarcity, fs)
     m, rc, _, _ = nested.band_setup(a.case, "skewt", c, zone_all)
     m["voll"] = net.voll
-    rc["law"] = zth.tracker_law(a.case, m["zones"])
+    rc["law"] = zth.tracker_law(a.case, m["zones"], season=gc.SEASONS[a.season]["track"])
     groups = nested.nested_groups("all", ["bias", "spread", "tail", "skew", "rho", "nug"])
     buses = tuple(int(b) for b in a.buses.split(",")) if a.buses else tuple(spec["buses"][:2])
     cols = np.array([int(np.flatnonzero(c.bus_ids == b)[0]) for b in buses])
@@ -267,7 +281,7 @@ def main(argv=None):
         if hrs:
             opfpool._W["hours"] = opfpool.hour_states(gc.network_source(a.case, scarcity, fs, hrs)[2], mon, list(pilot["lines"]))
     c0, spike, c0v, spikev = thresholds(a, spec, net, buses, pool, m, cols, seed, rho)
-    hsc = {h: gc.hour_inputs(a.case, h, c.bus_ids)[0][m["loaded"]] for h in hrs} if hrs else {}  # hour's load ratio at the loaded buses
+    hsc = {h: gc.error_scale(a.case, h, c.bus_ids)[m["loaded"]] for h in hrs} if hrs else {}  # hour's load ratio at the loaded buses
     tab0, mod0 = cop.shape_table(m["nu"], m["g"]), (m["b"], 1.0, m["nu"], m["g"])
     print(f"{a.case} buses {buses}, cap {a.cap}, c0 {np.round(c0, 2).tolist()}, spike {np.round(spike, 2).tolist()} $/MWh (at VOLL {net.voll}: c0 {np.round(c0v, 2).tolist()}, spike {np.round(spikev, 2).tolist()}), rho {rho}, seed {seed}, "
           f"scarcity {scarcity}, fast-start {fs}, workers {a.workers}", flush=True)
@@ -310,7 +324,7 @@ def main(argv=None):
         gm = [g_ for g_ in groups if g_ not in ("rho", "nug")]  # the draw's bus correlation model is the evening one
         z_mid = jh.coupled_latent(np.random.default_rng([seed, 55]), z_eve[:, :zth.latent_dim(m, gm)], a.coupling)
         m_mid = gc.afternoon_model(m, a.case)  # theta0 of the afternoon = the 12-15 fit
-        rc_mid = dict(rc, law=zth.tracker_law(a.case, m["zones"], cell="12_15"))
+        rc_mid = dict(rc, law=zth.tracker_law(a.case, m["zones"], cell="12_15", season=gc.SEASONS[a.season]["track"]))
         th_mid = zth.zone_theta(np.random.default_rng([seed, 56]), m_mid, rc_mid, gm, a.B, latent=z_mid)
         p0 = p0v = None
     else:

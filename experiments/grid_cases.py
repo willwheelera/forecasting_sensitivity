@@ -15,7 +15,7 @@ mean, unless stated):
   sd_i, R: lmpsens.buscorr.bus_model of the fractional-nugget model, e_i = s_z L_i (sqrt(1 - nug) u_i + sqrt(nug) eps_i),
         u a unit-variance field with Corr C_ij = r(d_ij / ell) sqrt(beta_A beta_B)^{1{A != B}}: the adopted variant
         experiments.buscorr.ADOPTED[case] (shape, scalar ell, per-zone beta) refitted at nug0 = nug_cfg(case)[0]
-        (results/<case>_buscorr_frac_s1619/adopted.parquet, the default fit to the summer 16-19 zone correlations; env
+        (results/<case>_buscorr_frac_s1619/adopted.parquet, the default fit to the summer 16-19 zone correlations, _w1619 the winter (Dec-Feb) one under set_season("winter"); env
         LMPSENS_CORR_SUFFIX="" selects the pooled-target fit with nug0 = 0.5, a choice).
         sd_i = s_z L_i, R_ij = (1 - nug) C_ij (i != j), G = (1 - nug) W^T C W + nug diag(H_z), H_z = sum_{i in z} L_i^2,
         s_z = sd_frac_z L_z / sqrt(G_zz) with sd_frac_z = exp(log_s_z), so the zone-total sd is sd_frac_z L_z.
@@ -82,16 +82,17 @@ CASES = {"ny": dict(dataset="nyiso", buses=(1486, 1493), zones=ROOT / "data" / "
 CELL = dict(grouping="season", period="summer", block="16-19")
 # Season of the hourly battery runs (default summer = every earlier result). set_season("winter") switches the error-model cell (CELL period),
 # the zone fits file, the months of the hourly load ratio and the ERCOT wind/solar capacity-factor file; the env var LMPSENS_SEASON carries it to
-# worker processes. Tracker law, bus correlation and nug stay the summer 16-19 ones (not refitted per season).
-SEASONS = dict(summer=dict(period="summer", months=dict(ny=(6, 7, 8), texas2k=(7, 8)), suffix="", tx_sheets=("Jul", "Aug")),
-               winter=dict(period="winter", months=dict(ny=(12, 1, 2), texas2k=(12, 1, 2)), suffix="_winter", tx_sheets=("Dec", "Jan", "Feb")))
+# worker processes. The tracker ranges (param_table, bias_tracking), tracker shifts, outer-law correlations, bus correlation and nug (buscorr
+# _s1619 / _w1619) and the charging hours are fitted per season (corr, track keys); LMPSENS_CORR_SUFFIX overrides the bus-correlation fit.
+SEASONS = dict(summer=dict(period="summer", months=dict(ny=(6, 7, 8), texas2k=(7, 8)), suffix="", tx_sheets=("Jul", "Aug"), corr="_s1619", track=""),
+               winter=dict(period="winter", months=dict(ny=(12, 1, 2), texas2k=(12, 1, 2)), suffix="_winter", tx_sheets=("Dec", "Jan", "Feb"), corr="_w1619", track="winter"))
 SEASON = "summer"
 
 
 # ---- inputs ---------------------------------------------------------------------------------------------------------
 
 def zone_cell(dataset):
-    """Per-zone b (sd units) and log_s of the summer x 16-19 cell: DataFrame indexed by zone."""
+    """Per-zone b (sd units) and log_s of the CELL (default summer x 16-19; the season set by set_season): DataFrame indexed by zone."""
     v = pd.read_parquet(ROOT / "results" / f"{dataset}_params" / "variation.parquet")
     c = v[(v.grouping == CELL["grouping"]) & (v.period == CELL["period"]) & (v.block == CELL["block"])
           & ~v.zone.str.contains("|", regex=False)]
@@ -114,7 +115,7 @@ ZONE_FITS_RAW = ROOT / "results" / "tailfront_fits" / "zone_fits_raw.parquet"  #
 
 
 def raw_pool_fit(dataset, zones, fits=ZONE_FITS_RAW):
-    """Per-zone skew-t fit to the raw summer 16-19 errors pooled over season-years (zone_fits --raw), DataFrame indexed by
+    """Per-zone skew-t fit to the raw 16-19 errors of the season pooled over season-years (zone_fits --raw), DataFrame indexed by
     zones: nu, g, mean and sd (MW, actual - ISO forecast) and mean_actual (MW, mean actual load of the same hours)."""
     f = pd.read_parquet(fits)
     th = f[f.dataset == dataset].set_index("zone").loc[list(zones)]
@@ -123,7 +124,7 @@ def raw_pool_fit(dataset, zones, fits=ZONE_FITS_RAW):
 
 
 def zone_shapes(dataset, source="cells", groups=None):
-    """Per-zone skew-t nu and g, DataFrame indexed by zone. source "cells" (default): the CELL (summer x 16-19) cell of
+    """Per-zone skew-t nu and g, DataFrame indexed by zone. source "cells" (default): the CELL (season x 16-19, default summer) cell of
     results/<dataset>_params/tail_cells.parquet (experiments/tail_cells.py; separate by season x 4-h block), nu = 1/inv_nu;
     same (nu, g) convention as lmpsens (1/nu_L,R = 1/nu -+ g/2). groups None: the shared all-zone fit (zone "ALL");
     groups "zone": each zone its own fit; groups a dict zone -> region: the rows named region in tail_regions_fit.parquet
@@ -148,9 +149,15 @@ def zone_shapes(dataset, source="cells", groups=None):
     return pd.DataFrame({"nu": 1 / t["inv_nu"], "g": t["g"]}, index=zones)
 
 
-# "_s1619" = summer 16-19 fit (default); "" = pooled-target fit (env LMPSENS_CORR_SUFFIX='')
-CORR_SUFFIX = os.environ.get("LMPSENS_CORR_SUFFIX", "_s1619")
+# "_s1619" / "_w1619" = the season's 16-19 fit (default); "" = pooled-target fit (env LMPSENS_CORR_SUFFIX='')
+CORR_SUFFIX = os.environ.get("LMPSENS_CORR_SUFFIX", "_s1619")  # set_season: the season's 16-19 fit (_w1619 in winter)
 CORR_VARIANT = os.environ.get("LMPSENS_CORR_VARIANT", "")  # "" = adopted per-zone beta; "pairz" = free per-pair B; "higham" = Higham-projected pairz B (ny only)
+
+
+def _track_sfx():
+    """"" (summer) or "_winter": suffix of the tracker-range result directories of the season."""
+    t = SEASONS[SEASON]["track"]
+    return f"_{t}" if t else ""
 
 
 def nug_cfg(case):
@@ -226,9 +233,9 @@ def reference_changes(dataset, case):
     rc["r"]["bias"], rc["bias_cov"] = np.nan, "C"
     rc["delta"]["nug"], rc["delta_se"]["nug"], rc["r"]["nug"] = (band[1] - band[0]) / np.sqrt(12), np.nan, 0.0
     rc["nug_range"] = band
-    if CORR_VARIANT == "" and CORR_SUFFIX == "_s1619":
+    if CORR_VARIANT == "" and CORR_SUFFIX == SEASONS[SEASON]["corr"]:
         rc["nug_grid"] = nug_grid(case)  # zone_theta.theta_corr_draws reads the equal-fit curve from rc
-    rc["source"]["nug"] = (f"nug uniform on [{band[0]:g}, {band[1]:g}] (summer 16-19 zone fit: chi2/dof-scaled dchi2 <= 1 range; pooled fit: a choice), "
+    rc["source"]["nug"] = (f"nug uniform on [{band[0]:g}, {band[1]:g}] (season 16-19 zone fit: chi2/dof-scaled dchi2 <= 1 range; pooled fit: a choice), "
                            f"Delta = its sd (hi - lo) / sqrt(12); equal-fit refits <case>_buscorr_frac/adopted.parquet")
     return rc
 
@@ -303,9 +310,10 @@ def add_price_model_args(ap):
 def set_season(season):
     """Switch the module to a season of SEASONS ("summer" = the default, unchanged): CELL period, ZONE_FITS, HOURLY months, CF_FILE; also sets
     LMPSENS_SEASON so spawned workers pick it up."""
-    global SEASON, ZONE_FITS
+    global SEASON, ZONE_FITS, CORR_SUFFIX
     sp = SEASONS[season]
     SEASON = season
+    CORR_SUFFIX = os.environ.get("LMPSENS_CORR_SUFFIX", sp["corr"])
     os.environ["LMPSENS_SEASON"] = season
     CELL["period"] = sp["period"]
     ZONE_FITS = ROOT / "results" / "tailfront_fits" / f"zone_fits{sp['suffix']}.parquet"
@@ -322,20 +330,53 @@ CF_FILE = ROOT / "data" / "ERCOT_history" / "wind_solar_cf_julaug2025.parquet"  
 PRICE_FILE = ROOT / "data" / "ERCOT_history" / "prices_2025.parquet"
 
 
-def zone_load_ratio(case, hours):
-    """(Z zones, len(hours)) DataFrame: mean day-ahead forecast load (MW) of each zone at the hour-starting `hours`, over the Jul-Aug
-    2025 (texas2k) or Jun-Aug 2021-25 (ny) days of HOURLY[case], divided by the mean of that zone over the EVENING hours. The case's
-    zone load at hour h is its snapshot zone load times this ratio, so the evening average is the snapshot."""
+def _zone_hour_means(case, months):
+    """(Z, 24) DataFrame: mean day-ahead forecast load (MW) of each forecast zone by hour-starting hour, over the days of HOURLY[case]'s years in `months`."""
     h = HOURLY[case]
     d = pd.read_parquet(ROOT / "data" / h["file"], columns=["t", "zone", "forecast"])
-    d = d[d.t.dt.year.isin(h["years"]) & d.t.dt.month.isin(h["months"]) & (d.zone != "ERCOT")]
-    f = d.groupby([d.zone, d.t.dt.hour]).forecast.mean().unstack()  # (Z, 24)
-    return f[list(hours)].div(f[list(EVENING)].mean(axis=1), axis=0)
+    d = d[d.t.dt.year.isin(h["years"]) & d.t.dt.month.isin(months) & (d.zone != "ERCOT")]
+    return d.groupby([d.zone, d.t.dt.hour]).forecast.mean().unstack()
+
+
+def evening_factor(case):
+    """(Z,) Series: the zone's mean evening (EVENING) forecast load in the season's months over that in the summer months of the same data
+    (HOURLY years). The snapshot networks hold the summer evening average, so a winter run multiplies every zone's load by this factor.
+    None in summer (factor 1)."""
+    if SEASON == "summer":
+        return None
+    ev = lambda months: _zone_hour_means(case, months)[list(EVENING)].mean(axis=1)
+    return ev(HOURLY[case]["months"]) / ev(SEASONS["summer"]["months"][case])
+
+
+def zone_load_ratio(case, hours):
+    """(Z zones, len(hours)) DataFrame: mean day-ahead forecast load (MW) of each zone at the hour-starting `hours`, over the season's days
+    (summer: Jul-Aug 2025 texas2k, Jun-Aug 2021-25 ny; winter: Dec-Feb) of HOURLY[case], divided by the mean of that zone over the EVENING
+    hours; in winter additionally times evening_factor(case), so the zone's evening average is its summer snapshot load times the factor.
+    The case's zone load at hour h is its snapshot zone load times this ratio."""
+    f = _zone_hour_means(case, HOURLY[case]["months"])  # (Z, 24)
+    r = f[list(hours)].div(f[list(EVENING)].mean(axis=1), axis=0)
+    fac = evening_factor(case)
+    return r if fac is None else r.mul(fac, axis=0)
+
+
+def snapshot_scale(case, bus_ids):
+    """(N,) load factor of the season's snapshot network on the file's (summer evening) snapshot at buses `bus_ids`: evening_factor of the bus's zone (1 outside
+    the forecast zones; all ones in summer)."""
+    fac = evening_factor(case)
+    if fac is None:
+        return np.ones(len(bus_ids))
+    return pd.read_csv(CASES[case]["zones"]).set_index("bus").zone.reindex(bus_ids).map(fac).fillna(1.0).to_numpy()
+
+
+def error_scale(case, hour, bus_ids):
+    """(N,) factor on the snapshot-sd errors at the hour-starting `hour`: the hour's load relative to the season's snapshot (hour_inputs' load
+    scale over snapshot_scale; the same as hour_inputs' in summer). The error sd is a fraction of the forecast load."""
+    return hour_inputs(case, hour, bus_ids)[0] / snapshot_scale(case, bus_ids)
 
 
 def hour_inputs(case, hour, bus_ids):
     """(load_scale (N,), cf) of the hour-starting `hour` for the case's buses `bus_ids` (N,) MATPOWER numbers: each bus's load factor is
-    its zone's zone_load_ratio (1 outside the forecast zones); cf = (wind, solar) ERCOT Jul-Aug 2025 mean capacity factors of that hour
+    its zone's zone_load_ratio (1 outside the forecast zones); cf = (wind, solar) ERCOT 2025 mean capacity factors of that hour in the season's months
     for texas2k (CF_FILE), None for ny (the file's renewables are kept)."""
     z = pd.read_csv(CASES[case]["zones"]).set_index("bus").zone.reindex(bus_ids)
     scale = z.map(zone_load_ratio(case, [hour])[hour]).fillna(1.0).to_numpy()
@@ -346,14 +387,13 @@ def hour_inputs(case, hour, bus_ids):
 
 
 def charging_hours(first=10, last=15, n=2):
-    """The n consecutive hour-starting hours in [first, last] with the lowest mean Jul-Aug 2025 ERCOT real-time hub-average price
-    (HB_BUSAVG, local time), as a tuple. The same hours are used for both grids. Other seasons: the summer choice (10, 11), fixed so that seasons compare."""
-    if SEASON != "summer":
-        return (10, 11)
+    """The n consecutive hour-starting hours in [first, last] with the lowest mean 2025 ERCOT real-time hub-average price
+    (HB_BUSAVG, local time) over the season's months (summer Jul-Aug; winter Dec, Jan, Feb of the file, i.e. Jan-Feb and Dec 2025),
+    as a tuple. The same hours are used for both grids."""
     p = pd.read_parquet(PRICE_FILE)
     p = p[(p.market == "RT") & (p.price_type == "SPP") & (p.location == "HB_BUSAVG")]
     t = p.time.dt.tz_convert("America/Chicago")
-    m = p.price.groupby([t.dt.month.rename("m"), t.dt.hour.rename("h")]).mean().loc[[7, 8]].groupby("h").mean().loc[first:last]
+    m = p.price.groupby([t.dt.month.rename("m"), t.dt.hour.rename("h")]).mean().loc[list(SEASONS[SEASON]["months"]["texas2k"])].groupby("h").mean().loc[first:last]
     s = m.rolling(n).sum().dropna()
     return tuple(range(int(s.idxmin()) - n + 1, int(s.idxmin()) + 1))
 
@@ -365,12 +405,18 @@ def load_network(case, scarcity=None, fast_start_mw=None, hour=None):
     hour: None = the snapshot (the evening-average operating point, nothing else changes); an hour-starting hour = that hour's
     expected load (zone_load_ratio) and, for texas2k, renewables and merit-order commitment (hour_inputs)."""
     kw = {}
+    if hour is None and evening_factor(case) is not None:  # winter snapshot: the summer evening load times the zone's winter/summer evening factor
+        kw = dict(load_scale=snapshot_scale(case, _bus_ids(case)))
+        if case == "texas2k":  # and the season's evening-average wind and solar capacity factors instead of the summer base "B"
+            r = pd.read_parquet(CF_FILE).set_index("hour").loc[list(EVENING)]
+            kw["cf"] = (float(r.wind_cf.mean()), float(r.solar_cf.mean()))
     if hour is not None:
         ids = _bus_ids(case)
         scale, cf = hour_inputs(case, hour, ids)
         kw = dict(load_scale=scale, **({} if cf is None else dict(cf=cf)))
     if case == "ny":
-        c, net = mp.ny_case(fast_start_mw=fast_start_mw, **kw)
+        # outside summer the units keep the file's (season-neutral nameplate) Pmax and are committed in merit order at this operating point's load (as Texas2k), not at the On-Peak file status
+        c, net = mp.ny_case(fast_start_mw=fast_start_mw, merit_commit=SEASON != "summer", **kw)
     else:
         op = mp.texas2k_operating_point(fast_start_mw=fast_start_mw, **kw)
         c, net = op["case"], op["network"]
@@ -415,7 +461,7 @@ def afternoon_model(m, case, cell="12_15"):
     (fit_mean_zone, fit_sd) have no per-cell fit and stay those of the zone fit."""
     spec = CASES[m["case"]]
     key = zth.TRACKER_CASES[m["case"]][0]
-    raw = pd.read_parquet(ROOT / "results" / "tracker_range" / key / f"shifts_{cell}.parquet").pivot(index="zone", columns="parameter", values="raw")
+    raw = pd.read_parquet(ROOT / "results" / "tracker_range" / key / f"shifts{_track_sfx()}_{cell}.parquet").pivot(index="zone", columns="parameter", values="raw")
     raw = raw.loc[m["zones"]]
     v = pd.read_parquet(ROOT / "results" / f"{spec['dataset']}_params" / "variation.parquet")
     v = v[(v.grouping == CELL["grouping"]) & (v.period == CELL["period"]) & (v.block == cell.replace("_", "-")) & ~v.zone.str.contains("|", regex=False)]
@@ -482,7 +528,7 @@ def build_model(case, family="skewt", c=None, zone_all=None, nug=None, raw_pool=
 def nug_grid(case):
     """Equal-fit refits on a nug grid (results/<case>_buscorr_frac<suffix>/nug_grid.parquet, buscorr --nug-grid,
     non-check rows): nug (G,), ell (G,) km, share (G, Z) per-zone beta, columns in the order of nug_grid's zones list."""
-    assert CORR_VARIANT == "" and CORR_SUFFIX == "_s1619", "nug draws use the adopted per-zone beta, summer 16-19 fit"
+    assert CORR_VARIANT == "" and CORR_SUFFIX == SEASONS[SEASON]["corr"], "nug draws use the adopted per-zone beta, season's 16-19 fit"
     g = pd.read_parquet(ROOT / "results" / f"{case}_buscorr_frac{CORR_SUFFIX}" / "nug_grid.parquet")
     g = g[~g.check].sort_values("nug")
     sc = [c_ for c_ in g.columns if c_.startswith("share[")]

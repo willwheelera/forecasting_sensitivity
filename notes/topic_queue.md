@@ -9,7 +9,7 @@ Reorganized 12-08 (user): checked against results; resolved items logged in disc
 
 
 ## Running
-- TX winter hourly battery run on the cluster (results/joint_hours/texas2k_is_battery_hourly_prod_winter_scarcity_iso_fs12000, submitted 12-23, about 26 h); waiting for the user to rsync the results back. NY winter is done (results/joint_hours/ny_is_battery_hourly_prod_winter_scarcity_iso).
+- (12-30, Running) Winter refit of the summer-fitted inputs of the winter battery runs (tracker shifts 16-19 and 12-15, bus correlation/nugget _w1619, lag-1 RHO, winter charging hours, winter evening load level, TX fast-start recalibration); all-year fits stay. Coder agent. Then both winter reruns on the cluster, submitted together (user 12-30), with submit.py jobs and resume variants, battery_analysis, paper winter rows and setup text.
 
 ## Decisions for the user
 - **Retire paper_outline.tex.** paper.tex supersedes it; its only open markers are the conclusion claim and paragraph, which paper.tex has.
@@ -99,3 +99,14 @@ Reorganized 12-08 (user): checked against results; resolved items logged in disc
 - For the user: Hogan 2013 "Electricity Scarcity Pricing Through Operating Reserves", Econ. Energy Environ. Policy 2(2), doi:10.5547/2160-5890.2.2.4. papers/hogan_ordc_eprg.pdf is a 2011 slide deck, not this article; Harvard copy returns 403 to scripts. Needed before citing Hogan for the ORDC definition.
 - tracker_range not converted to the reserve-curve model: it rebuilds the latent draws of the old runs (nested_all_T_corr3 / strata_A_ml_inner) and reweights them. Decide whether the paper still needs it and, if so, how it maps onto the reserve-curve tracker runs.
 - (later, user) The ER23-1863 FERC letter order (6 Jul 2023) and effective MST 17.1.4 text could not be fetched (etariff site timed out); user could pull them from FERC eLibrary to confirm the NY line penalty steps and date.
+
+- Citation check: paper.tex cites `zouaoui2003` (bib entry above), but we have read only the 2001 WSC version (references/summaries/zouaoui2001.md, same title). Either get the 2003 journal version or cite the 2001 paper.
+- paper.tex line ~103 (intro, battery sentence): typos "operators's", double space before "a battery", and "potential impact ... to change" is awkward.
+- Code review (code-reviewer) of experiments/battery_analysis.py and the new lmpsens/joint_hours.py functions before the next commit; validation already reproduces the summer numbers in hourly_small_run_checks.md exactly.
+- battery_analysis: bootstrap se of s_b-based n* and rev between-draw sd not computed (NaN in stats.parquet); NY winter has no stored s_w, so its risk split is n/a.
+- Lag-24 correlation rho (NY 0.455, TX 0.485) is used for both seasons; check whether the forecast_lag summaries pool seasons or are summer only, and whether a winter rho differs (zero-cost check).
+- (12-30) paper.tex still has 5 "therefore" outside the battery section (l.170, 339, 456, 660, 869); remove per style rule.
+- (12-30) Winter refit leftovers: orphan gitignored results/<ds>_param_table/uncertainty.parquet written by no script (legacy ERCOT used NYISO estimator choice; differs from tracking.parquet log_s 0.2039 vs 0.2080, g 0.0416 vs 0.0376) — which one do the runs read?; tracker_range summer default writes shifts_{NAME}.parquet but consumer reads <ny|tx>/shifts.parquet; nested.py and shed_split.py call tracker_law with summer defaults; joint_hours.py docstring ~l.20 says 'mean Jul-Aug'; winter charging hours (14, 15) sit at the edge of the [10, 15] search window.
+- (12-30) Paper: winter buscorr nug0 comes from the free fit while summer uses an adopted value (documented in buscorr); mention in the winter setup text.
+
+- **NY fast-start pool uses probably-unavailable units (latent).** `lmpsens/matpower.py` ny_fast_start_mask draws from offline gas units in the On-Peak file; the 2026-12-30 review found those units are off in both On-Peak and Off-Peak cases and many are cheaper than running units, so likely unavailable. No current NY run uses fast start. Decide before any NY fast-start run.

@@ -19,7 +19,7 @@
 
 \begin{abstract}
 Uncertainty in load and renewable forecasts shapes decisions in power-system operation and electricity markets.
-These decisions rely on a probability model of the forecast errors, and that model is itself uncertain.
+These decisions rely on a probability model of the forecast errors and that model is itself uncertain.
 Its parameters are fitted to limited historical data and change from year to year.
 Through the least-cost dispatch, the error model determines the distribution of locational marginal prices (LMPs), yet analyses of price uncertainty usually treat it as known.
 This paper measures the spread of LMP statistics caused by uncertainty in the error-model parameters.
@@ -40,81 +40,71 @@ locational marginal price, forecast error, input uncertainty, nested Monte Carlo
 \section{Introduction}
 \label{sec:intro}
 
-Electricity markets set the price of energy at each network location, the locational marginal price (LMP), by dispatching generators at least cost to meet a forecast of load.
-Forecasts of loads, variable generation and network parameters are inexact, so the realised price differs from the forecast price.
-Market participants therefore model the forecast error as a probability distribution and infer from it a distribution of prices.
-A battery operator, for example, plans tomorrow's evening with the expected price, the probability of a price spike and the revenue from selling at the peak.
-Every one of these price statistics is computed from the error distribution.
-The tail matters most, because a battery earns most of its revenue in a few spike hours.
+The power grid has an increasing share of large-scale batteries that can shift load to different times.
+They plan charging, discharging or bidding using price forecast distributions.
+In the Electric Reliability Council of Texas (ERCOT) market, the largest average hourly discharge of batteries rose by 191\% to 2.4\,GW in 2025 \cite{potomaceconomics2026}.
+Studies of battery scheduling and bidding assume a distribution of prices and optimise expected profit or loss risk \cite{hirsch2026,yurdakul2023,yinjun-wang2026}.
+Price forecasts are also judged by the simulated profit of a battery trading on them \cite{oconnor2025,hirsch2026}.
+The tails of the distribution are important -- a significant portion of the average price comes from only a few high-price hours.
 In ERCOT, the market monitor attributes 46\% of the 2023 average real-time energy price to price spikes \cite{potomaceconomics2024}.
 
-The error distribution is itself an approximation, estimated from historical data.
-A statistic estimated by sampling also carries a sampling error, which we call the Monte Carlo error.
-Each draw is one dispatch solve, so the sampling error limits how many draws are affordable.
-Forecast uncertainty is modelled almost universally, but uncertainty in the error distribution is rarely compared with Monte Carlo error in analyses of power systems and energy markets.
-This paper measures how much uncertainty in the error distribution changes LMP statistics.
-
-To see how the error distribution enters a price, we compute prices with DC optimal power flow (DC-OPF), the linear approximation of the least-cost dispatch that sets market prices.
-With linear costs, DC-OPF is a linear program, and its price is piecewise constant in the loads.
-The load changes at which the set of binding constraints in the optimal dispatch changes form hyperplanes.
-These hyperplanes split the space of load errors into regions of constant price, and the regions depend only on the network.
-Any price statistic then changes with the error model only through the probability the model puts in each region (Fig.~\ref{fig:regions}).
-
-\begin{figure}[t]
-\centering
-\includegraphics{p_draft_regions.pdf}
-\caption{Five-bus example: the modified PJM five-bus system \cite{li2007a} with uncertain loads at buses B and D.
-Regions of two uncertain loads, coloured by the LMP at one bus, with 1 and 2 standard deviation contours of a fitted error model (dashed blue) and a shifted one (dotted orange); the cross is the forecast.}
-\label{fig:regions}
-\end{figure}
-
-A shifted error model puts much more probability in the high-price regions than a fitted one (Fig.~\ref{fig:regions}).
-The shifted model has a bias of $+0.6$ standard deviations at bus B and $+1.0$ at bus D, and a scale 1.4 times larger (standard deviations 32.0 and 26.0\,MW).
-That shift moves the probability of the two highest-price regions (LMP above 80\,\$/MWh) from 9\% under the fitted model to 29\%.
-A modest change in the error distribution therefore changes the price statistics considerably.
-
-The main finding is that the plausible distributions change the mean price and the spike statistics strongly.
-With prices capped at 1000\,\$/MWh, the standard deviation of the expected evening price across them is 28\% of its value at a New York bus and 4\% to 19\% at Texas buses.
-The Monte Carlo error bar of one fitted distribution understates this spread after tens to hundreds of samples.
+A price distribution is computed from a model of the errors in load and renewable forecasts.
+Electricity markets set the locational marginal price (LMP) at each network location by solving optimal power flow (OPF), the least-cost dispatch of generators that meets a forecast load.
+OPF propagates uncertainty in the forecast to a distribution of LMPs.
+Many system operators publish their past forecasts alongside the realised loads, so the errors can be modelled from these published data. %todo this sentence does not belong in this paragraph.
+Probabilistic forecasting of load, wind, solar and price is an established field, with scores that check a forecast distribution against realised values \cite{gneiting2014} and with competitions and reviews \cite{hong2016_GEF_competition,oconnor2026}.
 
 
-\subsection{Related Work}
+An error model is itself uncertain.
+Historical data gives finite samples, and the fitted model parameters come with uncertainty.
+In a model that estimates wind output from the preceeding days, accounting for the estimate's uncertainty in the sampling lowers the expected unit commitment cost.
+The more days used to estimate (hence lower uncertainty), the lower the cost saving \cite{xie2020}.
+The parameterization of the distribution limits its accuracy as well; certain families cannot represent others.
+Load and wind errors tend to be biased and heavier tailed than a Gaussian \cite{hodge2013,zhang2013,bruninx2014}.
+Optimizing dispatch under a Gaussian error with the same mean and variance may not yield the desired safety margins for the true distribution \cite{sundar2019,hou2020}.
+Even a well chosen family, fitted to all past errors, averages over weather conditions and so misses the uncertainty of a particular forecast \cite{dowell2016}.
+The cost of unit commitment and market clearing depends on the size and shape of the error distribution and on how well the distribution is estimated \cite{hobbs1999,lowery2012,ordoudis2016}.
+Since LMPs come from the same dispatch, prices computed from one fitted model inherit the errors in its parameters and family, which these studies show are large enough to change dispatch and its cost.
 
-Estimating LMP statistics from forecast errors needs three things: an error distribution, a way to carry it through the dispatch, and a way to estimate the uncertainty of the fitted distribution.
-Carrying a given distribution through the OPF is largely solved.
-Caching the solution for each region of the load space speeds up sampling \cite{ji2017}, and the Monte Carlo error of the estimated statistics can be quantified \cite{ng2018,misra2022}.
-Both treat the error distribution as known.
+Uncertainty is factored into power system optimizations by representing forecasts as distributions.
+A dispatch computed for a single-point forecast can overload lines when renewable output deviates from the predicted operating point \cite{bienstock2014}.
+System operators use chance-constrained dispatch to account for forecast uncertainty, bounding the probability of any line exceeding its limit \cite{bienstock2014,lubin2016}.
+Price distributions are also used by market participants for risk management and bidding \cite{ji2017}.
+Aside from fitting past price data, the distributions can be obtained by propagating the error distribution through OPF.
+LMPs jump discontinuously as load hits line or generator limits, which is inherently captured by the OPF-based model.
+These discontinuities can cause the price at the forecast load to differ significantly from the expected or most likely price \cite{bo2012,khanpourCongestionStructureExceedance2026}.
+Under DC OPF with linear costs, the LMPs are otherwise constant; the price distribution is determined solely by the probability of each set of binding constraints.
+These probabilities can be computed in closed form for Gaussian load \cite{bo2012} and by Monte Carlo sampling for other distributions \cite{ji2017}.
 
-The error distribution is usually assumed.
-Chance-constrained dispatch assumes Gaussian errors so that line limits have a closed form \cite{bienstock2014,lubin2016}.
-Probabilistic LMP studies assume the scale of the load or renewable error and sweep it, typically between 0.12\% and 5\% of load \cite{bo2012,ji2017,khanpourCongestionStructureExceedance2026}.
-Changing the scale changes the probability of the deterministic LMP interval considerably \cite{bo2012}.
-Probabilistic price forecasters instead model prices directly and judge their prediction intervals by calibration on realised prices \cite{oconnor2026}.
+Uncertainty in the error distribution itself is important for dispatch and reliability.
+A chance-constrained dispatch based on the variance of past errors can underestimate the probability of violating its constraints \cite{mieth2018}.
+The guarantee holds only for the assumed distribution, so an error in the estimated variance becomes an error in reliability.
+Distributionally robust OPF guards against violations by satisfying the constraints for an entire set of distributions, such as a family of Gaussians \cite{mieth2018}.
+A more general set that keeps the mode of the distribution fixed can also miss the target when the mode itself is uncertain \cite{li2019}.
+In reliability studies, uncertainty in the input distribution significantly widens the confidence intervals on key quantities such as the loss-of-load probability. 
+These intervals are estimated by bootstrap resampling of the historical record \cite{dent2013,zachary2014} or by sampling the input parameters in an outer loop and running the ordinary simulation in an inner loop \cite{li2012,amiri2021,awadallah2013}.
 
-The error distribution is estimated from a finite record, so the estimate is itself uncertain.
-Simulation research calls this input uncertainty.
-Nested sampling, which draws the input parameters in an outer loop and runs an ordinary simulation in an inner loop, separates it from sampling variance \cite{zouaoui2003,song2014}.
-Power-system studies have carried fitted-input uncertainty through reliability and load-flow calculations \cite{dent2013,zachary2014,li2012,amiri2021,awadallah2013}.
-The studies of fitted-input uncertainty in power systems do not compute prices, and the price studies sweep an assumed range.
-None of the cited work compares the change of LMP statistics caused by uncertainty in the error distribution with Monte Carlo error.
+The total uncertainty in a price statistic is composed of a systematic part due to distribution uncertainty and a statistical part due to finite Monte Carlo sampling.
+Monte Carlo estimates quantities under a given distribution by sampling forecast errors and solving an OPF for each sample.
+The sampling error of the estimated statistic can then be quantified for a given distribution \cite{ng2018,misra2022}.
+A second source of error is the uncertainty of the input distribution, known as input uncertainty.
+The two sources can be separated by the outer-loop sampling of distribution parameters mentioned above \cite{zouaoui2003,song2014}.
 
-\subsection{Contribution}
-\label{sec:contrib}
+This paper considers uncertain error distributions for computing LMP statistics relevant to the electricity market.
+Our contributions are as follows.
+\begin{itemize}
+    \item We propagate distribution uncertainty through OPF to measure its effect on LMP statistics, such as mean price and exceedance probability.
+    \item We compare expected values and confidence intervals under uncertainty against single-distribution Monte Carlo sampling.
+    \item We determine relevant uncertainty scales by fitting a simple parameterized model to historical data from NYISO and ERCOT at different points in time.
+    \item We demonstrate the potential of distribution uncertainty to alter market decisions in models similar to the NYISO and ERCOT networks.
+\end{itemize}
 
-This paper asks how much uncertainty about the error distribution changes LMP statistics, compared with Monte Carlo error, and whether it changes a market decision.
-We call the error distributions consistent with the forecast-error record the plausible distributions, and measure the spread of a price statistic across them.
-The parameter ranges of the plausible distributions are the errors made in predicting each parameter from earlier years in the NYISO and ERCOT records, which replace a sweep over an assumed scale.
-We make five findings, ranked by importance:
-\begin{enumerate}
-\item The plausible distributions change the expected price and the spike probability strongly, and averaging over them shifts the mean upward.
-The result holds under the 1000\,\$/MWh cap, with the value of lost load (VOLL) as an upper bound on the price, and across error families.
-\item The Monte Carlo error bar of one fitted distribution understates the uncertainty once the number of samples exceeds the sample count $n^*$, the count at which that error bar equals the spread across plausible distributions.
-It is 9 to 58 samples for the mean and the spike probability and up to hundreds for the tail statistics, so reporting the spread needs a nested estimator.
-\item Detecting the spread in realised prices needs about 67 to 69 comparable hours for the mean price, meaning hours that share one forecast and one set of error parameters.
-\item The bias and scale parameters of the error model account for most of the local sensitivity of the mean price and about half of that of $P(\text{shed})$.
-\item The spread changes a battery's day-ahead decision to hold or commit energy, where the loss from deciding with the fitted distribution is at most 19\% of the fitted value (an upper bound), and leaves its choice of evening hours nearly unchanged, with a loss of at most 2.5\%.
-A risk-averse operator's split between day-ahead and real time also depends on the spread.
-\end{enumerate}
+Across plausible distributions, we find substantial variation in mean prices and exceedance probabilities.
+The statistical errors over a single fitted distribution typically fall below the distribution spread in fewer than one hundred Monte Carlo samples.
+Further sampling of the fixed distribution yields artificially low uncertainty estimates.
+Additional computing resources are better spent quantifying the distribution uncertainty.
+Distribution uncertainty also tends to raise the mean price above its single-distribution value for each price cap and error family we consider. 
+We give examples of the potential for distribution uncertainty to change a battery operators's planning decisions, such as when to discharge or how to partition resources between day-ahead and real-time sales for a risk-averse operator.
 
 \section{Grids and Pricing}
 \label{sec:grids}
@@ -136,13 +126,14 @@ The primary rule is the stepped reserve curve, in which the price rises in steps
 We approximated the steps from the ISO tariffs.
 The DC-OPF has no reserve offer costs.
 The VOLL, the price when load is shed, is 2000\,\$/MWh on New York and 5000\,\$/MWh on Texas.
-The cap of 1000\,\$/MWh bounds the reserve curve and is the pricing rule for all statistics, and the VOLL is only an upper bound on the price.
+The cap of 1000\,\$/MWh bounds the reserve curve and is the pricing rule for all statistics.
+The VOLL is only an upper bound on the price.
 
 Texas includes 6\,GW of fast-start gas units, sized so that the frequency of a positive reserve price lies between the ERCOT shares of hours with an adder, 3.07\% in 2024 and 0.20\% in 2025 \cite{potomaceconomics2025,potomaceconomics2026}.
 At the fitted distribution a positive reserve price occurs in 1.9\% of the simulated Texas samples.
-New York has no such units, and its frequency is 8.0\%.
+New York has no such units and its frequency is 8.0\%.
 Raw Texas prices reach about 5000\,\$/MWh at the fitted distribution, far above the cap.
-The cap sits just above the 99.9th percentile of non-shedding prices at Texas bus 7049 (148.34$\pm$25.37\,\$/MWh) and 7293 (398.98$\pm$71.37), and at New York bus 1486 (967.19$\pm$0.05, a price atom).\footnote{Other pricing details: line penalty steps sit above VOLL on Texas (5251\,\$/MW), so the linear program sheds load rather than overloading a line, and New York lines may exceed their limits at a stepped penalty. Surplus generation is spilled at 30\,\$/MWh on both grids. The 6\,GW of fast-start units are priced at flat cost, and the zero reserve quantity on New York is a calibration result.}
+The cap sits just above the 99.9th percentile of non-shedding prices at Texas buses 7049 (148.34$\pm$25.37\,\$/MWh) and 7293 (398.98$\pm$71.37) and at New York bus 1486 (967.19$\pm$0.05, a price atom).\footnote{Other pricing details: line penalty steps sit above VOLL on Texas (5251\,\$/MW), so the linear program sheds load rather than overloading a line. New York lines may exceed their limits at a stepped penalty. Surplus generation is spilled at 30\,\$/MWh on both grids. The 6\,GW of fast-start units are priced at flat cost. The zero reserve quantity on New York is a calibration result.}
 
 The mean price at Texas bus 7049 at the fitted distribution is 36.16\,\$/MWh (forecast LMP 35.20), close to the ERCOT 2025 hub mean of 37.9\,\$/MWh for June to September hours 16 to 19, which checks the price level.
 Bus 7293 has a mean of 195.3\,\$/MWh against a forecast LMP of 183.5\,\$/MWh and is not validated against ERCOT, so its results are read as spread relative to price and as sample counts.
@@ -166,7 +157,7 @@ A high threshold $c$, the 0.9 quantile of the price under the fitted distributio
 A battery's revenue depends on the average price and on how often and how high the price spikes, so we measure five statistics, from the average price to the rarest event:
 \begin{itemize}
 \item the mean price $\E[\lambda]$, the expected revenue per MWh sold;
-\item the spike probability $P(\lambda>c)$, how often the price exceeds $c$;
+\item the exceedance probability $P(\lambda>c)$, how often the price exceeds $c$;
 \item the excess $\E[(\lambda-c)_+]$, the expected amount by which the price exceeds $c$, which grows with both how often and how high the price spikes;
 \item the tail mean $T=\E[\lambda\mid\lambda>c]$, the average price during a spike;
 \item and the shedding probability $P(\text{shed})$, how often load is shed and the price reaches the 1000\,\$/MWh cap.
@@ -174,11 +165,11 @@ A battery's revenue depends on the average price and on how often and how high t
 
 The threshold $c$ stays fixed as the distribution changes.
 Each statistic then measures the same price event under every distribution, so a change in a statistic is a change in that event's probability or size.
-We write $Q(\theta)$ for a statistic under error parameters $\theta$, and $Q_0=Q(\theta_0)$ at the fitted parameters $\theta_0$.
+We write $Q(\theta)$ for a statistic under error parameters $\theta$ and $Q_0=Q(\theta_0)$ at the fitted parameters $\theta_0$.
 At Texas bus 7049 the price takes stepped values, so the 0.9 quantile $c$ carries a probability atom (the price equals $c$ with positive probability).
-The spike probability at the fitted distribution is therefore $P_0=P(\lambda>c)=0.0823$ rather than 0.10.
+The exceedance probability at the fitted distribution is therefore $P_0=P(\lambda>c)=0.0823$ rather than 0.10.
 All statistics use the price capped at 1000\,\$/MWh, $\min(\lambda,1000)$.
-Forecast errors are raw ISO errors (actual minus ISO forecast) in MW, and prices are in \$/MWh.
+Forecast errors are raw ISO errors (actual minus ISO forecast) in MW and prices are in \$/MWh.
 
 \subsection{Error Model}
 \label{sec:errmodel}
@@ -198,6 +189,24 @@ Both tail weights, $1/\nu - g/2$ and $1/\nu + g/2$, must be positive for a densi
 The fitted shapes lie well within these bounds.
 The largest $|g|$ is 20\% of its limit on New York and 36\% on Texas.
 
+Under DC OPF with linear costs, the price stays constant as long as the same constraints bind.
+The loads at which a given set of constraints binds form a region of constant price, which depends only on the grid and not on the error model.
+The error model changes a price statistic only through the probability it puts on each region.
+Samples drawn under one error model can then be reweighted to another by importance sampling (Section~\ref{sec:samperr}).
+The sensitivity to a parameter likewise comes from the derivative of the density, not of the price (Section~\ref{sec:B}).
+
+A five-bus example (Fig.~\ref{fig:regions}) illustrates a modest change in the error model that moves probability into high-price regions.
+The shifted model has a bias of $+0.6$ and $+1.0$ standard deviations of the fitted model at two of the buses and a scale 1.4 times that of the fitted model.
+It moves the probability of the two highest-price regions (LMP above 80\,\$/MWh) from 9\% under the fitted model to 29\%.
+
+\begin{figure}[t]
+\centering
+\includegraphics{p_draft_regions.pdf}
+\caption{Five-bus example: the modified PJM five-bus system \cite{li2007a} with uncertain loads at buses B and D.
+Regions of two uncertain loads, coloured by the LMP at one bus, with 1 and 2 standard deviation contours of a fitted error model (dashed blue) and a shifted one (dotted orange); the cross is the forecast.}
+\label{fig:regions}
+\end{figure}
+
 \subsection{Parameter Ranges}
 \label{sec:ranges}
 
@@ -206,7 +215,7 @@ We set each range by how well earlier data could have predicted the parameter an
 \subsubsection{Tracked Ranges}
 
 A tracker is a rule that predicts a parameter from earlier data.
-Its prediction error measures how far a parameter plausibly lies from an estimate, in place of a sweep over an assumed scale.
+Its prediction error measures how far a parameter plausibly lies from an estimate, in place of a sweep over an assumed standard deviation.
 Tracking is needed because the fitted distribution drifts from year to year (Fig.~\ref{fig:years}).
 
 \begin{figure}[t]
@@ -252,7 +261,8 @@ skew $g$ & 0.02391 (0.003) & 0.04164 (0.0065) \\
 
 The ranges in Table~\ref{tab:delta} are well determined, since each $\Delta$ is 6.4 to 22.2 times its standard error.
 The per-zone $\Delta'$ ranges from 0.142 to 0.394 on New York (11 zones) and 0.187 to 0.595 on Texas (8 zones).
-The tracking data span 2008 to 2025 on New York (18 years) and 2020 to 2025 on Texas (6 years), and the scored test years are 2010 to 2025 (16) and 2022 to 2025 (4) (Fig.~\ref{fig:tracking}).
+The tracking data span 2008 to 2025 on New York (18 years) and 2020 to 2025 on Texas (6 years).
+The scored test years are 2010 to 2025 (16) and 2022 to 2025 (4) (Fig.~\ref{fig:tracking}).
 The trackers were chosen on the NYISO record and applied to both grids, a pragmatic choice because ERCOT has fewer test years.
 Choosing the trackers on ERCOT alone gives log scale 0.208$\pm$0.026 and $g$ 0.038$\pm$0.005 on Texas, within one standard error of Table~\ref{tab:delta}.
 
@@ -344,9 +354,10 @@ The jackknife also removes the $O(1/n)$ bias of the ratio $T$.
 In a synthetic two-bus Gaussian test problem with a known exact answer, the ratio of the variance of $T$ over repeated inner samples to the mean jackknife variance estimate is 0.98$\pm$0.02 at bus A and 1.00$\pm$0.02 at bus B, at $n=1000$ inner samples.
 The plain delta-method estimate of the inner noise of $T$ understates its variance by about 8\% (A) and 3.5\% (B) at the same $n$.
 
-Importance sampling lowers the variance of the inner estimates, and its gain over plain sampling at equal inner solves is in Table~\ref{tab:gain}.
+Importance sampling lowers the variance of the inner estimates.
+Its gain over plain sampling at equal inner solves is in Table~\ref{tab:gain}.
 It gains 4.7 to 13.9 times in variance for the mean and excess.
-One case, the spike probability at Texas bus 7293, loses (gain 0.50) because the proposal puts 37.0\% of samples above $c$ against 13.0\% under the target.
+One case, the exceedance probability at Texas bus 7293, loses (gain 0.50) because the proposal puts 37.0\% of samples above $c$ against 13.0\% under the target.
 For $P(\text{shed})$ the gain is 11.0 (Texas) and 22.5 (New York).
 The scan behind the proposal takes 7535 solves on New York and 5838 on Texas.
 
@@ -400,7 +411,8 @@ Texas & skew-$t$ & 0.000162$\pm$1.2e-06 & 1125 & 1063 \\
 \subsection{Sample Count $n^*$}
 \label{sec:nstardef}
 
-An analyst who reports a statistic from one fitted distribution gives it a Monte Carlo error bar, and that bar ignores the uncertainty in the distribution.
+An analyst who reports a statistic from one fitted distribution gives it a Monte Carlo error bar.
+That bar ignores the uncertainty in the distribution.
 The sample count $n^*$ is where this error bar starts to understate the uncertainty.
 Let $\sigma_0^2$ be the variance of one sample at $\theta_0$ (from $10^5$ samples).
 The count $n^*$ is the number of samples at which the Monte Carlo standard error of one fitted distribution equals $\sigma_\text{dist}$,
@@ -422,14 +434,15 @@ $B$ is a heuristic and not a standard deviation, so we report it beside the nest
 
 This section shows that uncertainty in the error distribution changes LMP statistics by far more than Monte Carlo error does.
 Section~\ref{sec:size} sizes the effect.
-Section~\ref{sec:robust} checks that it persists under another price cap and other error families, and compares it with resampled historical errors.
+Section~\ref{sec:robust} checks that it persists under another price cap and other error families and compares it with resampled historical errors.
 Section~\ref{sec:nstar} gives the sample counts at which one fitted distribution stops being adequate.
 Section~\ref{sec:sources} attributes the effect to parameter groups.
 
 \subsection{Size of the Effect}
 \label{sec:size}
 
-Across the plausible error distributions the expected evening price varies by far more than Monte Carlo error, and its average lies above the price at the fitted distribution.
+Across the plausible error distributions the expected evening price varies by far more than Monte Carlo error.
+Its average lies above the price at the fitted distribution.
 Under the 1000\,\$/MWh cap, the standard deviation of the expected price across plausible distributions is 27.7\% of the price at New York bus 1486, against a Monte Carlo standard error under 1\%.
 Under the same cap, averaging over the plausible distributions raises the expected price above its value $Q_0$ at the fitted parameters, by 4.24\,\$/MWh at New York bus 1486, 3.07 at Texas bus 7049 and 2.36 at Texas bus 7293.
 Table~\ref{tab:nested} shows the same pattern for the three main cases: for each statistic the nested mean exceeds $Q_0$ and the nested standard deviation is large against the standard error of $Q_0$.
@@ -440,12 +453,12 @@ Load shedding explains part of the upward shift of the mean price.
 The nested mean $P(\text{shed})$ is 1.5 times its value at $\theta_0$ on New York and 4.7 times on Texas.
 Each shed event is priced at the cap of 1000\,\$/MWh, so the cap times the shift in $P(\text{shed})$ is the part of the mean-price shift due to shedding.
 This is about 0.26\,\$/MWh on New York, where $P(\text{shed})$ rises by 0.000259, and about 0.75\,\$/MWh on Texas, where it rises by 0.000745.
-Shedding therefore explains about 6\% of the mean-price shift on New York, and about a quarter at Texas bus 7049 and a third at bus 7293.
+Shedding therefore explains about 6\% of the mean-price shift on New York and about a quarter at Texas bus 7049 and a third at bus 7293.
 
 \begin{table*}[t]
 \centering
 \caption{Nested results (reserve curve, 1000\,\$/MWh cap, 2000 outer draws).
-$Q_0$ is the value at $\theta_0$ with its standard error, and prices are in \$/MWh.}
+$Q_0$ is the value at $\theta_0$ with its standard error and prices are in \$/MWh.}
 \label{tab:nested}
 \footnotesize
 \begin{tabular}{llccccc}
@@ -469,10 +482,11 @@ NY 1486 & $\E[\lambda]$ & 57.5$\pm$0.38 & 61.7$\pm$0.24 & 15.9$\pm$0.24 & 19.2$\
 The effect is large for every statistic, not only the mean price.
 Table~\ref{tab:spread} expresses the spread of each statistic as a share of its value.
 The mean price varies by 27.7\% at New York bus 1486, 18.8\% at Texas bus 7049 and 3.7\% at bus 7293.
-The spike probability varies by 40\%, 111\% and 60\% at the same buses, and a share above 100\% means the standard deviation exceeds the spike probability $P_0$ at the fitted parameters.
+The exceedance probability varies by 40\%, 111\% and 60\% at the same buses.
+A share above 100\% means the standard deviation exceeds the exceedance probability $P_0$ at the fitted parameters.
 The tail mean $T$ also varies strongly across plausible distributions (Table~\ref{tab:T}).
 Its nested standard deviation is 27 to 39\,\$/MWh on Texas and 49 to 63 on New York.
-The relative spread of $T$ is 22\% on New York against 40\% for the spike probability, because $T$ averages over the spike tail.
+The relative spread of $T$ is 22\% on New York against 40\% for the exceedance probability, because $T$ averages over the spike tail.
 
 Uncertainty in the error distribution also widens the price distribution of a single hour.
 The hourly price standard deviation, averaged over draws, is 55.8\,\$/MWh against 31.9 at $\theta_0$ at Texas bus 7049.
@@ -550,7 +564,7 @@ The paired difference in mean New York price between Johnson SU and skew-$t$ is 
 
 \begin{table}[t]
 \centering
-\caption{Statistics at $\theta_0$ for three families (1000\,\$/MWh cap), and data sampling mean [5--95\%].}
+\caption{Statistics at $\theta_0$ for three families (1000\,\$/MWh cap) and data sampling mean [5--95\%].}
 \label{tab:family}
 \footnotesize
 \setlength{\tabcolsep}{1.8pt}
@@ -588,8 +602,8 @@ For $P(\text{shed})$ on Texas it is zero, because none of the 9 years sheds.
 
 One fitted distribution justifies only a limited number of samples, because beyond it the Monte Carlo error bar understates the uncertainty (Fig.~\ref{fig:floor}).
 That number is $n^*$, the sample count at which the Monte Carlo standard error of one fitted distribution equals the standard deviation across plausible distributions (Section~\ref{sec:nstardef}).
-It is tens of samples for the mean and the spike probability and tens to hundreds for $T$ and $P(\text{shed})$.
-At the 1000\,\$/MWh cap, $n^*$ for the mean and the spike probability is 9 to 31 on Texas and 48 to 58 on New York (Table~\ref{tab:nstar}).
+It is tens of samples for the mean and the exceedance probability and tens to hundreds for $T$ and $P(\text{shed})$.
+At the 1000\,\$/MWh cap, $n^*$ for the mean and the exceedance probability is 9 to 31 on Texas and 48 to 58 on New York (Table~\ref{tab:nstar}).
 For the excess it is 19 to 24 on Texas and 58 to 59 on New York.
 For $T$ it is 48 to 198 on Texas and 233 to 345 on New York.
 For $P(\text{shed})$ it is 61 on Texas bus 7293 and 485 on New York bus 1486.
@@ -598,7 +612,8 @@ For $P(\text{shed})$ it is 61 on Texas bus 7293 and 485 on New York bus 1486.
 \centering
 \includegraphics{p_floor_cap1000.pdf}
 \caption{Four price statistics at the 1000\,\$/MWh cap against the sample count $n$ at New York bus 1486 (left) and Texas buses 7049 (middle) and 7293 (right).
-The threshold $c$ is 32.52, 35.71 and 231.18\,\$/MWh in the three panels, and each panel shows the standard error at $\theta_0$ and the parameter-averaged mean $\pm1$ standard error.}
+The threshold $c$ is 32.52, 35.71 and 231.18\,\$/MWh in the three panels.
+Each panel shows the standard error at $\theta_0$ and the parameter-averaged mean $\pm1$ standard error.}
 \label{fig:floor}
 \end{figure*}
 
@@ -609,7 +624,7 @@ It falls as $1/\sqrt n$.
 \item \textbf{Dashed lines.}
 They add the standard deviation across plausible distributions, $\sqrt{\sigma_\text{dist}^2+\sigma_0^2/n}$.
 \item \textbf{Parameter-averaged mean.}
-This is the statistic averaged over both the parameter draws and the price samples, and its interval is its $\pm1$ standard error.
+This is the statistic averaged over both the parameter draws and the price samples and its interval is its $\pm1$ standard error.
 With one sample per draw the interval uses the per-sample variance $\E_\theta[\sigma^2(\theta)]+\sigma_\text{dist}^2$.
 This variance is the same however the uncertainty splits between the parameters and the sampling.
 \end{itemize}
@@ -678,111 +693,154 @@ NY 1486 & 16.2 & 9.16 & 2.75 & 4.27 & $<$0.568 & $<$2.57 & 19.2 \\
 \end{table}
 
 Bias carries most of $B^2$ for the mean price (0.6 to 0.801 on the three buses) and about half for $P(\text{shed})$ (0.515 on New York, 0.594 on Texas).
-For the spike probability at Texas bus 7293 the nugget carries most (0.543), and bias carries 0.662 at bus 7049 and 0.671 at New York bus 1486.
+For the exceedance probability at Texas bus 7293 the nugget carries most (0.543).
+Bias carries 0.662 at bus 7049 and 0.671 at New York bus 1486.
 
-The parameters of the error model are also correlated with each other in the draws, and these correlations between parameters differ from the correlation parameter $\rho$ of the error model.
+The parameters of the error model are also correlated with each other in the draws.
+These correlations between parameters differ from the correlation parameter $\rho$ of the error model.
 The correlations between parameters change $B$ of the mean price by under 6\%, with one exception, $P(\text{shed})$ on New York.
-The ratio of $B$ with to without the correlations is 0.968$\pm$0.025 (New York mean 1486), 1.056$\pm$0.046 (Texas mean 7049) and 1.057$\pm$0.051 (Texas mean 7293), and 0.917$\pm$0.041 for $T$ on New York.
+The ratio of $B$ with to without the correlations is 0.968$\pm$0.025 (New York mean 1486), 1.056$\pm$0.046 (Texas mean 7049) and 1.057$\pm$0.051 (Texas mean 7293). For $T$ on New York it is 0.917$\pm$0.041.
 For $P(\text{shed})$ the correlations lower $B$ on New York (ratio 0.554$\pm$0.168) and leave it unchanged within the standard error on Texas (1.271$\pm$0.530).
 
 \section{Battery Examples}
 \label{sec:battery}
 
-Uncertainty in the error distribution changes a battery's decisions, and the loss from deciding with the fitted distribution depends on how the options are exposed to the price tail: it is about 1\,\$/MWh (at most 2.5\% of $V_0$) when both options are exposed alike, as for the choice of evening hours, and up to 19\% of $V_0$ when one option has a fixed price, as for hold-or-commit.
+Uncertainty in the error distribution changes a battery operator's decisions by similar amounts in all six examples (New York bus 1486 and Texas buses 7049 and 7293, each in summer and in winter).
+The effect of the season depends on the bus and does not go one way.
+The loss from deciding with the fitted distribution depends on how the options are exposed to the price tail.
+It is small when both options are exposed alike, as for the choice of evening hours.
+It is larger when one option has a fixed price, as for hold-or-commit.
 The decisions are tested on a 2\,MWh, 1\,MW battery that sells in hours 16 to 19 and charges at efficiency 0.85.
 The battery follows a threshold rule.
 Its revenue per MWh under that rule is $V$, with $V_0$ the value at $\theta_0$ and $\bar V$ the average of $V$ over parameter draws.
-The threshold $c$ is the 0.9 quantile of the real-time price at $\theta_0$, as for the price statistics.
+The threshold $c$ is the 0.9 quantile of the real-time price at $\theta_0$, the quantile used for the price statistics in Section~\ref{sec:stats}.
 The rule sells 1\,MWh in each of the first two hours of 16 to 19 whose real-time price exceeds $c$.
 It sells the remaining energy, going backwards from hour 19, in the hours that have not yet sold.
-Evening prices are flat with occasional spikes, so $V$ is set by the top few percent of hours.
+Evening prices are flat with occasional spikes, so $V$ is set by the few hours with the highest prices.
+All prices are capped at 1000\,\$/MWh as in the price statistics.
 
 Prices in the six hours come from a joint error process across hours, with errors correlated between neighbouring hours (lag-1 autocorrelation 0.95 on New York, 0.947 on Texas) and one fitted distribution per four-hour block.
 The process is evaluated at six operating points, one per hour: the evening hours 16 to 19 and the charging hours 10 and 11, the same on both grids.
 An operating point fixes the hour's load, renewable output and unit commitment.
-Texas wind and solar follow ERCOT mean capacity factors by hour, and New York keeps its committed units, wind and solar.
-The charging errors come from the law fitted to hours 12 to 15, whose standard deviation is proportional to load and the same for all hours.
-The model matches the data within 5\% in the evening.
+Texas wind and solar follow ERCOT mean capacity factors by hour.
+New York keeps its committed units, wind and solar.
+The charging errors come from the law fitted to hours 12 to 15.
+Its standard deviation is proportional to load and the same for all hours.
+The model matches the data within 5\% in the evening for the standard deviation of the forecast error.
 It overstates the charging-hour standard deviation by 10\% on New York and 20\% on Texas, but charging-hour prices rarely reach scarcity, so $V$ is insensitive to the overstatement.
+
+The summer examples use the error laws fitted to June through August.
+The winter examples refit the error distributions at $\theta_0$ to hours 16 to 19 of December through February, with Winter Storm Uri excluded from the Texas fit.
+They also use the winter hourly load ratios and, on Texas, the winter wind and solar capacity factors, so the operating points change.
+The parameter draws keep the summer ranges $\Delta$, the summer bus correlation and the summer nugget, which were estimated only for summer hours 16 to 19 and are not refitted per season.
+Winter on Texas also uses fast-start capacity of 12\,GW instead of 6\,GW.
+The larger capacity follows the summer rule of Section~\ref{sec:grids} (the model's share of hours with a positive reserve price matches the real share), because winter evenings have the summer peak load and little solar output.
+Table~\ref{tab:battery} gives the main numbers for all six examples, each from 2000 parameter draws.
+
+\begin{table}[t]
+\centering
+\caption{Battery hold value $V$ under parameter uncertainty (\$/MWh, cap 1000\,\$/MWh) with standard errors on $\bar V-V_0$. The columns $s_b$ and value are defined in the text. Share is the fraction of draws that reverse the hold-or-commit choice at $K=V_0$, value is the value of knowing the parameters at $K=\bar V$, loss is the loss of the fitted evening-hour pair, and ratio is the risk-averse share ratio at $n=90$ days with lag-24 correlation.}
+\label{tab:battery}
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{lrrrrrrr}
+\toprule
+bus & $V_0$ & $\bar V-V_0$ & $s_b$ & share & value & loss & ratio \\
+\midrule
+\multicolumn{8}{l}{\emph{Summer}} \\
+NY 1486 & 73.76 & 5.33$\pm$1.03 & 22.68 & 0.52 & 8.89 & 0.00 & 0.55 \\
+TX 7049 & 37.21 & 3.75$\pm$0.22 & 7.80 & 0.61 & 2.63 & 0.29 & 0.34 \\
+TX 7293 & 181.70 & 3.24$\pm$1.16 & 9.72 & 0.56 & 3.73 & 0.99 & 0.51 \\
+\midrule
+\multicolumn{8}{l}{\emph{Winter}} \\
+NY 1486 & 74.43 & 4.98$\pm$1.04 & 17.62 & 0.57 & 7.00 & 0.00 & 0.63 \\
+TX 7049 & 39.16 & 1.57$\pm$0.12 & 2.92 & 0.64 & 1.08 & 0.00 & 0.77 \\
+TX 7293 & 80.84 & 3.92$\pm$1.72 & 16.74 & 0.54 & 7.28 & 0.00 & 0.38 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \subsection{Hold or Commit}
 \label{sec:ex_hold}
 
-The first decision is whether to commit 1\,MWh day-ahead at price $K$ or hold it for real time, and the best choice depends on the error distribution.
+The first decision is whether to commit 1\,MWh day-ahead at price $K$ or hold it for real time.
+The best choice depends on the error distribution.
 Holding is worth $V$, so committing is better when $K>V$.
-At New York bus 1486, $V$ averaged over draws ($\bar V$) exceeds its value at $\theta_0$ ($V_0$).
-For $K$ between $V_0$ and $\bar V$ (the window), committing is therefore better at $\theta_0$ but holding is better averaged over draws (Fig.~\ref{fig:battery}).
+In every example $\bar V$ exceeds $V_0$.
+For $K$ between $V_0$ and $\bar V$ (the window), committing is better at $\theta_0$ but holding is better averaged over draws.
+Figure~\ref{fig:battery} shows the window at New York bus 1486 in summer, with prices up to the VOLL of 2000\,\$/MWh.
 
 \begin{figure}[t]
 \centering
 \includegraphics{p_draft_battery2.pdf}
-\caption{Gain from committing 1\,MWh at New York bus 1486 at price $K$ against holding it, at $\theta_0$ (blue) and averaged over draws (orange).}
+\caption{Gain from committing 1\,MWh at New York bus 1486 in summer at price $K$ against holding it, at $\theta_0$ (blue) and averaged over draws (orange), with prices up to the VOLL of 2000\,\$/MWh (not the 1000\,\$/MWh cap).}
 \label{fig:battery}
 \end{figure}
 
-At New York bus 1486, $V_0=75.50\pm0.89$ and $\bar V=81.78\pm0.56$\,\$/MWh (2000 draws), so the window is about 6.3\,\$/MWh wide.
-A single draw can put $V$ far from $K$.
-Over draws, $V$ has a median of 76.80, a 1\% quantile of 43.13 and a 99\% quantile of 160.13.
-Its standard deviation between draws is 25.04$\pm$0.57, against 156.27 for one sample.
-The sample count at which the Monte Carlo standard error equals the between-draw standard deviation is therefore $n^*=38.9$.
-At Texas, $V_0$ and $\bar V$ are 37.9 and 45.0 at bus 7049 and 182.8 and 190.7 at bus 7293 (2000 draws).
+In all six examples the window is a few \$/MWh wide and half of the draws or more reverse the decision at $K=V_0$ (Table~\ref{tab:battery}).
+Let $s_b$ be the standard deviation of $V$ across parameter draws.
+The window is small against $s_b$ (Table~\ref{tab:battery}), so whether $V$ exceeds $K$ depends mostly on which distribution is drawn.
+The share of draws that reverse the decision peaks at $K=V_0$ in every example, between 0.52 and 0.64 (Fig.~\ref{fig:reversal}), so season and bus change how fast it falls away from $K=V_0$ and not its peak.
+At $K/V_0=0.8$ it is 0.12 to 0.19 on New York and at bus 7293 in winter and zero in the other three examples.
+The share equals the fraction of draws in which knowing the parameters would change the decision and does not measure the loss from using the fitted distribution.
+That loss is at most $\bar V-V_0$, which is largest on New York in summer ($5.33\pm1.03$\,\$/MWh) and smallest at bus 7049 in winter ($1.57\pm0.12$).
 
-The decision reverses in a large share of draws, because the window between $V_0$ and $\bar V$ is small against the between-draw spread of $V$.
-Whether $V$ exceeds $K$ then depends mostly on which distribution is drawn.
-The fraction of draws whose decision differs from the fitted one (Fig.~\ref{fig:reversal}) peaks at 0.5255$\pm$0.0112 at $K/V_0=1.0$ on New York, where about half the draws reverse the decision.
-It is 0.1960$\pm$0.0089 at 0.8.
-At Texas the share is zero up to $K/V_0=0.8$.
-It peaks at $K/V_0=1.0$ at 0.6250$\pm$0.0108 at bus 7049 and 0.5965$\pm$0.0110 at bus 7293.
-The share equals the fraction of draws in which knowing the parameters would change the decision, and it does not measure the loss from using the fitted distribution.
-That loss is at most $\bar V-V_0$, which is $6.3\pm1.1$\,\$/MWh (8.3\% of $V_0$) on New York, $7.1\pm0.4$ (19\%) at bus 7049 and $7.9\pm1.2$ (4\%) at bus 7293.
-
-Since $K$ does not depend on $\theta$, the expected value of knowing the parameters before committing is $\mathbb{E}_\theta[\max(V,K)]-\max(\bar V,K)$ over the parameter draws.
-This value is largest near $K=\bar V$.
-At $K=\bar V$ it is $9.75\pm0.20$\,\$/MWh on New York bus 1486, $6.37\pm0.23$ at Texas bus 7293 and $4.71\pm0.21$ at bus 7049.
+The examples differ in $s_b$, which has no uniform ranking by season.
+It is larger in summer on New York (22.68 against 17.62 in winter) and at bus 7049 (7.80 against 2.92) and larger in winter at bus 7293 (16.74 against 9.72).
+The value of knowing the parameters is the expected gain from choosing after $\theta$ is known rather than before: $\mathbb{E}_\theta[\max(V,K)]-\max(\bar V,K)$, since $K$ does not depend on $\theta$.
+This value is largest near $K=\bar V$, where it runs from $1.08\pm0.03$ at bus 7049 in winter to $8.89\pm0.19$\,\$/MWh on New York in summer, roughly in the order of the spread $s_b$.
 
 \begin{figure}[t]
 \centering
 \includegraphics{p_draft_reversal.pdf}
-\caption{Share of parameter draws whose better choice differs from the choice at $\theta_0$, against the payment $K$ as a fraction of $V_0$, at New York bus 1486 and Texas buses 7049 and 7293 (2000 draws each).}
+\caption{Share of parameter draws whose better choice differs from the choice at $\theta_0$, against the payment $K$ as a fraction of $V_0$, in summer (left) and winter (right) at New York bus 1486 and Texas buses 7049 and 7293 (2000 draws each).}
 \label{fig:reversal}
 \end{figure}
 
 \subsection{Other Decisions}
 
-The loss of the fitted choice is bounded by the difference of the options' shifts.
+The loss of the fitted action is bounded by the difference of the actions' shifts.
 Let $f(a,\theta)$ be the value of action $a$ under parameters $\theta$ and $\bar F(a)$ its mean over the draws.
 The shift of $a$ is $\Delta(a)=\bar F(a)-f(a,\theta_0)$, the change in its value from averaging over the draws.
 With $a_0$ best at $\theta_0$ and $a^*$ best on average, $f(a^*,\theta_0)\le f(a_0,\theta_0)$ gives
 \begin{equation}
 \bar F(a^*)-\bar F(a_0)\le\Delta(a^*)-\Delta(a_0).
 \end{equation}
-The gain from switching to $a^*$ is therefore at most the difference of the two shifts, and a shift shared by both options does not count.
+The gain from switching to $a^*$ is at most the difference of the two shifts.
+A shift shared by both actions does not count.
 In hold-or-commit, committing at $K$ has zero shift because $K$ does not depend on $\theta$, so the difference of shifts is the whole shift $\bar V-V_0$ of holding.
-For $K$ in the window the fitted choice (commit) loses $\bar V-K$ on average, which is at most the bound $\bar V-V_0$, and outside the window both choices agree.
-The bound is small when both options depend on the same parameters and the same price tail, because their shifts are then similar.
-It is large when one option has a fixed price and the other is exposed, as in hold-or-commit, where it reaches 7.9\,\$/MWh, while the fitted choice of evening hours below loses at most 1.46\,\$/MWh on average.
+For $K$ in the window the fitted action (commit) loses $\bar V-K$ on average, which is at most the bound $\bar V-V_0$.
+Outside the window both choices agree.
+The bound is small when both actions depend on the same parameters and the same price tail, because their shifts are then similar.
+It is large when one action has a fixed price and the other is exposed.
+In hold-or-commit the fitted action loses up to $\bar V-V_0$, which is 5.33\,\$/MWh on New York in summer and is approached as $K\to V_0$.
+The fitted evening-hour pair below loses at most 0.99\,\$/MWh.
 
-The choice of which two evening hours to sell is the same with or without distribution uncertainty on New York and loses little on Texas.
-Accounting for distribution uncertainty means choosing the pair of hours with the highest mean price over the 2000 draws, while the fitted choice is the pair with the highest mean price at $\theta_0$.
+The choice of which two evening hours to sell is the same with or without distribution uncertainty on New York and in winter and loses little on Texas in summer.
+Accounting for distribution uncertainty means choosing the pair of hours with the highest mean price over the 2000 draws.
+The fitted action is the pair with the highest mean price at $\theta_0$.
 On New York both choices are hours 17 and 18, so nothing is lost.
-On Texas, averaging over the draws picks hours 16 and 17, while the fitted distribution picks hours 16 and 18 at bus 7293 and hours 16 and 19 at bus 7049.
-Using the fitted pair loses on average $1.46\pm0.07$\,\$/MWh at bus 7293 (0.8\% of $V_0$) and $0.95\pm0.06$\,\$/MWh at bus 7049 (2.5\% of $V_0$), because the pairs are nearly tied at $\theta_0$, within 0.23 and 0.10\,\$/MWh of each other.
-The expected value of knowing the parameters for this choice is at most $0.61\pm0.02$\,\$/MWh (Texas bus 7293) and $0.005\pm0.003$ on New York, because the evening hours share one parameter vector.
-For hold-or-commit at $K=\bar V$ the same value is 4.71 to 9.75\,\$/MWh, so knowing the parameters is worth far more there.
+In winter both choices coincide on Texas as well, at hours 16 and 17 at bus 7293 and hours 18 and 19 at bus 7049.
+In summer on Texas, averaging over the draws picks hours 16 and 17, while the fitted distribution picks hours 16 and 18 at bus 7293 and hours 16 and 19 at bus 7049.
+Using the fitted pair loses on average $0.99\pm0.05$\,\$/MWh at bus 7293 and $0.29\pm0.03$\,\$/MWh at bus 7049.
+The pairs are nearly tied at $\theta_0$, within 0.35 and 0.33\,\$/MWh of each other.
+The value of knowing the parameters for this choice is at most $0.66\pm0.02$\,\$/MWh (bus 7293 in summer) and $0.38\pm0.01$ (bus 7049 in summer).
+It is at most 0.021 in the other four examples.
+It is small because the evening hours share one parameter vector.
+For hold-or-commit at $K=\bar V$ the same value is 1.08 to 8.89\,\$/MWh, so knowing the parameters is worth far more there.
 
 \subsection{Risk-Averse Split}
 
-Uncertainty in the error distribution spreads the revenue an operator can plan over a longer horizon.
-In \$/MW-day, the revenue standard deviation across parameter draws is 50.1 on a fitted value of 151 on New York, 31.0 on 75.8 at Texas bus 7049, and 38.6 on 365.6 at bus 7293.
-This spread widens the variance of the revenue from holding energy for real time, which lowers the real-time share of a risk-averse operator's energy.
-
-Such an operator splits the energy between a day-ahead commitment at the price $K$ and real time, according to the variance of the real-time revenue.
+Distribution uncertainty adds a spread of $V$ that does not average out over a season, which lowers the real-time share of a risk-averse operator.
+The operator splits the energy between a day-ahead commitment at the price $K$ and real time, according to the variance of the real-time revenue.
 The parameters stay fixed over a season of $n$ days.
 Let $V_n$ be the season mean of $V$, with variance $\mathrm{Var}\,V_n=s_w^2/n+s_b^2$.
-Here $s_w$ is the standard deviation of one day's $V$ at $\theta_0$, and $s_b$ is the standard deviation of $V_n$ across parameter draws.
+Here $s_w$ is the standard deviation of one day's $V$ at $\theta_0$ and $s_b$ is the standard deviation of $V_n$ across parameter draws.
+Each example estimates $s_w$ from its own samples at $\theta_0$.
 As an illustration, take a mean-variance operator with risk aversion $\lambda$.
-The standard forward-hedge rule~\cite{bessembinder2002} then holds the fraction $w=(\mathbb{E}V_n-K)/(\lambda\,\mathrm{Var}\,V_n)$ of the energy for real time.
-Storage scheduling with risk-averse objectives is treated in~\cite{yinjun-wang2026,yurdakul2023}.
+The standard forward-hedge rule~\cite{bessembinder2002} (storage scheduling with risk-averse objectives is treated in~\cite{yinjun-wang2026,yurdakul2023}) then holds the fraction $w=(\mathbb{E}V_n-K)/(\lambda\,\mathrm{Var}\,V_n)$ of the energy for real time.
+Here $\mathbb{E}V_n$ is $\bar V$ with distribution uncertainty and $V_0$ at the fitted distribution.
+At the fitted distribution $\mathrm{Var}\,V_n=s_w^2/n$.
 
 The comparison is between the real-time share with distribution uncertainty and the share at the fitted distribution.
 The two shares are compared at equal mean so that only the spread differs, because the averaged and fitted means differ by $\bar V-V_0$.
@@ -792,21 +850,24 @@ The ratio of the two shares is
 \end{equation}
 The ratio does not depend on $\lambda$ or $K$.
 It is below 1 whenever $s_b>0$, so accounting for distribution uncertainty shrinks the real-time share.
+It equals one half at $n^*=s_w^2/s_b^2$ days.
 
-For a season of $n=90$ independent days the ratio is $0.30\pm0.02$ on New York bus 1486, $0.33\pm0.12$ at Texas bus 7293 and $0.40\pm0.17$ at bus 7049.
-Days are correlated at lag 24 ($\rho=0.46$ to 0.49), which multiplies $s_w^2$ by $(1+\rho)/(1-\rho)$.
-With correlated days the ratio at $n=90$ is $0.54\pm0.03$, $0.59\pm0.15$ and $0.66\pm0.21$ on the same three buses.
-Over $n=30$ to 365 days the ratio on New York bus 1486 runs from $0.57\pm0.03$ to $0.10\pm0.01$ with independent days and from $0.78\pm0.02$ to $0.22\pm0.02$ with correlated days.
-The Texas ratios are similar to New York's.
-They are less precise because rare scarcity days dominate the spread of one day's revenue.
+The ratio falls with $n$ in every example and its value at a given $n$ depends on $n^*$.
+For a season of $n=90$ independent days it runs from $0.150\pm0.016$ at bus 7049 in summer to $0.534\pm0.025$ at the same bus in winter.
+On New York bus 1486 it is $0.310\pm0.011$ in summer and $0.385\pm0.012$ in winter.
+The ratio is smallest where $n^*$ is smallest (15.9 at bus 7049 in summer and 19.3 at bus 7293 in winter) and largest where $n^*$ is largest (103.1 at bus 7049 in winter).
+Days are correlated at lag 24 with coefficient $r_{24}=0.455$ on New York and 0.485 on Texas, the same in both seasons, which multiplies $s_w^2$ by $(1+r_{24})/(1-r_{24})$.
+The ratios with correlated days are in the last column of Table~\ref{tab:battery}.
+Over $n=30$ to 365 days the ratio on New York bus 1486 in summer runs from $0.574\pm0.012$ to $0.100\pm0.005$ with independent days and from $0.783\pm0.009$ to $0.228\pm0.009$ with correlated days.
 
 \section{Conclusion}
 \label{sec:conclusion}
 
 Uncertainty in the forecast-error distribution changes price statistics substantially, even when the distribution is fitted to a long ISO record.
-With a stepped reserve price and prices capped at 1000\,\$/MWh, the standard deviation of the expected evening price across plausible distributions is 28\% of its value on New York and 4\% to 19\% on Texas, and averaging over them shifts the mean upward.
+With a stepped reserve price and prices capped at 1000\,\$/MWh, the standard deviation of the expected evening price across plausible distributions is 28\% of its value on New York and 4\% to 19\% on Texas.
+Averaging over them shifts the mean upward.
 A practitioner who reports a price statistic from one fitted distribution should therefore add the nested uncertainty once the sample count passes $n^*$, which is tens to hundreds of samples, and should expect to need tens of comparable hours of realised prices to detect the spread.
-Bias and scale are the parameters to track, since they account for most of the local sensitivity of the mean price and about half of that of $P(\text{shed})$, although a white-noise parameter dominates the spike probability at one Texas bus.
+Bias and scale are the parameters to track, since they account for most of the local sensitivity of the mean price and about half of that of $P(\text{shed})$, although a white-noise parameter dominates the exceedance probability at one Texas bus.
 
 The spread matters for decisions according to how the options are exposed to the price tail.
 Deciding with the fitted distribution loses little when the options are exposed alike, as in the choice of evening hours (at most 2.5\% of the fitted value).

@@ -1,6 +1,8 @@
 """Submit jobs to UVM's VACC cluster from the repository root, on the login node:
 
     uv run python -m experiments.cluster.submit [job ...] [--dry-run]   # jobs as set in JOBS if none given
+    uv run python -m experiments.cluster.submit --list-inputs ny_hourly_winterfit tx_hourly_winterfit | rsync -av --files-from=- ./ wwheele1@login.vacc.uvm.edu:forecasting_sensitivity/
+        (--list-inputs prints the untracked input files of the jobs, one per line, and submits nothing)
 
 Edit the settings, then run it.  Each job is one `sbatch` of experiments/cluster/vacc.slurm
 (one task on one node, filled by the module's own worker pool).  Jobs:
@@ -10,6 +12,7 @@ Edit the settings, then run it.  Each job is one `sbatch` of experiments/cluster
     ny_hourly, ny_hourly_winter, tx_hourly, tx_hourly_winter   the four hourly battery production runs
                  (experiments.joint_hours, --cap 1000: every statistic at min(lambda, 1000) and, in _voll columns, at VOLL, from
                  the same solves).  Output tags hourly_cap1000 and hourly_cap1000_winter (winter: --season winter, Dec-Feb).
+    ny_hourly_winterfit, tx_hourly_winterfit   the winter runs again with winter-fitted inputs and the winter load level (tag hourly_cap1000_winterfit; the old winter outputs stay)
     <job>_resume the same with --resume (continues draws.parquet on the cluster).
     tx_inner     Texas inner prices at every price bus (experiments.inner_buses).
 
@@ -27,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 # ----------------------------------------------------------------- settings
 
-JOBS = ["ny_hourly", "ny_hourly_winter", "tx_hourly", "tx_hourly_winter"]  # any of test, tx_inner and the HOURLY jobs with or without _resume
+JOBS = ["ny_hourly_winterfit", "tx_hourly_winterfit"]  # any of test, tx_inner and the HOURLY jobs with or without _resume
 DRY_RUN = False            # True prints the sbatch commands instead of submitting
 PARTITION = "general"
 NODE_CPUS = 40             # cores per node
@@ -53,6 +56,8 @@ INNER_LOCAL_H, INNER_LOCAL_WORKERS = 14.6, 4
 NY_FLAGS = ["--scarcity", "iso"]
 TX_FLAGS = ["--scarcity", "iso", "--fast-start-mw", "6000"]
 TX_FLAGS_WINTER = ["--scarcity", "iso", "--fast-start-mw", "12000"]  # winter calibration, notes/job_queue.md
+FS_WINTERFIT = 10000  # quick-start MW of tx_hourly_winterfit (winter-fitted inputs at the winter load level); see results/fast_start_calibration/summary.md
+TX_FLAGS_WINTERFIT = ["--scarcity", "iso", "--fast-start-mw", str(FS_WINTERFIT)]
 INNER_TAG = "strata_A_ml_inner_tracker_scarcity_iso_fs6000"
 
 # ---------------------------------------------------------------------------
@@ -76,6 +81,7 @@ TX_COMMON = [
     "results/texas2k_buscorr_frac_s1619/pairs.parquet",
     "results/tracker_range/tx/shifts.parquet",
     "results/tracker_range/tx/shifts_12_15.parquet",
+    "results/joint_hours/rho_ercot.parquet",
     f"results/texas2k_nested/{INNER_TAG}/samples.parquet",
 ]
 # inner_buses rebuilds its setup from the cache setup_cache.pkl, so it needs no raw error data.
@@ -100,11 +106,20 @@ NY_COMMON = [
     "results/nyiso_params/variation.parquet",
     "results/tracker_range/ny/shifts.parquet",
     "results/tracker_range/ny/shifts_12_15.parquet",
+    "results/joint_hours/rho_nyiso.parquet",
 ]
 WINTER_EXTRA = ["results/tailfront_fits/zone_fits_winter.parquet", "data/ERCOT_history/wind_solar_cf_winter2025.parquet"]
 TX_WINTER = TX_COMMON + WINTER_EXTRA
+# Winter-fitted inputs (season-specific fits: tracker centre shifts, bus correlation, lag-1 autocorrelation); the all-year fits stay in the common lists.
+BUSCORR_FILES = ("adopted", "nug_grid", "nug_range", "pairs")
+WINTERFIT = lambda tag, ds, key: [f"results/{tag}_buscorr_frac_w1619/{f}.parquet" for f in BUSCORR_FILES] + [
+    f"results/tracker_range/{key}/shifts_winter.parquet", f"results/tracker_range/{key}/shifts_winter_12_15.parquet", f"results/joint_hours/rho_{ds}_winter.parquet"]
 NY_SUMMER = NY_COMMON + ['data/ERCOT_history/prices_2025.parquet', 'results/ny_nested/strata_A_ml_inner_tracker_scarcity_iso/samples.parquet', 'results/tailfront_fits/zone_fits.parquet']
 NY_WINTER = NY_COMMON + ['results/tailfront_fits/zone_fits_winter.parquet']
+SUMMER_FIT = lambda tag, ds, key: [f"results/{tag}_buscorr_frac_s1619/{f}.parquet" for f in BUSCORR_FILES] + [
+    f"results/tracker_range/{key}/shifts.parquet", f"results/tracker_range/{key}/shifts_12_15.parquet", f"results/joint_hours/rho_{ds}.parquet"]  # not read in winter
+NY_WINTERFIT = [f for f in NY_WINTER if f not in SUMMER_FIT('ny', 'nyiso', 'ny')] + WINTERFIT('ny', 'nyiso', 'ny') + ['data/ERCOT_history/prices_2025.parquet']  # prices: charging_hours
+TX_WINTERFIT = [f for f in TX_WINTER if f not in SUMMER_FIT('texas2k', 'ercot', 'tx')] + WINTERFIT('texas2k', 'ercot', 'tx')
 HOURLY = {  # job -> (name, case, flags, season, seed, R, r_mid, input files, output dir, seconds per draw at the cluster's workers)
     "ny_hourly": ("jh-ny-hourly", "ny", NY_FLAGS, "summer", "20262100", "300", "100", NY_SUMMER,
                   "results/joint_hours/ny_is_battery_hourly_cap1000_scarcity_iso", NY_LOCAL_S["summer"] / 2001 * NY_LOCAL_WORKERS / HOURLY_WORKERS * NY_MARGIN / HOURLY_MARGIN),
@@ -114,6 +129,10 @@ HOURLY = {  # job -> (name, case, flags, season, seed, R, r_mid, input files, ou
                   "results/joint_hours/texas2k_is_battery_hourly_cap1000_scarcity_iso_fs6000", HOURLY_S_PER_DRAW),
     "tx_hourly_winter": ("jh-tx-hourly-winter", "texas2k", TX_FLAGS_WINTER, "winter", "20262150", "200", "60", TX_WINTER,
                          "results/joint_hours/texas2k_is_battery_hourly_cap1000_winter_scarcity_iso_fs12000", 80.2),  # winter fs12000 measured on the cluster (cap-1000 run: 81699 s for 1019 draws); the earlier 1.37 x summer guess was 1.7x too fast
+    "ny_hourly_winterfit": ("jh-ny-hourly-winterfit", "ny", NY_FLAGS, "winter", "20262100", "300", "100", NY_WINTERFIT,
+                            f"results/joint_hours/ny_is_battery_hourly_cap1000_winterfit_winter_scarcity_iso", NY_LOCAL_S["winter"] / 2001 * NY_LOCAL_WORKERS / HOURLY_WORKERS * NY_MARGIN / HOURLY_MARGIN),
+    "tx_hourly_winterfit": ("jh-tx-hourly-winterfit", "texas2k", TX_FLAGS_WINTERFIT, "winter", "20262150", "200", "60", TX_WINTERFIT,
+                            f"results/joint_hours/texas2k_is_battery_hourly_cap1000_winterfit_winter_scarcity_iso_fs{FS_WINTERFIT}", 80.2),  # per-draw time of tx_hourly_winter; re-measure if the load level changes it
 }
 INPUTS = {"test": TX_COMMON, "tx_inner": INNER_INPUTS}
 for _j, _v in HOURLY.items():
@@ -141,6 +160,16 @@ def check_inputs(job):
         raise SystemExit(f"{job}: missing input files (rsync them, see experiments/cluster/README.md):\n  " + "\n  ".join(missing))
     mb = sum((ROOT / p).stat().st_size for p in INPUTS[job]) / 1e6
     print(f"{job}: {len(INPUTS[job])} input files present, {mb:.1f} MB")
+
+
+def untracked_inputs(jobs):
+    """Sorted input paths of `jobs` (union of INPUTS) that git does not track; missing files stop with a message on stderr."""
+    paths = sorted({p for job in jobs for p in INPUTS[job]})
+    missing = [p for p in paths if not (ROOT / p).is_file()]
+    if missing:
+        raise SystemExit("missing input files:\n  " + "\n  ".join(missing))
+    out = subprocess.run(["git", "ls-files", "-z", "--", *paths], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    return sorted(set(paths) - set(out.split("\0")))
 
 
 def sbatch(name, module, case, walltime, cpus, args=()):
@@ -172,7 +201,7 @@ def submit(job):
         sbatch(name, "experiments.joint_hours", case, wt, NODE_CPUS,
                [*flags, "--method", "is", "--midday", "--B", str(HOURLY_B), "--R", R, "--r-mid", r_mid, "--alpha", "0.5", "--cap", CAP,
                 "--workers", str(HOURLY_WORKERS), "--seed", seed, *(["--season", "winter"] if season == "winter" else []),
-                "--tag", "hourly_cap1000", *(["--resume", "--chunk", "25"] if resume and case == "texas2k" else ["--resume"] if resume else [])])
+                "--tag", "hourly_cap1000_winterfit" if "winterfit" in job else "hourly_cap1000", *(["--resume", "--chunk", "25"] if resume and case == "texas2k" else ["--resume"] if resume else [])])
     elif job == "tx_inner":
         wt = hours_to_walltime(INNER_LOCAL_H, INNER_LOCAL_WORKERS, INNER_WORKERS)
         print(f"  {INNER_WORKERS} workers, walltime {wt}")
@@ -183,6 +212,9 @@ def submit(job):
 
 
 def main():
+    if "--list-inputs" in sys.argv:
+        print("\n".join(untracked_inputs([a for a in sys.argv[1:] if a != "--list-inputs"])))
+        return
     (ROOT / "results" / "slurm").mkdir(parents=True, exist_ok=True)
     global DRY_RUN
     DRY_RUN = DRY_RUN or "--dry-run" in sys.argv

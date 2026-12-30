@@ -133,3 +133,29 @@ def test_within_sd_hand_and_is():
     w = (np.exp(-y ** 2 / 2) / np.sqrt(2 * np.pi)) / (np.exp(-y ** 2 / 8) / np.sqrt(8 * np.pi))
     sd, se = ej.within_sd(y, w)
     assert abs(sd - 1.0) < 4 * se + 0.02
+
+
+def test_between_sd_removes_noise():
+    x = np.array([0., 2., 4.])  # var 4
+    assert np.isclose(jh.between_sd(x, np.full(3, 1.0)), np.sqrt(3))
+    assert jh.between_sd(x, np.full(3, 5.0)) == 0.0
+
+
+def test_hold_commit_evpi_by_hand():
+    V = np.array([0., 10.])  # Vbar 5
+    out = jh.hold_commit_evpi(V, np.array([5., 0., 20.]))
+    assert np.allclose(out, [(5 + 10) / 2 - 5, 5 - 5, 0.0])
+
+
+def test_pair_evpi_and_fitted_loss():
+    ps = np.array([[4., 0, 0, 0, 0, 0], [0., 4, 0, 0, 0, 0]])  # avg best = 2, per-draw best = 4
+    assert np.isclose(jh.pair_evpi(ps), (4 - 2) / 2)
+    ps0 = np.array([0., 0, 0, 0, 0, 1.])  # fitted pair 5
+    loss, ia, i0 = jh.fitted_pair_loss(ps, ps0)
+    assert (ia, i0) == (0, 5) and np.allclose(loss, [2., 0.])
+
+
+def test_risk_split_ratio():
+    r = jh.risk_split_ratio(10., 5., np.array([4, 1]), 1.0)  # a = 25 and 100
+    assert np.allclose(r, [0.5, 0.8])
+    assert np.isclose(jh.risk_split_ratio(10., 5., 4, 2.0), 50 / 75)
