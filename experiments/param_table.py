@@ -4,6 +4,7 @@ Errors are raw ISO forecast errors (actual minus the ISO's day-ahead forecast, M
 s = 1 (sd units) as the base and the tracking Deltas as perturbations; the levels here are descriptive only. Writes:
   cells.parquet          season x 4-h block x zone values of the latest season-year (params.py), with se;
   tracked.parquet        the trackers' latest per-zone estimates (bias, spread: daily; 1/nu, g: one-step year);
+  uncertainty.parquet    the Deltas production reads (NY_CHOICE estimators for every dataset); see uncertainty()
   tracking.parquet       tracking uncertainty: Delta (sd over the test years of tracker prediction minus the later
                          fitted value), its se, the between-zone correlation r of the errors, estimator, source;
   inv_nu.parquet         the three 1/nu change sizes in use (tracking, one-year step, case118_is_prod hardcoded);
@@ -89,9 +90,10 @@ def bias_hour(name, est):
     return float(z), float(se[0]), float(t), float(se[1])
 
 
-def tracking(name, c):
-    """(rows,) tracking uncertainty: parameter | level | Delta | se | r | r_se | estimator | pick | target | source."""
-    ch, med = CHOICE[name], c.groupby("parameter").value.median()
+def tracking(name, c, choice=None):
+    """(rows,) tracking uncertainty: parameter | level | Delta | se | r | r_se | estimator | pick | target | source.
+    choice: estimator picks per quantity (default CHOICE[name])."""
+    ch, med = choice or CHOICE[name], c.groupby("parameter").value.median()
     d = ROOT / "results"
     rows = []
     est, pick = ch["bias_hour"]
@@ -139,6 +141,40 @@ def inv_nu_candidates(name, t):
         columns=["what", "delta", "se", "upper", "separable", "source"])
 
 
+def uncertainty(name, c, bp):
+    """(rows,) the file the production runs read (grid_cases.reference_changes, tracker_range, cluster inputs):
+    parameter | typical | delta | se | r | r_se | source. Tracking Deltas with NY_CHOICE for every dataset, the one set of
+    tracker half-lives the paper states for both grids; bias row = region total; plus the inv_nu_k step and kappa, ell."""
+    ch = {k: (v, "NYISO's choice") for k, v in NY_CHOICE.items()}
+    t = tracking(name, c, ch).set_index("parameter")
+    nu = inv_nu_candidates(name, t.reset_index()).iloc[1]
+    ds = f"{name}_"
+    def row(par, key, lev, src):
+        r = t.loc[key]
+        return (par, lev, r.delta, r.se, r.r, r.r_se, src)
+    b = "b, region total (hour's sd units)"
+    k = bp[bp.param == "kappa"].iloc[0]
+    ell = bp[bp.param.str.startswith("ell")]
+    bz = BUSCORR[name] + "_buscorr_pooled"
+    rows = [row("b", b, t.level[b], f"{ds}bias_hour {t.estimator[b]}, total; r: shared via C"),
+            row("log_s", "log_s, zones pooled", t.level["log_s, zones pooled"],
+                f"{ds}spread_tracking hour_pooled {t.estimator['log_s, zones pooled']}"),
+            row("rho (Fisher z)", "rho, Fisher z (level as z)", t.level["rho, correlation units (level as rho)"],
+                f"{ds}spread_tracking rho_delta {t.estimator['rho, Fisher z (level as z)']}"),
+            row("inv_nu", "1/nu, zones pooled", t.level["1/nu, zones pooled"],
+                f"{ds}shape_tracking {t.estimator['1/nu, zones pooled']} (target ii)"),
+            row("g", "JF g, zones pooled (level: whole record)", t.level["JF g, zones pooled (level: whole record)"],
+                f"{ds}shape_tracking {t.estimator['JF g, zones pooled (level: whole record)']} (target ii)"),
+            ("inv_nu_k (one-year step, not tracking)", float(
+                c[c.parameter == "inv_nu_k"].value.median()), nu.delta, nu.se, np.nan, np.nan,
+             f"{ds}params step_sizes season pooled"),
+            ("skew (moment)", t.level["moment skew"], np.nan, np.nan, np.nan, np.nan, "no tracking result"),
+            ("kappa", k.value, k.se_jk, np.nan, np.nan, np.nan, f"{bz} jackknife se"),
+            ("ell (km)", ell.value.median(), ell.se_ls.median(), np.nan, np.nan, np.nan,
+             f"{bz} median se_ls (no jackknife se for ell)")]
+    return pd.DataFrame(rows, columns=["parameter", "typical", "delta", "se", "r", "r_se", "source"])
+
+
 def fmt(x, d=3):
     """Short number: integers for |x| >= 100, 1 decimal for |x| >= 10, else d decimals; blank for NaN."""
     return ("" if not np.isfinite(x) else f"{x:.0f}" if abs(x) >= 100 else f"{x:.1f}" if abs(x) >= 10
@@ -163,7 +199,8 @@ def main(name):
                "inv_nu_k step": nu.delta.iloc[1]}
         for k, v in NY_FROZEN.items():
             assert abs(got[k] - v) < 1e-3, (k, got[k], v)
-    for df, f in [(c, "cells"), (tr, "tracked"), (t, "tracking"), (nu, "inv_nu"), (bp, "buscorr"),
+    u = uncertainty(name, c, bp)
+    for df, f in [(u, "uncertainty"), (c, "cells"), (tr, "tracked"), (t, "tracking"), (nu, "inv_nu"), (bp, "buscorr"),
                   (pairs, "buscorr_pairs")]:
         df.to_parquet(out / f"{f}.parquet", index=False)
 
@@ -208,6 +245,9 @@ def main(name):
           "- ell has no jackknife se (only se_ls).",
           "- Daily bias and spread trackers (tracked.parquet) give per-zone latest values in the month's trailing-sd "
           "units, not per cell."]
+    L += ["", "Production runs (grid_cases.reference_changes, tracker_range, cluster inputs) read uncertainty.parquet, not "
+          "tracking.parquet: the same Deltas with NY_CHOICE estimators for both grids (the paper states one set of "
+          "tracker half-lives for NY and TX; bias comes from tracking.parquet)."]
     (out / "summary.md").write_text("\n".join(L) + "\n")
     print("\n".join(L))
 

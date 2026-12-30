@@ -9,11 +9,14 @@ Rerun this after every regeneration of the is_prod summary.md (grid_cases.is_mai
 Run:  uv run python experiments/is_ratio.py --case ny texas2k   (appends/replaces the section in summary.md)
 """
 import argparse
+import json
 import re
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+
+from lmpsens import inner_is as iis
 
 ROOT = Path(__file__).resolve().parents[1]
 SECTION = "## Variance ratio, IS vs plain (equal solves)"
@@ -54,13 +57,31 @@ def variance_ratio_self(zi, B=1000, seed=SEED, chunk=50):
     return float(ratio(zi)), float(rb.std(ddof=1))
 
 
+def stage2_values(d, run="IS skewt"):
+    """(n2,) z = w2 1(shed > 1e-6 MW) of the stage 2 rows of `run` in the zone run directory d, w2 = p / q(omega2): the
+    weight of iid draws from the stage 2 mixture alone (the stored log_w is p / q(omega_bar) of all samples, unbiased only
+    over all n, biased on a stage subset). Uses the log_w2 column if present, else rebuilds it from the logq_* columns and
+    omega2 from d / meta.json (exact) or, for older runs, the 3 decimal table of summary.md (rounded, omega2 renormalised)."""
+    s = pd.read_parquet(d / "samples.parquet")
+    x = s[(s.run == run) & (s.stage == 2)]
+    f = x.shed_mw.to_numpy() > 1e-6
+    if "log_w2" in x and x.log_w2.notna().all():
+        return np.exp(x.log_w2.to_numpy()) * f
+    lq = x[[c for c in x.columns if c.startswith("logq_")]].to_numpy()
+    if (d / "meta.json").exists():
+        om = np.array(json.loads((d / "meta.json").read_text())[run]["omega2"])
+    else:
+        rows = re.findall(r"^\| (?:prod|common|zone [A-Z]+) \|[^|]*\|[^|]*\| [\d.]+ \| ([\d.]+) \| [\d.]+ \|", (d / "summary.md").read_text(), re.M)
+        om = np.array([float(r) for r in rows])
+        om /= om.sum()
+    return np.exp(iis.mix_log_w(lq, om)) * f
+
+
 def zone_ratio_section(d, run="IS skewt"):
     """Markdown for a results/<case>_is_zone[/<tag>] run without plain samples: stage 2 IS values z = w 1(shed) of `run`
     (equal-weight iid draws of the final mixture), ratio p (1 - p) / var(z) per sampling solve, and per total solve (the
     summary's 'Total solves T' of `run` counts pilot, prod scans and zone scans)."""
-    s = pd.read_parquet(d / "samples.parquet", columns=["run", "stage", "log_w", "shed_mw"])
-    x = s[(s.run == run) & (s.stage == 2)]
-    zi = np.exp(x.log_w.to_numpy()) * (x.shed_mw.to_numpy() > 1e-6)
+    zi = stage2_values(d, run)
     r, se = variance_ratio_self(zi)
     text = (d / "summary.md").read_text()
     tot = int(re.search(rf"{run}: P\(shed\).*?Total solves (\d+)", text, re.S).group(1))

@@ -8,7 +8,6 @@ import re
 import numpy as np, pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.colors
-import scipy.stats
 from figures import plots
 from figures.style import new_fig, paper_fonts
 from experiments.pjm5_models import STD_FRAC
@@ -551,70 +550,17 @@ def draft_map():
     save(fig, "draft_map")
 
 
-def draft_B_vs_sd():
-    et = pd.concat([nested_cases(c) for c in CASES])
-    et = et[et.B.notna() & (et.B > 0)]
-    fig, ax = new_fig(figsize=(3.6, 3.4), layout="constrained")
-    plots.identity_scatter(ax, et.nested_sd.to_numpy(), et.B.to_numpy(), xerr=et.nested_sd_se.to_numpy(), yerr=et.B_se.to_numpy(),
-                           colors=et.type.map(TYPE_COLOR).tolist(), markers=et.type.map(TYPE_MARK).tolist(),
-                           filled=(et.grid == "NY").tolist())
-    h = [plt.Line2D([], [], marker=TYPE_MARK[t], color=TYPE_COLOR[t], ls="", ms=4) for _, t in TYPES]
-    h += [plt.Line2D([], [], marker="o", color=INK, ls="", ms=4), plt.Line2D([], [], marker="o", color=INK, mfc="white", ls="", ms=4),
-          plt.Line2D([], [], color=INK2, ls="--", lw=0.7)]
-    ax.legend(h, [n for n, _ in TYPES] + ["NY", "TX", "B = nested sd"], frameon=False, fontsize=6.2, ncol=2,
-              loc="upper center", bbox_to_anchor=(0.5, -0.2))
-    ax.set(xlabel="nested sd (±1 se; $/MWh or probability)", ylabel="local B (±1 se; same units)")
-    save(fig, "draft_B_vs_sd")
-    # validation against the 12-14 screening check
-    r = et.copy()
-    print("B vs nested sd: %d cases, B < sd in %d" % (len(r), (r.B < r.nested_sd).sum()))
-    for t in ["E", "E+", "P", "T", "Ps"]:
-        g = r[r.type == t]
-        print("  %s: n=%d, Spearman(B, sd) = %.2f, B<sd in %d" % (t, len(g), scipy.stats.spearmanr(g.B, g.nested_sd)[0], (g.B < g.nested_sd).sum()))
-    print("  B>=sd cases:", r[r.B >= r.nested_sd][["grid", "q"]].values.tolist())
-    for c in CASES:
-        e = nested_cases(c); print(c, "q05/q95 vs summary check (first rows):", e[["q", "q05", "q95", "wmean", "nested_mean"]].head(3).round(3).values.tolist(),
-                                   "min q05/Q0 = %.3g" % (e.q05 / e.Q0).min())
-
-
-def draft_B_over_sd():
-    fig, axs = new_fig(1, 2, figsize=(7.0, 3.0), sharey=True, layout="constrained")
-    for ax, case in zip(axs, CASES):
-        et = nested_cases(case)
-        et = et[et.B.notna()]
-        x, gl, tl, rows, k = [], [], [], [], 0
-        for name, t in TYPES:
-            for _, row in et[et.type == t].iterrows():
-                x.append(k); gl.append(name); tl.append(row.bus); rows.append(row); k += 1
-            k += 1
-        r = pd.DataFrame(rows); x = np.array(x)
-        ratio = (r.B / r.nested_sd).to_numpy()
-        se = ratio * np.sqrt((r.B_se / r.B) ** 2 + (r.nested_sd_se / r.nested_sd) ** 2).to_numpy()  # delta method, B and sd independent
-        ax.axhline(1, color=INK2, lw=0.7, ls="--", zorder=1)
-        for t in TYPE_COLOR:
-            m = (r.type == t).to_numpy()
-            ax.errorbar(x[m], ratio[m], yerr=se[m], fmt=TYPE_MARK[t], color=TYPE_COLOR[t], ms=4, lw=0.8, capsize=1.5, zorder=3)
-        plots.grouped_ticks(ax, x, gl, tl)
-        ax.set_title(case, fontsize=8); ax.set_xlim(-0.8, k - 0.2)
-        print(case, "B/sd range %.2f to %.2f" % (ratio.min(), ratio.max()))
-    axs[0].set_ylabel("local B / nested sd"); axs[0].set_ylim(0, None)
-    h = [plt.Line2D([], [], marker=TYPE_MARK[t], color=TYPE_COLOR[t], ls="", ms=4) for _, t in TYPES]
-    h.append(plt.Line2D([], [], color=INK2, ls="--", lw=0.7))
-    fig.legend(h, [n for n, _ in TYPES] + ["B = nested sd"], loc="outside lower center", ncol=6, frameon=False, fontsize=7)
-    save(fig, "draft_B_over_sd")
-
-
 PAPER_FIGS = ["regions", "years", "budget2", "battery2", "reversal", "intervals", "family"]
 FIGS = {"regions": draft_regions, "years": draft_years, "floor": draft_floor, "nstar": nstar_table,
         "budget2": draft_budget2, "battery2": draft_battery2, "reversal": draft_reversal,
-        "intervals": draft_intervals, "exceed": draft_exceed, "family": draft_family, "map": draft_map, "bvssd": draft_B_vs_sd, "bratio": draft_B_over_sd}
+        "intervals": draft_intervals, "exceed": draft_exceed, "family": draft_family, "map": draft_map}
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--png", action="store_true")
     ap.add_argument("--only", nargs="*", choices=list(FIGS))
     a = ap.parse_args(); PNG = a.png
-    for k in a.only or [f for f in FIGS if f != "bvssd"]:
+    for k in a.only or [f for f in FIGS]:
         FIGS[k]()
     PAPER = True
     for k in a.only or PAPER_FIGS:

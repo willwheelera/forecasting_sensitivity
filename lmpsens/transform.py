@@ -13,16 +13,18 @@ Z90 = stats.norm.isf(0.05)  # 1.645: the 5-95% interval
 
 
 def log_interval(Q0, B, floor=0.0, z=Z90):
-    """(m,) values Q0 > floor, (m,) delta-method sds B -> (lo, hi) (m,) each: floor + (Q0 - floor) exp(-+ z B / (Q0 - floor)).
-    The sd of log(Q - floor) is B / (Q0 - floor); exact for Q = floor + exp(theta), theta normal."""
+    """(m,) values Q0 > floor, (m,) local sensitivities B -> (lo, hi) (m,) each: floor + (Q0 - floor) exp(-+ z B / (Q0 - floor)).
+    B is a heuristic linearised spread of Q, not an sd of anything; B / (Q0 - floor) is the same spread
+    expressed on the log(Q - floor) scale, which keeps the interval above the floor."""
     Q0, B = np.asarray(Q0, float), np.asarray(B, float)
     w = z * B / (Q0 - floor)
     return floor + (Q0 - floor) * np.exp(-w), floor + (Q0 - floor) * np.exp(w)
 
 
 def logit_interval(p0, B, z=Z90):
-    """(m,) probabilities 0 < p0 < 1, (m,) delta-method sds B -> (lo, hi) (m,) each: expit(logit(p0) -+ z B / (p0 (1 - p0))).
-    The sd of logit(p) is B / (p0 (1 - p0)); exact for p = expit(theta), theta normal."""
+    """(m,) probabilities 0 < p0 < 1, (m,) local sensitivities B -> (lo, hi) (m,) each: expit(logit(p0) -+ z B / (p0 (1 - p0))).
+    B is a heuristic linearised spread of p, not an sd of anything; B / (p0 (1 - p0)) is the same spread
+    on the logit scale, which keeps the interval inside (0, 1)."""
     p0, B = np.asarray(p0, float), np.asarray(B, float)
     t, w = np.log(p0 / (1 - p0)), z * B / (p0 * (1 - p0))
     return stats.logistic.cdf(t - w), stats.logistic.cdf(t + w)

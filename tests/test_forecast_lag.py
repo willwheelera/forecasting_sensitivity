@@ -96,3 +96,21 @@ def test_build_grid_synthetic(monkeypatch):
     np.testing.assert_allclose(g["x"][1], [3.0, 4.0, 5.0])
     ok = np.isfinite(g["x"])
     np.testing.assert_allclose(g["r"][ok], ((g["x"] - g["b"] * g["sd0"]) / g["sd0"])[ok])
+
+
+def test_season_lag_table_matches_manual():
+    """Per-season lag-1 correlation of a random series equals np.corrcoef on the target hours of that season; per-year dict paired difference is exact."""
+    import pandas as pd
+    rng = np.random.default_rng(0)
+    idx = pd.date_range("2010-03-01", "2013-02-28 23:00", freq="h")
+    r = rng.normal(size=(len(idx), 1))
+    year = (idx.year - (idx.month < 3)).to_numpy().astype(float)[:, None]
+    t, per = fl.season_lag_table(r, year, idx, [1])
+    m = np.isin(idx.month, [6, 7, 8])[1:]
+    want = np.corrcoef(r[1:, 0][m], r[:-1, 0][m])[0, 1]
+    got = t[(t.season == "summer") & (t.lag_h == 1)]["corr"].iloc[0]
+    assert abs(got - want) < 1e-12
+    tw, _ = fl.season_lag_table(r, year, idx, [1], within=True)
+    assert np.all(np.abs(tw["corr"]) < 0.05)   # iid noise: no correlation
+    d, se = fl.paired_diff({1: 0.5, 2: 0.3}, {1: 0.1, 2: 0.3})
+    assert abs(d - 0.2) < 1e-12 and abs(se - 0.2) < 1e-12

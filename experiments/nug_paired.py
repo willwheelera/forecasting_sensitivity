@@ -9,6 +9,7 @@ Units: lambda $/MWh, P dimensionless, errors MW. Seed: CASES[case]["seed"] + SEE
 """
 
 import argparse
+import shutil
 import time
 
 import numpy as np
@@ -55,6 +56,20 @@ def paired_table(F, pairs=PAIRS):
     return F.mean(1), rows
 
 
+def save_part(d, j, part, st):
+    """Batch j of nug_paired.main (lmp, shed, up, dn arrays, solver stats st: t (chunks,), lp, resolves, basis, t_warm, lines) as d/part_<j>.npz, written atomically."""
+    d.mkdir(parents=True, exist_ok=True)
+    tmp = d / f"part_{j:04d}.tmp.npz"
+    np.savez(tmp, lmp=part[0], shed=part[1], up=part[2], dn=part[3], t=np.asarray(st["t"]), **{k_: st[k_] for k_ in ("lp", "resolves", "basis", "t_warm", "lines")})
+    tmp.replace(d / f"part_{j:04d}.npz")
+
+
+def load_part(d, j):
+    """Inverse of save_part: (part tuple, st dict)."""
+    with np.load(d / f"part_{j:04d}.npz") as f:
+        return (f["lmp"], f["shed"], f["up"], f["dn"]), dict(t=f["t"], **{k_: f[k_].item() for k_ in ("lp", "resolves", "basis", "t_warm", "lines")})
+
+
 def main(args):
     global NUGS
     CASE = args.case
@@ -74,26 +89,35 @@ def main(args):
     if pool is None:
         opool._W.update(net=net, face=DualFace(net), pd=c.pd, mon=mon, init=None)
     t0 = time.perf_counter()
-    parts = []  # per batch: lmp (A, m, L), shed (A, m), up, dn (A, m); x and z are dropped after each batch
+    parts, n_resumed = [], 0  # per batch: lmp (A, m, L), shed (A, m), up, dn (A, m); x and z are dropped after each batch
+    gc.check_resume_meta(out / "parts", dict(case=CASE, seed=seed, n=n, batch=args.batch, nugs=list(NUGS)), args.resume)
     sts_all = dict(t=[], lp=0, resolves=0, lines=0, basis=0, t_warm=0.0)
     try:
         for j, (lo, m_b) in enumerate(batches(n, args.batch)):
-            z = batch_normals(seed, j, m_b, len(ms[0]["sd"]))
-            X = np.concatenate([arm_errors(z, m) for m in ms])
-            del z
-            lmp, shed, st, lb = opool.solve_chunks(pool, (X[i:i + opool.PLAIN_CHUNK] for i in range(0, len(X), opool.PLAIN_CHUNK)),
-                                                ms[0]["loaded"], cols, cols[0])
-            del X
-            parts.append((lmp.reshape(len(NUGS), m_b, -1), shed.reshape(len(NUGS), m_b), lb["up"].reshape(len(NUGS), m_b),
-                          lb["dn"].reshape(len(NUGS), m_b)))
+            if args.resume and (out / "parts" / f"part_{j:04d}.npz").exists():  # saved by the killed run (batch j depends on seed and j only)
+                part, st = load_part(out / "parts", j)
+                n_resumed += 1
+            else:
+                z = batch_normals(seed, j, m_b, len(ms[0]["sd"]))
+                X = np.concatenate([arm_errors(z, m) for m in ms])
+                del z
+                lmp, shed, st, lb = opool.solve_chunks(pool, (X[i:i + opool.PLAIN_CHUNK] for i in range(0, len(X), opool.PLAIN_CHUNK)),
+                                                    ms[0]["loaded"], cols, cols[0])
+                del X
+                part = (lmp.reshape(len(NUGS), m_b, -1), shed.reshape(len(NUGS), m_b), lb["up"].reshape(len(NUGS), m_b), lb["dn"].reshape(len(NUGS), m_b))
+                save_part(out / "parts", j, part, st)
+            parts.append(part)
             sts_all["t"].extend(st["t"])
             for k_ in ("lp", "resolves", "basis", "t_warm"):
                 sts_all[k_] += st[k_]
             sts_all["lines"] = max(sts_all["lines"], st["lines"])
+            el, nd = time.perf_counter() - t0, len(parts) - n_resumed
+            print(f"batch {len(parts)}/{len(batches(n, args.batch))}: {len(NUGS) * (lo + m_b)} solves, {el:.0f} s, ETA {el * (len(batches(n, args.batch)) - len(parts)) / max(nd, 1):.0f} s", flush=True)
     finally:
         if pool is not None:
             pool.terminate()
     wall = time.perf_counter() - t0
+    shutil.rmtree(out / "parts", ignore_errors=True)
     sts_all["t"] = np.array(sts_all["t"])
     sts = opool.solve_times(sts_all, len(NUGS) * n)
     lmp, shed, up, dn = (np.concatenate([p_[i] for p_ in parts], axis=1) for i in range(4))
@@ -142,4 +166,5 @@ if __name__ == "__main__":
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--nugs", default="", help="comma list of 3 nug arms (default NUGS); e.g. the nug_cfg range ends and nug0")
     ap.add_argument("--tag", default="", help="suffix for the output dir")
+    ap.add_argument("--resume", action="store_true", help="reuse the batches of results/.../parts/ left by a killed run (same seed, n and batch)")
     main(ap.parse_args())

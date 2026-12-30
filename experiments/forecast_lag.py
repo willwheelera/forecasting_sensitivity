@@ -79,6 +79,44 @@ def corr_by_year(a, b, year):
     return c(ok), {y: c(ok & (year == y)) for y in np.unique(year[np.isfinite(year)]) if y >= FIRST}
 
 
+def season_lag_table(r, year, index, lags, hours=None, within=False):
+    """Lag correlation corr(r_t, r_{t-k}) per meteorological season of the target hour t (winter Dec-Feb, spring Mar-May, summer Jun-Aug, autumn Sep-Nov),
+    pooled over zones and test years, with the per-year values. r, year (T, Z) on the hourly grid `index` (T,); hours: local hours of day of t kept (None = all).
+    within=False: r as is, so a season-year's level shift of r (the Y-1 parameters do not track it) is part of the correlation.
+    within=True: r minus its mean over the (season-year, season, hour of day, zone) cell, and both r_t and r_{t-k} must lie in the same season of the
+    same season-year, i.e. the correlation of two errors of one season whose parameters are fixed (as experiments.daylag_corr).
+    Returns (table with columns season, hours, within, lag_h, corr, corr_year_mean, se_years, n_years, n_pairs; dict (season, hours, lag, within) -> {year: corr}).
+    corr = pooled over years; corr_year_mean = mean of the per-year correlations; se_years = sd of those / sqrt(n years)."""
+    from experiments.period import SEASONS, season_of
+    sea = season_of(index)
+    hr = np.ones(len(index), bool) if hours is None else np.isin(index.hour.to_numpy(), hours)
+    label = "all" if hours is None else f"{min(hours)}-{max(hours)}"
+    rr = r
+    if within:
+        keys = [pd.Series(year[:, 0]), pd.Series(sea), pd.Series(index.hour.to_numpy())]
+        rr = r - pd.DataFrame(r).groupby(keys).transform("mean").to_numpy()
+    rows, per_year = [], {}
+    for sname in SEASONS:
+        m = ((sea == sname) & hr)[:, None]
+        for k in lags:
+            a, b = lag_pairs(rr, k)
+            ok = m[k:]
+            if within:
+                ok = ok & (sea[:-k] == sname)[:, None] & (year[k:] == year[:-k])
+            a = np.where(ok, a, np.nan)   # the season and hour cell select the target t; r_{t-k} may lie in any season unless within
+            pooled, per = corr_by_year(a, b, year[k:])
+            v = np.array(list(per.values()))
+            per_year[(sname, label, k, within)] = per
+            rows.append((sname, label, within, k, pooled, v.mean(), v.std(ddof=1) / np.sqrt(len(v)), len(v), int((np.isfinite(a) & np.isfinite(b)).sum())))
+    return pd.DataFrame(rows, columns=["season", "hours", "within", "lag_h", "corr", "corr_year_mean", "se_years", "n_years", "n_pairs"]), per_year
+
+
+def paired_diff(per_a, per_b):
+    """Mean and se (sd / sqrt(n years)) of the per-year differences per_a - per_b (dicts year -> corr), paired by year."""
+    d = np.array([per_a[y] - per_b[y] for y in per_a if y in per_b])
+    return d.mean(), d.std(ddof=1) / np.sqrt(len(d))
+
+
 def pacf(rho):
     """Partial autocorrelations (K,) at lags 1..K from autocorrelations rho (K,) at lags 1..K, Durbin-Levinson."""
     K = len(rho)
@@ -190,6 +228,28 @@ def main(zones, years, gas_path):
     lc.to_parquet(OUT / "lag_corr.parquet")
     pick = lc[lc.lag_h.isin([1, 2, 3, 6, 12, 18, 24, 36, 48, 72, 96, 120, 144, 168])]
     md.append("## 1. Lag correlation corr(r_t, r_(t-k)); pacf from Durbin-Levinson on the pooled acf, k <= 48\n\n" + pick.round(3).to_markdown(index=False) + "\n")
+    # 1b. by season (pooled rows above unchanged); hours 16-19 = the battery runs' hour cell
+    parts, py = [], {}
+    for w in (False, True):
+        for h, lags in ((None, [1, 24, 48, 168]), ([16, 17, 18, 19], [24, 48])):
+            t_, p_ = season_lag_table(r, g["year"], g["index"], lags, hours=h, within=w)
+            parts.append(t_)
+            py.update(p_)
+    st = pd.concat(parts, ignore_index=True)
+    st.to_parquet(OUT / "lag_corr_season.parquet")
+    dl = []
+    for w in (False, True):
+        for h in ("all", "16-19"):
+            for k in (24, 48):
+                dd, se = paired_diff(py[("summer", h, k, w)], py[("winter", h, k, w)])
+                dl.append((w, h, k, dd, se, dd / se))
+    dl = pd.DataFrame(dl, columns=["within", "hours", "lag_h", "summer_minus_winter_yearmean", "se_paired_years", "diff_in_se"])
+    md.append("## 1b. Lag correlation by season of the target hour t (winter Dec-Feb, spring Mar-May, summer Jun-Aug, autumn Sep-Nov), pooled over test years "
+              "and zones; corr = pooled pairs, corr_year_mean = mean of the per-year correlations, se = sd of those over season-years / sqrt(n years); hours = local hour of day of t "
+              "('all' or 16-19, the battery runs' cell). within = False: r as in section 1 (a season-year's level shift of r counts as correlation); within = True: r minus its "
+              "(season-year, season, hour, zone) mean and both errors in the same season of the same season-year, the day-to-day correlation for fixed season parameters\n\n"
+              + st.round(3).to_markdown(index=False) + "\n\nSummer minus winter, mean over years of the per-year differences (paired by year, so it is the difference of the corr_year_mean values, not of corr)\n\n" + dl.round(3).to_markdown(index=False) + "\n")
+    print(st[(st.lag_h == 24) & st.season.isin(['summer', 'winter'])].round(3).to_string()); print(dl.round(3).to_string())
     # 2. EWMA correlations
     rec = []
     for k in LAGS_CORR:

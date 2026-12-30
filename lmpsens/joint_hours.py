@@ -3,8 +3,8 @@
 Normal scores follow an AR(1) across hours, Z_{h+1} = rho Z_h + sqrt(1 - rho^2) eps_h with eps_h ~ N(0, R) (the within-hour
 bus correlation), so every hour has Z_h ~ N(0, R) and Corr(Z_h, Z_{h+l}) = rho^l per bus. Each hour then goes through the
 same copula marginal map as the single-hour sampler (lmpsens.copula.copula_sample): x = b sd + sd (loc + s scale (T(z) - m)/st).
-Errors are raw ISO day-ahead forecast errors (actual - forecast), MW. All hours share the zone marginals of the summer
-16-19 cell (there are no per-hour fits), and one theta for the whole block.
+Errors are raw ISO day-ahead forecast errors (actual - forecast), MW. All hours share the zone marginals of the season's
+16-19 cell (summer or winter; there are no per-hour fits), and one theta for the whole block.
 """
 import numpy as np
 
@@ -116,8 +116,8 @@ def coupled_latent(rng, z, coupling=0.8):
 
 
 def pair_sums(lam):
-    """lam (n, 4) prices of hours 16-19 -> (n, 6) price sum of each pair of PAIRS."""
-    return lam[:, PAIRS].sum(2)
+    """lam (..., 4) prices of hours 16-19 -> (..., 6) price sum of each pair of PAIRS."""
+    return lam[..., PAIRS].sum(-1)
 
 
 def duration_net(lam_e, lam_m, c0, d, eff=0.85, tol=1e-6):
@@ -139,14 +139,50 @@ def between_sd(x, se):
 
 
 def hold_commit_evpi(V, K):
-    """EVPI of knowing theta in hold-or-commit: mean_draws max(V, K) - max(mean V, K). V (n,) hold values, K (q,) payments -> (q,)."""
-    return np.maximum(V[:, None], K[None]).mean(0) - np.maximum(V.mean(), K)
+    """EVPI of knowing theta in hold-or-commit: mean_draws max(V, K) - max(mean V, K). V (..., n) hold values, K (q,) payments, or
+    (..., q) with the leading axes of V (e.g. the mean of each replicate) -> (..., q)."""
+    K = np.asarray(K, float)
+    return np.maximum(V[..., :, None], K[..., None, :]).mean(-2) - np.maximum(V.mean(-1)[..., None], K)
 
 
 def pair_evpi(ps):
-    """Mean over draws of the draw's best pair value minus the value of the pair best on average. ps (n, 6) pair price sums
-    (pair value = sum / 2) -> scalar."""
-    return (ps.max(1).mean() - ps.mean(0).max()) / 2
+    """Mean over draws of the draw's best pair value minus the value of the pair best on average. ps (..., n, 6) pair price sums
+    (pair value = sum / 2) -> (...) (a scalar for (n, 6))."""
+    return (ps.max(-1).mean(-1) - ps.mean(-2).max(-1)) / 2
+
+
+def noisy_curve(fn, x, se, z, lams):
+    """Mean over noise replicates of fn at data with extra noise: fn(x + sqrt(lam) se z_b) for lam in lams, b = 1..B. x, se (n, d) per-draw
+    estimates and their inner sampling se, z (B, n, d) fixed standard normals (the d columns independent unless the caller correlates z),
+    lams (L,) multiples of the inner variance (lam = 0 is the data itself). fn maps (..., n, d) -> (...) or (..., q) and must accept leading
+    axes. Returns (L,) or (L, q)."""
+    lams = np.asarray(lams, float)
+    out = []
+    for lam in lams:  # L is 4; the replicates are in the leading axis of fn
+        out.append(fn(x) if lam == 0 else fn(x[None] + np.sqrt(lam) * se[None] * z).mean(0))
+    return np.array(out)
+
+
+def simex_extrapolate(lams, curve, deg, at=-1.0):
+    """Polynomial of degree deg fitted by least squares to curve (L, ...) over lams (L,), evaluated at `at` (lam = -1: zero noise when the
+    data carry one unit of inner variance). Returns (...)."""
+    lams = np.asarray(lams, float)
+    coef = np.linalg.lstsq(lams[:, None] ** np.arange(deg + 1), curve.reshape(len(lams), -1), rcond=None)[0]
+    return ((at ** np.arange(deg + 1)) @ coef).reshape(curve.shape[1:])
+
+
+def simex_evpi(fn, x, se, z, lams=(0, 1, 2, 3)):
+    """Noise-corrected EVPI by extrapolation (SIMEX). The EVPI of per-draw estimates x (n, d) with inner sampling se (n, d) is biased up
+    (the max of noisy values). Recompute it with extra independent noise of variance lam se^2 (total variance (1 + lam) se^2), lam in
+    lams, fit a line and a quadratic in lam, and evaluate at lam = -1 (no noise). fn as in noisy_curve. Returns raw (lam = 0), linear and
+    quadratic corrected values, each (...) or (q,)."""
+    c = noisy_curve(fn, x, se, z, lams)
+    return c[0], simex_extrapolate(lams, c, 1), simex_extrapolate(lams, c, 2)
+
+
+def hour_noise(rng, B, n, d, r=0.0):
+    """Standard normals (B, n, d) whose d columns have correlation r (equicorrelated): sqrt(r) shared + sqrt(1 - r) own."""
+    return np.sqrt(r) * rng.standard_normal((B, n, 1)) + np.sqrt(1 - r) * rng.standard_normal((B, n, d))
 
 
 def fitted_pair_loss(ps, ps0):

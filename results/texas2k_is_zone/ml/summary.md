@@ -54,6 +54,6 @@ Reproducibility: with more than one worker the monitored line set (hence the Gur
 
 ## Variance ratio, IS vs plain (equal solves; plain variance p(1 - p) with p from the IS run)
 
-IS skewt: P(shed) = 0.0192 ± 9.4e-05 from N = 90000 stage 2 IS samples. Per-sample variance ratio p(1 - p) / var(w 1(shed)) = 23.6 ± 0.1 (bootstrap B = 1000, seed 20262201).
+IS skewt: P(shed) = 0.0182 ± 8.9e-05 from N = 90000 stage 2 IS samples. Per-sample variance ratio p(1 - p) / var(w 1(shed)) = 25.0 ± 0.1 (bootstrap B = 1000, seed 20262201).
 
-- Total solves 106102 (pilot, forecast scans and zone scans included): ratio at equal total solves 20.0 ± 0.1.
+- Total solves 106102 (pilot, forecast scans and zone scans included): ratio at equal total solves 21.2 ± 0.1.

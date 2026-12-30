@@ -162,15 +162,3 @@ Shed share = share of P(lambda>c) (or of E[(lambda-c)+]) from hours with shed > 
 | T given shed hours only | 7588 ± 65.44 | 7090 | 7107 ± 492.4 |
 
 Shed hours in the data record: observed 63 of 3308 (22 days); expected under the model P(shed) = 0.01484 ± 0.00038: 49.1 ± 1.3. Data P(shed) = 0.01904 ± 0.0047 (year), 0.0043 (day).
-
-## Plain-sampling check with the summer 16-19 zone correlation (texas2k, bus 7293, c = 235.42 $/MWh)
-
-experiments/texas_corr_check.py: theta0 plain sampling, 20000 solves per arm, seed 20262300, skew-t base model, nug 0.5; arms differ only in the zone correlation fit (results/texas2k_buscorr_frac pooled vs results/texas2k_buscorr_frac_s1619, matern52_sharez_nug, ell 367.4 vs 201.1 km). se by 10 blocks. Raw ISO forecast errors, MW; prices $/MWh. The free-nug s1619 fit puts nug at 0 (chi2 101.8/22; at nug 0.5, 102.1/22), the fixed nug 0.5 stays a choice. The pairz arm (free per-pair B) was not run: B is not PSD (min eigenvalue -10.4; NORTH|SOUTH B = -10.9, FWEST|SOUTH 2.01, COAST|SOUTH 1.22).
-
-| quantity | pooled C (same seed) | s1619 C | nested pooled (100000) | data |
-|---|---|---|---|---|
-| P(lambda>c) | 0.1019 ± 0.00089 | 0.0983 ± 0.0025 | 0.100 | 0.141 ± 0.012 |
-| P(shed) | 0.02315 ± 0.0011 | 0.01525 ± 0.001 | 0.0216 | 0.019 ± 0.007 |
-| P(lambda>c), shed removed | 0.0788 ± 0.00092 | 0.08305 ± 0.0021 | 0.078 | 0.122 ± 0.014 |
-| T | 1904 ± 71 | 1399 ± 73 | 1839 | 1147 ± 303 |
-| T, shed removed | 265.8 ± 4.5 | 264.5 ± 4.8 | 272 | 253 ± 6 |

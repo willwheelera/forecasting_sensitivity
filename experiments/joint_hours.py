@@ -1,8 +1,9 @@
 """Joint errors of hours 16-19 (one block, one theta) for battery examples: measured lag-1 correlation and a small
 nested example (case-neutral, --case ny|texas2k).
 
+Lag-1 day correlation of the same normal scores: daylag_table (written by experiments/daylag_corr.py).
 --measure-rho: lag-1 correlation of consecutive hours of the raw ISO forecast error (actual - forecast, MW) in summer
-(Jun-Aug) days, per zone and for the zone total, each from the pairs of hours (16,17), (17,18), (18,19): (ns) rank-based
+(Jun-Aug) days (--season winter: Dec-Feb), per zone and for the zone total, each from the pairs of hours (16,17), (17,18), (18,19): (ns) rank-based
 normal scores per (season-year, hour, zone) cell, the scale of the copula's Z; (std) the error standardised by the cell mean
 and sd. Writes results/joint_hours/rho_<dataset>.parquet. measured_rho gives the value used (mean over zones of ns, rounded); --season winter writes rho_<dataset>_winter.parquet.
 Default run: theta0 and B draws of the tracker law (as results/*/strata_A_ml_inner_tracker: all six groups), blocks of H = 4 hours
@@ -20,8 +21,8 @@ day-ahead forecast errors (actual - forecast), MW.
 Every hour has its own operating point (grid_cases.load_network(hour=h): zone loads scaled by the mean day-ahead forecast of the season's months (Jul-Aug summer, Dec-Feb winter) of the hour over that of
 HE17-20, Texas wind/solar capacity factors and commitment per hour; one Network per hour in every worker), and the evening blocks use these hourly states
 (without --midday every hour is the snapshot). Charging hours = the two consecutive hour-starting hours of 10-15 with the lowest 2025 ERCOT RT hub price of the season's months,
-(10, 11) (grid_cases.charging_hours), the same for both grids. Afternoon block per draw: errors of the 12-15 fitted law, not the evening one. Centre theta0 =
-the 12-15 summer cell's own fit (grid_cases.afternoon_model: bias, spread, tail, skew), draws from zone_theta with the 12-15 tracker law
+(summer (10, 11), winter (14, 15); grid_cases.charging_hours, set from ERCOT Chicago-clock hours and applied as the local clock hours of both grids), the same for both grids. Afternoon block per draw: errors of the season's 12-15 fitted law, not the evening one. Centre theta0 =
+the season's 12-15 cell's own fit (grid_cases.afternoon_model: bias, spread, tail, skew), draws from zone_theta with the 12-15 tracker law
 (zth.tracker_law(cell="12_15")) at latent = 0.8 evening latent + 0.6 independent normal (stream [seed, 55]; same 0.8 for every group; the bus
 correlation model of the draw, rho / nug, is the evening draw's); 2-hour block with the same AR(1) rho. Only the mean charging price is needed,
 so the afternoon is plain sampling (--r-mid blocks, stream [seed, 54, i]; no proposal). Units: the model sd is a fraction of the SNAPSHOT zone load (sd_frac x load, MW);
@@ -82,6 +83,25 @@ def lag1_table(dataset, hours=HOURS, season="summer"):
     t.index = pd.MultiIndex.from_tuples(t.index, names=["kind", "pair"])
     means = pd.concat({k: t.loc[k].mean().to_frame("mean").T for k in ("ns", "std")}, names=["kind", "pair"])
     return pd.concat([t, means]).sort_index()
+
+
+def daylag_table(dataset, hours=HOURS, season="summer", lag=1):
+    """DataFrame (rows season-year, columns zones, no TOTAL): correlation between the rank-based normal score of the day-ahead error (as lag1_table's
+    ns, one score per (season-year, hour, zone) cell) on day d and on day d + lag, same hour, over the consecutive calendar days of the season's months
+    in that year, averaged over the hours (16-19). Same data and season filters as lag1_table. Attrition: Uri days dropped for ERCOT winter."""
+    d = pd.read_parquet(ROOT / "data" / ("nyiso_errors.parquet" if dataset == "nyiso" else "ercot_errors_inuse.parquet"))
+    d = d[d.t.dt.month.isin(RHO_MONTHS[season]) & d.t.dt.hour.isin(hours)]
+    if season == "winter" and dataset == "ercot":
+        d = d[~((d.t >= "2021-02-09") & (d.t < "2021-02-27"))]
+    w = d.assign(yr=d.t.dt.year, day=d.t.dt.normalize(), h=d.t.dt.hour).pivot_table(index=["yr", "day", "h"], columns="zone", values="error")
+    w = w.drop(columns="ERCOT", errors="ignore")  # the zone total column of the ERCOT file, as lag1_table's own TOTAL is dropped
+    cell = w.groupby(level=["yr", "h"])
+    ns = ((cell.rank() - 0.5) / cell.transform("count")).apply(stats.norm.ppf)
+    nl = ns.copy()
+    nl.index = nl.index.set_levels(nl.index.levels[1] + pd.Timedelta(days=lag), level="day")  # score of day d - lag, labelled d
+    j = ns.join(nl.add_suffix("_lag"), how="inner")
+    per = {z: j.groupby(level=["yr", "h"]).apply(lambda g, z=z: g[z].corr(g[z + "_lag"])) for z in ns.columns}
+    return pd.DataFrame(per).groupby(level="yr").mean()
 
 
 STATS = ("none", "spike", "mean", "rev")

@@ -53,3 +53,7 @@ Note: case118_nested's base model still reads nyiso_distance exponential size1 (
 - Moment skew has no tracking result; the skew tracker is on the Jones-Faddy g, whose level is the per-zone median of the whole-record skew-t fits (fits_families), not per cell.
 - ell has no jackknife se (only se_ls).
 - Daily bias and spread trackers (tracked.parquet) give per-zone latest values in the month's trailing-sd units, not per cell.
+
+Production runs (grid_cases.reference_changes, tracker_range, cluster inputs) read uncertainty.parquet, not tracking.parquet: the same Deltas with NY_CHOICE estimators for both grids (the paper states one set of tracker half-lives for NY and TX; bias comes from tracking.parquet).
+
+Regenerated 2026-12-30; NY r for 1/nu and g differ from the file used by earlier runs by under 3e-5 (upstream shape_tracking/delta.parquet refreshed).

@@ -597,3 +597,46 @@ def test_nested_inner_per_draw_R_matches_scalar_runs(use_ist):
         assert mix[2] == sum(N[R] for R in Rd)
     else:
         assert mix[2] == Rd.sum()
+
+
+@pytest.mark.parametrize("use_ist", [False, True])
+def test_nested_inner_resume_matches_uninterrupted(use_ist, tmp_path):
+    """Kill-free resume check: nested_inner over B = 6 draws with shard_dir; delete the last two group shards (a run killed after 2 of 3
+    groups), rerun with resume=True: Qbar, s2, solves, extras and kept inner rows equal the uninterrupted run, and only the missing draws are solved."""
+    from tests.test_grid_cases import nested_toy
+
+    m, rc, case = nested_toy()
+    m = {**m, "family": "t"}
+    B, R = 6, 20
+    props = [dict(U=np.ones((1, 1)), xs=np.array([[270.0]]), omega=np.ones(1), nu=4.0, sc=1.0, names=["bus0"]) for _ in range(2)]
+    ist = dict(prop=dict(kind="mix_bus", props=props, fracs=None), alpha=0.5, nu_q=4.0, ref=0.0) if use_ist else None
+    loaded, cols, thr = np.array([2]), np.array([0, 2]), np.array([0.0, 0.0])
+    opool._pool_init(case)
+    try:
+        th = zth.zone_theta(np.random.default_rng([7, 11, 0]), m, rc, ("bias",), B)
+
+        def run(keep, resume):
+            return nest.nested_inner(None, m, th, ("bias",), [7, 12, 0], R, thr, loaded, cols, 2, ist=ist, keep=keep, counts={},
+                                     shard_dir=tmp_path, resume=resume)
+        k1, k2 = [], []
+        full = run(k1, False)
+        for f in sorted(tmp_path.glob("g*.pkl"))[1:]:
+            f.unlink()
+        part = run(k2, True)
+    finally:
+        opool._W.clear()
+    for a, b in zip(full[:3], part[:3]):
+        np.testing.assert_array_equal(a, b)
+    if use_ist:
+        for key in full[3]:
+            np.testing.assert_array_equal(full[3][key], part[3][key])
+    t1, t2 = (lmpsens_ot(k) for k in (k1, k2))
+    for key in t1:
+        np.testing.assert_array_equal(t1[key], t2[key])
+    assert len(list(tmp_path.glob("inner_*.parquet"))) == 3
+
+
+def lmpsens_ot(keep):
+    import lmpsens.outer_strata
+
+    return lmpsens.outer_strata.inner_long_table(keep)

@@ -8,7 +8,9 @@ from pathlib import Path
 import numpy as np
 import os
 import pandas as pd
+import json
 import pickle
+import shutil
 import time
 from experiments import grid_cases as gc
 from experiments import is_prod as isp
@@ -279,7 +281,7 @@ def _inner_chunk(task):
 
 
 def nested_inner(pool, m, th, groups, seed_inner, R, thr, loaded, cols, group_size, cov=False, ist=None, keep=None, samples=None,
-                 on_group=None, label=None, counts=None, jk=10):
+                 on_group=None, label=None, counts=None, jk=10, shard_dir=None, resume=False):
     """Solve R errors at each of the draws of th (one worker chunk per draw, group_size draws in flight), reduce each to
     statistic means and variances. Returns Qbar (B, Q), s2 (B, Q) (variance of the R samples, ddof 1), n_solves;
     only the per-draw reductions are kept. Draw i uses np.random.default_rng([*seed_inner, i]). cov=True also returns the
@@ -295,6 +297,9 @@ def nested_inner(pool, m, th, groups, seed_inner, R, thr, loaded, cols, group_si
     keep: a list to which (draw indices (g,), lmp first bus (g, R) $/MWh, shed (g, R) MW, log w (g, R); zeros without ist) is appended per group.
     on_group: called after each group of draws with the outputs so far (the same tuple as the return value, over the first hi draws), so a
     caller can save partial results; label: if given, one progress line per group (draws done, solves, OPF / face time, elapsed, ETA).
+    shard_dir: if given, each finished group of draws is saved there (one pickle of its reductions and kept samples, written atomically; with keep, also
+    the tidy inner table of the group as parquet) and resume=True reloads the groups already saved instead of solving them, so a killed run continues
+    and gives exactly the results of an uninterrupted one (draw i depends only on its seeds); a meta.json guards seeds, B, R and group_size.
     Statistics use the capped price min(lmp, m["voll"]) (capped_statistics; raw if m has no "voll"); samples and keep hold the raw solver LMP."""
     Bn, Lc = len(th["b_zone"]), np.linalg.cholesky(m["R"])
     shapes = bool({"tail", "skew"} & set(groups)) and m["family"] != "gauss"
@@ -311,7 +316,8 @@ def nested_inner(pool, m, th, groups, seed_inner, R, thr, loaded, cols, group_si
         ctx = ctx_path
     try:
         return _nested_groups(pool, ctx, Bn, R, thr, loaded, cols, group_size, cov, ist, keep, samples, on_group, label,
-                              m.get("voll", np.inf), counts, jk)  # explicit raw prices when m has no voll
+                              m.get("voll", np.inf), counts, jk, shard_dir, resume,
+                              dict(seed=list(seed_inner), B=Bn, R=int(np.sum(R)), group_size=group_size))  # explicit raw prices when m has no voll
     finally:
         if pool is not None:
             os.remove(ctx_path)
@@ -326,12 +332,25 @@ def is_mean_var(F, W, ref, R, strat=None):
     return Fw.mean(1) + ref, (Fw.var(1, ddof=1) if strat is None else R * lnest.strat_mean_var(Fw, strat))
 
 
-def _nested_groups(pool, ctx, Bn, R, thr, loaded, cols, group_size, cov, ist, keep, samples, on_group, label, voll, counts=None, jk=10):
+def _nested_groups(pool, ctx, Bn, R, thr, loaded, cols, group_size, cov, ist, keep, samples, on_group, label, voll, counts=None, jk=10,
+                   shard_dir=None, resume=False, meta=None):
     """nested_inner's loop over groups of draws, with ctx its dict or the path of its pickle (see _inner_chunk). counts: dict
     updated in place with the solver counters lp and direct (MonitoredOPF samples solved directly on the full network).
     R: int, or a per-draw (Bn,) array (stratified outer draws); a group's draws are then reduced in subgroups of equal sample
-    count and the outputs put back in draw order."""
+    count and the outputs put back in draw order. shard_dir, resume, meta: see nested_inner (meta = dict checked against shard_dir/meta.json)."""
     Qb, S2, SEP, solves, EX, IDX = [], [], [], 0, [], []
+    n_replayed = 0
+    if shard_dir is not None:
+        shard_dir = Path(shard_dir)
+        shard_dir.mkdir(parents=True, exist_ok=True)
+        mp = shard_dir / "meta.json"
+        if resume and mp.exists():
+            assert json.loads(mp.read_text()) == meta, f"--resume: {mp} differs from this run (seed, B, R or group size)"
+        else:  # a fresh run drops the shards of an earlier one
+            for f_ in shard_dir.iterdir():
+                f_.unlink()
+            mp.write_text(json.dumps(meta))
+        resume = resume and any(shard_dir.glob("g*.pkl"))
     L = len(thr)
     Rv = np.broadcast_to(np.asarray(R), (Bn,))
     t_start, t_opf, t_face, n_gated, t_draw, t_task = time.perf_counter(), 0.0, 0.0, 0, 0.0, 0.0
@@ -373,10 +392,11 @@ def _nested_groups(pool, ctx, Bn, R, thr, loaded, cols, group_size, cov, ist, ke
             exc = F[..., :L] > thr  # (g, N, L)
             with np.errstate(divide="ignore", invalid="ignore"):  # Kish effective count of the exceeders: (sum w 1)^2 / sum w^2 1
                 k_eff = np.where(tm[2] > 0, (W[..., None] * exc).sum(1) ** 2 / (W[..., None] ** 2 * exc).sum(1), 0.0)
+            m2T = (W[..., None] * exc * (F[..., :L] - tm[0][:, None, :]) ** 2).mean(1)  # (g, L) mean(w 1{lam > c} (lam - T)^2), >= 0 per sample (plain_variance_table: / P^2)
             p_zero = (W[..., None] * exc).sum(1) == 0  # (g, L): weighted P_b = 0, T_b = nan (counted, not dropped silently)
             nf = 4 if strat is None else int(strat.max()) + 1  # mix_bus: shares of the base and each bus's group (m + 1 strata)
             gS = lnest.group_tail_sums(W, F[..., :L], thr, np.zeros(Rn, int) if strat is None else strat, jk)  # (g, jk, L) each: sum w 1, sum w lam 1, exceeder count
-            EX.append(dict(n=np.full(len(outs), Rn), T=tm[0], s2T=tm[1], k=tm[2], gP=gS[0], gL=gS[1], gN=gS[2], k_eff=k_eff, p_zero=p_zero, ess_frac=W.sum(1) ** 2 / (W**2).sum(1) / Rn, max_w=W.max(1), m2=(W[..., None] * F**2).mean(1),  # m2 (g, Q): mean(w F^2) with the weights of Qbar, before centring, for plain_variance_table
+            EX.append(dict(n=np.full(len(outs), Rn), T=tm[0], m2T=m2T, s2T=tm[1], k=tm[2], gP=gS[0], gL=gS[1], gN=gS[2], k_eff=k_eff, p_zero=p_zero, ess_frac=W.sum(1) ** 2 / (W**2).sum(1) / Rn, max_w=W.max(1), m2=(W[..., None] * F**2).mean(1),  # m2 (g, Q): mean(w F^2) with the weights of Qbar, before centring, for plain_variance_table
                            frac=np.stack([np.bincount(c_, minlength=nf)[:nf] / Rn for c_ in comps])))
             qb_, s2_ = is_mean_var(F, W, ist.get("ref", 0.0), R, strat)
         else:
@@ -390,6 +410,21 @@ def _nested_groups(pool, ctx, Bn, R, thr, loaded, cols, group_size, cov, ist, ke
         IDX.append(idx)
 
     for lo in range(0, Bn, group_size):
+        sh = None if shard_dir is None else shard_dir / f"g{lo:08d}.pkl"
+        if resume and sh.exists():  # replay the saved group: its pieces in the order _reduce appended them
+            with open(sh, "rb") as f_:
+                d_ = pickle.load(f_)
+            for lst, key in ((Qb, "Qb"), (S2, "S2"), (SEP, "SEP"), (EX, "EX"), (IDX, "IDX"), (keep, "keep"), (samples, "samples")):
+                if lst is not None:
+                    lst.extend(d_[key])
+            solves += d_["solves"]
+            n_replayed += d_["n"]
+            for k_, v_ in d_["counts"].items():
+                assert counts is not None
+                counts[k_] = counts.get(k_, 0) + v_
+            continue
+        n_before = [len(x) for x in (Qb, S2, SEP, EX, IDX)] + [len(keep or ()), len(samples or ())]
+        solves0, counts0 = solves, dict(counts or {})
         tasks = ((ctx, i, loaded, cols, cols[0]) for i in range(lo, min(lo + group_size, Bn)))
         outs_all = list(pool.imap(_inner_chunk, tasks) if pool is not None else map(_inner_chunk, tasks))
         t_draw, t_task = t_draw + sum(o[6] for o in outs_all), t_task + sum(o[7] for o in outs_all)
@@ -400,11 +435,19 @@ def _nested_groups(pool, ctx, Bn, R, thr, loaded, cols, group_size, cov, ist, ke
             R = int(Rv[idx[0]])
             assert (Rv[idx] == R).all(), "draws with equal sample count must share R"
             _reduce(idx, outs, R)
+        if sh is not None:
+            d_ = dict(zip(("Qb", "S2", "SEP", "EX", "IDX"), (x[n_:] for x, n_ in zip((Qb, S2, SEP, EX, IDX), n_before))),
+                      keep=(keep or [])[n_before[5]:], samples=(samples or [])[n_before[6]:], solves=solves - solves0, n=len(outs_all),
+                      counts={k_: v_ - counts0.get(k_, 0) for k_, v_ in (counts or {}).items()})
+            sh.with_suffix(".tmp").write_bytes(pickle.dumps(d_, protocol=pickle.HIGHEST_PROTOCOL))
+            sh.with_suffix(".tmp").replace(sh)
+            if keep is not None:
+                opool.write_atomic(pd.DataFrame(lmpsens.outer_strata.inner_long_table(keep[n_before[5]:])), shard_dir / f"inner_{lo:08d}.parquet")
         if on_group is not None:
             on_group(result())
         if label is not None:
             hi, el = lo + len(outs_all), time.perf_counter() - t_start
-            print(f"{label}: draws {hi}/{Bn}, {solves} solves, {el:.0f} s, ETA {el * (Bn - hi) / hi:.0f} s; OPF {t_opf:.0f} s, "
+            print(f"{label}: draws {hi}/{Bn}, {solves} solves, {el:.0f} s, ETA {el * (Bn - hi) / max(hi - n_replayed, 1):.0f} s; OPF {t_opf:.0f} s, "
                   f"{n_gated} gated, face LPs + warm starts {t_face:.0f} s, inner draws {t_draw:.0f} s, worker tasks {t_task:.0f} s (summed over workers)",
                   flush=True)
     return result()
@@ -525,7 +568,7 @@ def nested_runs(args, pool, m, rc, delta, names, thr, loaded, cols, seed, varian
                         d[nm] = np.repeat(col, k)
                     if ist["prop"].get("kind") == "mix_bus":  # samples solved per draw (N = n0 + sum n_j); R stays the nominal R of s2 / R
                         d["n_inner"] = np.repeat(ex["n"], k)
-                if ist is not None:  # weighted second moment mean(w F^2) of each statistic (T rows: NaN, their variance is derived in plain_variance_table)
+                if ist is not None:  # weighted second moment mean(w F^2) of each statistic (T rows: mean(w 1{lam > c} (lam - T)^2), for plain_variance_table)
                     d["m2"] = np.full(Q.size, np.nan) if m2 is None else m2.ravel()
                 if hs is not None:
                     d["stratum"], d["u_proj"] = np.repeat(hs[:nb], k), np.repeat(sp[:nb], k)
@@ -539,7 +582,7 @@ def nested_runs(args, pool, m, rc, delta, names, thr, loaded, cols, seed, varian
                 else:  # ratio estimate and delta-method variance with the weights (li.weighted_tail_mean); k raw exceeder counts
                     ex = got[3]
                     sep = (ex["k"] / np.broadcast_to(Rd, (args.B,))[:len(ex["k"]), None], np.full(ex["k"].shape, np.nan))
-                    fT = frame(tail_names(names, L), ex["T"], ex["s2T"], sep).assign(k_eff=ex["k_eff"].ravel(), p_zero=ex["p_zero"].ravel(),
+                    fT = frame(tail_names(names, L), ex["T"], ex["s2T"], sep, m2=ex["m2T"].ravel()).assign(k_eff=ex["k_eff"].ravel(), p_zero=ex["p_zero"].ravel(),
                                                                                   **{f"g{p}{i}": ex[f"g{p}"][:, i].ravel() for p in "PLN" for i in range(ex["gP"].shape[1])})
                     per = pd.concat([per, fT], ignore_index=True)
             return per
@@ -547,7 +590,9 @@ def nested_runs(args, pool, m, rc, delta, names, thr, loaded, cols, seed, varian
         got = nested_inner(pool, m, th, groups, seed_in, Rd, thr, loaded, cols,
                            max(2 * getattr(args, "workers", 1), 1), cov=tm and ist is None, ist=ist, keep=keep, samples=smp,
                            label=f"nested {var}", on_group=save_partial(args, [r[1] for r in res.values()], per_table),
-                           counts=args.__dict__.setdefault("nested_counts", {}), jk=getattr(args, "jk_groups", 10))
+                           counts=args.__dict__.setdefault("nested_counts", {}), jk=getattr(args, "jk_groups", 10),
+                           shard_dir=None if getattr(args, "partial_path", None) is None else args.partial_path.parent / "nested_shards" / var,
+                           resume=getattr(args, "resume", False))
         if smp is not None:  # tidy table, one row per nested sample; lmp<j> = j-th test bus ($/MWh), up / dn at the first bus
             Lb, Rn = smp[0][1].shape[2], smp[0][1].shape[1]
             d_ = np.concatenate([k_[0] for k_ in smp])
@@ -980,7 +1025,7 @@ def nested_main(args):
                 ist = dict(prop=prop, alpha=args.is_alpha, nu_q=getattr(args, "nu_q", 4.0), ref=Q0)
             args.partial_path = out / "nested_partial.parquet"  # per-draw rows so far, rewritten after each group of draws
             if getattr(args, "theta_law", "yearly") == "tracker":
-                rc["law"] = zth.tracker_law(case, m["zones"])
+                rc["law"] = zth.tracker_law(case, m["zones"], season=gc.SEASONS[gc.SEASON]["track"])  # the run's season (grid_cases.set_season; summer default)
                 args.rc_law = dict(rc["law"], zones=list(m["zones"]))
             nested = nested_runs(args, pool, m, rc, delta, names, thr, m["loaded"], cols, seed, variants, ist=ist)
             T["nested"] = time.perf_counter() - t0
@@ -988,6 +1033,7 @@ def nested_main(args):
             T["nested_counts"] = dict(args.nested_counts)
             to_f32(pd.concat([r[1] for r in nested.values()], ignore_index=True)).to_parquet(out / "nested.parquet", index=False)
             args.partial_path.unlink(missing_ok=True)
+            shutil.rmtree(out / "nested_shards", ignore_errors=True)  # the run is complete; its per-group shards were for --resume
             if getattr(args, "save_nested_samples", False):
                 pd.concat(args.sample_rows, ignore_index=True).to_parquet(out / "nested_samples.parquet", index=False)
             if getattr(args, "save_inner", False):  # theta0 plain samples are draw -1 with logw 0
@@ -1103,9 +1149,11 @@ def write_nested_summary(out, args, m, rc, delta, info):
 
 def plain_variance_table(per):
     """(B, Q') per-draw variance of ONE plain sample at theta_b of each statistic, from per (columns q, draw, Qbar, m2 = mean(w F^2) with the
-    weights of Qbar): E[lambda_b] and E[(lambda_b - c)+]: m2 - Qbar^2; P(lambda_b > c): Qbar (1 - Qbar); T = c + E / P: the delta-method
-    per-sample variance of the ratio, E[1{lam > c} (lam - T)^2] / P^2 = (m2_exc - E^2 / P) / P^2 (E, m2_exc the excess row, P the P row; NaN
-    where P = 0). Units $^2/MWh^2 (P unitless). Columns: the E[lambda_b], P(lambda_b > c), E[(lambda_b - c)+] and T(lambda_b > c) names of per."""
+    weights of Qbar): E[lambda_b] and E[(lambda_b - c)+]: m2 - Qbar^2; P(lambda_b > c): Qbar (1 - Qbar); T = c + E / P: the variance of the
+    influence term 1{lam > c} (lam - T) / P of the ratio, E[1{lam > c} (lam - T)^2] / P^2 = m2_T / P^2, with m2_T = mean(w 1{lam > c} (lam - T)^2)
+    stored on the T row (>= 0 per sample; NaN where P = 0). Per files without m2_T (NaN on the T row) the older subtraction
+    (m2_exc - E^2 / P) / P^2 is used, which can be negative. Units $^2/MWh^2 (P unitless). Columns: the E[lambda_b], P(lambda_b > c),
+    E[(lambda_b - c)+] and T(lambda_b > c) names of per."""
     import re
     Q, M2 = (per.pivot(index="draw", columns="q", values=c) for c in ("Qbar", "m2"))
     out = {}
@@ -1121,7 +1169,8 @@ def plain_variance_table(per):
             ex = next(c for c in Q.columns if c.startswith(f"E[(λ{b.group(1)}−") and c.endswith(q.split(">")[1][:-1] + ")+]"))
             P, E = Q["P" + q[1:]], Q[ex]
             with np.errstate(divide="ignore", invalid="ignore"):
-                out[q] = np.where(P > 0, (M2[ex] - E**2 / P) / P**2, np.nan)
+                old = (M2[ex] - E**2 / P) / P**2
+                out[q] = np.where(P > 0, np.where(M2[q].notna(), M2[q] / P**2, old), np.nan)
     return pd.DataFrame(out, index=Q.index)
 
 
@@ -1513,6 +1562,9 @@ def parser():
     ap.add_argument("--cap", type=float, default=None, help="with --recap: cap, $/MWh (default VOLL)")
     ap.add_argument("--recap-nug", action="store_true", help="with --recap: solve the 2 n/20 paired nug arms (saved as nug_arms.parquet) for the row nug")
     ap.add_argument("--error-table", metavar="RUN", default=None, help="no solves: write results/<case>_nested/RUN/error_table.md and .parquet (nested.error_table) and exit")
+    ap.add_argument("--season", default="summer", choices=tuple(gc.SEASONS), help="ny, texas2k: error-model cell, zone fits and tracker shifts of the season (grid_cases.set_season); "
+                    "non-summer: the tag gets the suffix _<season>, and the other seasonal inputs (thresholds, theta0) must come from that season's runs")
+    ap.add_argument("--resume", action="store_true", help="ny, texas2k nested: continue a killed run from its per-group shards (results/<case>_nested/<tag>/nested_shards/), same results as an uninterrupted run")
     ap.add_argument("--solver", choices=("monitored", "direct"), default="monitored",
                     help="ny, texas2k: OPF for the samples, lmpsens.monitored.MonitoredOPF (constraint generation) "
                     "or one direct Network.solve each")
@@ -1543,6 +1595,9 @@ def main(argv=None):
             ap.error("--R-strata-from sets --R-strata; give one of them")
         apply_sizing(args)
     cop.set_quantile(args.quantile)
+    gc.set_season(args.season)
+    if args.season != "summer":
+        args.tag = f"{args.tag}_{args.season}" if args.tag else args.season
     return nested_main(args)
 
 

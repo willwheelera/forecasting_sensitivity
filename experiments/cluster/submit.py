@@ -14,6 +14,12 @@ Edit the settings, then run it.  Each job is one `sbatch` of experiments/cluster
                  the same solves).  Output tags hourly_cap1000 and hourly_cap1000_winter (winter: --season winter, Dec-Feb).
     ny_hourly_winterfit, tx_hourly_winterfit   the winter runs again with winter-fitted inputs and the winter load level (tag hourly_cap1000_winterfit; the old winter outputs stay)
     <job>_resume the same with --resume (continues draws.parquet on the cluster).
+    ny_nested_winter, tx_nested_winter   the winter production nested runs (experiments.nested --season winter, winter-fitted inputs), three chained
+                 sbatch jobs (--dependency=afterok): plain centre run (B 2000), experiments.size_strata on it, stratified inner-IS run.
+                 A STOP of size_strata (some R_h above R0) exits nonzero and so cancels the third job: decide the sizes by hand, then submit
+                 <job>_strata with the sizes in --R-strata-from's strata_sizing.json edited.
+    <grid>_nested_winter_plain_resume, <grid>_nested_winter_strata_resume   the first / third step again with --resume (a killed run continues from its shards);
+                 <grid>_nested_winter_plain, <grid>_nested_winter_size, <grid>_nested_winter_strata   one step alone.
     tx_inner     Texas inner prices at every price bus (experiments.inner_buses).
 
 Each job's input files are listed in INPUTS and checked before anything is submitted.
@@ -134,7 +140,90 @@ HOURLY = {  # job -> (name, case, flags, season, seed, R, r_mid, input files, ou
     "tx_hourly_winterfit": ("jh-tx-hourly-winterfit", "texas2k", TX_FLAGS_WINTERFIT, "winter", "20262150", "200", "60", TX_WINTERFIT,
                             f"results/joint_hours/texas2k_is_battery_hourly_cap1000_winterfit_winter_scarcity_iso_fs{FS_WINTERFIT}", 80.2),  # per-draw time of tx_hourly_winter; re-measure if the load level changes it
 }
+# Winter production nested runs. Three steps per grid: the plain centre run (B 2000 draws, R 600, no strata), experiments.size_strata on it (R_h, n_h),
+# the stratified inner-IS run from that sizing. Same flags as the summer pair (notes/job_queue.md), season winter, winter fits, one seed per grid shared by
+# the plain and stratified run (strata_basis rebuilds the plain run's draws from it). Winter plain runs use the production price model (scarcity iso;
+# TX fast start FS_WINTERFIT) so the sizing sees the model it sizes; the summer plain run predates scarcity.
+NESTED_FLAGS = ["--family", "skewt", "--nested-variants", "all", "--tail-mean", "--inner-is", "--is-target", "mix_bus", "--is-alpha", "0.5", "--R", "600", "--n", "100000"]
+NESTED_WORKERS = NODE_CPUS - 2
+# Inputs of the winter nested run: every file read by a local winter smoke run (a logged run of the plain and the stratified step); all-year fits
+# (param_table, cross_tracking, bias_tracking, the error data) and winter fits (zone_fits_winter, buscorr w1619, tracker shifts_winter, variation, CF winter).
+# Not read: any summer fit, prices_2025, the rho files, charging hours. Thresholds c are each run's own theta0 0.9 quantiles (seasonal by construction).
+NY_NESTED_INPUTS = [
+    "data/UW_PERFORM_NY/On_Peak_2019_v23/nyiso_on_peak_v23_shunts_as_gen.m", "data/UW_PERFORM_NY/bus_zones.csv", "data/nyiso_errors.parquet",
+    "results/nyiso_cross_tracking/corr.parquet", "results/nyiso_param_table/tracking.parquet", "results/nyiso_param_table/uncertainty.parquet",
+    "results/nyiso_params/variation.parquet", "results/tailfront_fits/zone_fits_winter.parquet", "results/nyiso_bias_tracking/delta.parquet",
+    "results/tracker_range/ny/shifts_winter.parquet"] + [f"results/ny_buscorr_frac_w1619/{f}.parquet" for f in BUSCORR_FILES]
+TX_NESTED_INPUTS = [
+    "data/Texas2k_series2025/Texas2k_series25_case1_summerpeak/Texas2k_series25_case1_summerpeak.m", "data/Texas2k_series2025/bus_zones.csv",
+    "data/ercot_errors_inuse.parquet", "data/ERCOT_history/wind_solar_cf_winter2025.parquet", "results/ercot_cross_tracking/corr.parquet",
+    "results/ercot_param_table/tracking.parquet", "results/ercot_param_table/uncertainty.parquet", "results/ercot_params/variation.parquet",
+    "results/tailfront_fits/zone_fits_winter.parquet", "results/ercot_bias_tracking/delta.parquet",
+    "results/tracker_range/tx/shifts_winter.parquet"] + [f"results/texas2k_buscorr_frac_w1619/{f}.parquet" for f in BUSCORR_FILES]
+# Walltimes (h) from solve counts and rates: plain 3.0M solves (summer plain runs), strata about 7M (NY, local size_strata smoke) / 1.4M (TX summer strata);
+# rates scaled from the local smoke (NY 960 solves/s at 4 workers = 240 per worker) and the summer production runs (NY 160, TX 26 per worker),
+# each at 38 workers and a 1.5 margin, plus setup (NY 300 s, TX 1200 s at n 100000). size_strata reads the plain run's measured rate from its slurm log.
+NESTED = {  # grid -> (case, seed, price buses, price-model flags, input files, plain wall h, size wall h, strata wall h)
+    "ny": ("ny", "20261241", "1486,1493,651,818", NY_FLAGS, NY_NESTED_INPUTS, 1.5, 0.5, 3.0),
+    "tx": ("texas2k", "20261242", "7293,7049,7337,6320", TX_FLAGS_WINTERFIT, TX_NESTED_INPUTS, 3.0, 0.5, 5.0),
+}
+PLAIN_TAG, STRATA_TAG = "mixbus_T_B2000_ml", "strata_A_ml_inner_tracker"
+NESTED_STEPS = ("plain", "size", "strata")
+
+
+def nested_dir(grid, step):
+    """Output directory (relative to ROOT) of step 'plain' or 'strata' of the winter nested run of grid 'ny' / 'tx' (nested.py appends _winter, then the price-model suffixes)."""
+    case, _, _, flags, *_ = NESTED[grid]
+    fs = f"_fs{flags[flags.index('--fast-start-mw') + 1]}" if "--fast-start-mw" in flags else ""
+    return f"results/{case}_nested/{PLAIN_TAG if step == 'plain' else STRATA_TAG}_winter_scarcity_iso{fs}"
+
+
+def hms(h):
+    """'H:MM:SS' of h hours, capped at WALL_CAP_H."""
+    s = int(round(min(h, WALL_CAP_H) * 3600))
+    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}"
+
+
+def nested_job(job):
+    """Parse '<grid>_nested_winter[_plain|_size|_strata][_resume]' into (grid, steps, resume); None if job is not of that form."""
+    for grid in NESTED:
+        base = f"{grid}_nested_winter"
+        rest = job.removeprefix(base) if job.startswith(base) else None
+        if rest is None:
+            continue
+        resume = rest.endswith("_resume")
+        step = rest.removesuffix("_resume").removeprefix("_")
+        if step in NESTED_STEPS:
+            return grid, (step,), resume
+        if step == "" and not resume:
+            return grid, NESTED_STEPS, False
+    return None
+
+
+def submit_nested(grid, steps, resume, chain_after=None):
+    """sbatch the steps of the winter nested run of `grid` (plain -> size -> strata, each afterok the previous one); returns the last id."""
+    case, seed, buses, flags, _, w_plain, w_size, w_strata = NESTED[grid]
+    plain, strata = nested_dir(grid, "plain"), nested_dir(grid, "strata")
+    price = ["--price-buses", buses, *flags, "--season", "winter", "--seed", seed, "--workers", str(NESTED_WORKERS)]
+    res = ["--resume"] if resume else []
+    prev = chain_after
+    if "plain" in steps:
+        prev = sbatch(f"nest-{grid}-w-plain", "experiments.nested", case, hms(w_plain * 1.0), NODE_CPUS,
+                      [*NESTED_FLAGS, "--B", "2000", *price, "--tag", PLAIN_TAG, *res], after=prev)
+    if "size" in steps:
+        log = f"results/slurm/nest-{grid}-w-plain-{prev}.out" if prev and not prev.startswith("<") and "plain" in steps else f"{plain}.log"
+        prev = sbatch(f"nest-{grid}-w-size", "experiments.size_strata", case, hms(w_size), 4,
+                      ["--from", plain, "--season", "winter", *flags, "--log", log, "--timeout-s", str(int(w_strata * 3600))], after=prev)
+    if "strata" in steps:
+        prev = sbatch(f"nest-{grid}-w-strata", "experiments.nested", case, hms(w_strata), NODE_CPUS,
+                      [*NESTED_FLAGS, "--theta-law", "tracker", "--R-strata-from", plain, *price, "--save-inner", "--tag", STRATA_TAG, *res], after=prev)
+    return prev
+
+
 INPUTS = {"test": TX_COMMON, "tx_inner": INNER_INPUTS}
+for _g in NESTED:
+    for _sfx in ("", "_plain", "_size", "_strata"):
+        INPUTS[f"{_g}_nested_winter{_sfx}"] = INPUTS[f"{_g}_nested_winter{_sfx}_resume"] = NESTED[_g][4]
 for _j, _v in HOURLY.items():
     INPUTS[_j] = INPUTS[_j + "_resume"] = _v[7]
 
@@ -172,10 +261,10 @@ def untracked_inputs(jobs):
     return sorted(set(paths) - set(out.split("\0")))
 
 
-def sbatch(name, module, case, walltime, cpus, args=()):
-    """Submit one job of vacc.slurm and return its id (a placeholder under DRY_RUN)."""
+def sbatch(name, module, case, walltime, cpus, args=(), after=None):
+    """Submit one job of vacc.slurm and return its id (a placeholder under DRY_RUN); after: id of a job that must finish with exit 0 first."""
     argv = ["sbatch", "--parsable", f"--job-name={name}", f"--partition={PARTITION}",
-            f"--cpus-per-task={cpus}", f"--time={walltime}",
+            f"--cpus-per-task={cpus}", f"--time={walltime}", *([f"--dependency=afterok:{after}"] if after else []),
             f"--export=ALL,JOB_MODULE={module},JOB_CASE={case}", str(SCRIPT), *args]
     if DRY_RUN:
         print("  " + " ".join(argv))
@@ -202,6 +291,9 @@ def submit(job):
                [*flags, "--method", "is", "--midday", "--B", str(HOURLY_B), "--R", R, "--r-mid", r_mid, "--alpha", "0.5", "--cap", CAP,
                 "--workers", str(HOURLY_WORKERS), "--seed", seed, *(["--season", "winter"] if season == "winter" else []),
                 "--tag", "hourly_cap1000_winterfit" if "winterfit" in job else "hourly_cap1000", *(["--resume", "--chunk", "25"] if resume and case == "texas2k" else ["--resume"] if resume else [])])
+    elif nested_job(job):
+        grid, steps, resume = nested_job(job)
+        submit_nested(grid, steps, resume)
     elif job == "tx_inner":
         wt = hours_to_walltime(INNER_LOCAL_H, INNER_LOCAL_WORKERS, INNER_WORKERS)
         print(f"  {INNER_WORKERS} workers, walltime {wt}")

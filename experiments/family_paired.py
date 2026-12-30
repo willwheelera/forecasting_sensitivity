@@ -397,6 +397,14 @@ def save_part(d, j, lo, part, buses):
                   "shed_mw": shed.reshape(-1), "spill_mw": spill.reshape(-1)}).to_parquet(d / f"part_{j:04d}.parquet", index=False)
 
 
+def load_part(d, j, buses):
+    """Inverse of save_part: batch j of d as (lmp (A, m_b, L), shed (A, m_b), spill (A, m_b)), arms in ARMS order."""
+    df = pd.read_parquet(d / f"part_{j:04d}.parquet")
+    A = len(ARMS)
+    m_b = len(df) // A
+    return (np.stack([df[f"lmp_{b}"].to_numpy().reshape(A, m_b) for b in buses], -1), df.shed_mw.to_numpy().reshape(A, m_b), df.spill_mw.to_numpy().reshape(A, m_b))
+
+
 def main(args):
     CASE = args.case
     spec = gc.CASES[CASE]
@@ -443,7 +451,8 @@ def main(args):
     if pool is None:
         opool._W.update(net=net, face=None if scarcity else DualFace(net), pd=c.pd, mon=mon, init=None)
     t0 = time.perf_counter()
-    parts, tsum, nlp, nres, zmax = [], 0.0, 0, 0, 0.0
+    parts, tsum, nlp, nres, zmax, n_resumed = [], 0.0, 0, 0, 0.0, 0
+    gc.check_resume_meta(out / "parts", dict(case=CASE, seed=seed, n=n, batch=args.batch, arms=list(ARMS)), args.resume)
     try:
         for j, (lo, m_b) in enumerate(batches(n, args.batch)):
             w = batch_normals(seed, j, m_b, k)
@@ -451,6 +460,10 @@ def main(args):
             del w
             zmax = max(zmax, np.abs(z).max())
             assert zmax < ZGRID[-1], zmax
+            if args.resume and (out / "parts" / f"part_{j:04d}.parquet").exists():  # saved by the killed run (batch j depends on seed and j only)
+                parts.append(load_part(out / "parts", j, buses))
+                n_resumed += 1
+                continue
             X = []
             for a in ARMS:
                 x = arm_errors(z, m, a, splines)
@@ -466,8 +479,8 @@ def main(args):
             nlp += sum(o[3]["lp"] for o in outs)
             nres += sum(o[3]["resolves"] for o in outs)
             save_part(out / "parts", j, lo, parts[-1], buses)
-            el = time.perf_counter() - t0
-            print(f"batch {j + 1}/{-(-n // args.batch)}: {len(ARMS) * (lo + m_b)} solves, {el:.0f} s, ETA {el * (n - lo - m_b) / (lo + m_b):.0f} s", flush=True)
+            el, nd = time.perf_counter() - t0, len(parts) - n_resumed  # batches solved in this process
+            print(f"batch {j + 1}/{-(-n // args.batch)}: {len(ARMS) * (lo + m_b)} solves, {el:.0f} s, ETA {el * (len(batches(n, args.batch)) - len(parts)) / max(nd, 1):.0f} s", flush=True)
     finally:
         if pool is not None:
             pool.terminate()
@@ -521,6 +534,7 @@ if __name__ == "__main__":
     ap.add_argument("--batch", type=int, default=5_000)
     ap.add_argument("--workers", type=int, default=1)
     ap.add_argument("--seed", type=int, default=None)
+    ap.add_argument("--resume", action="store_true", help="reuse the batches of results/.../parts/ left by a killed run (the solve counts and times of summary.md then cover the batches solved now)")
     ap.add_argument("--recap", action="store_true", help="no solves: recompute the arm means and differences of summary.md from samples.parquet under the VOLL cap")
     ap.add_argument("--cap", type=float, default=None, help="with --recap: cap in $/MWh (default VOLL); writes summary_cap<c>.md beside summary.md")
     ap.add_argument("--check-only", action="store_true", help="recompute only the validation section of summary.md (no solves)")

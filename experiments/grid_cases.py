@@ -307,6 +307,22 @@ def add_price_model_args(ap):
     ap.add_argument("--fast-start-mw", type=float, default=None, help="quick-start capacity Q (MW) joining the Network; output dir suffix _fs<Q>")
 
 
+def check_resume_meta(d, meta, resume):
+    """Part-file directory d of a run described by meta (JSON-able dict of seed and sizes). resume=True with an existing d/meta.json
+    asserts it equals meta; otherwise the parts of an earlier run are dropped and meta is written. """
+    import json
+    d = Path(d)
+    d.mkdir(parents=True, exist_ok=True)
+    mp = d / "meta.json"
+    meta = json.loads(json.dumps(meta))
+    if resume and mp.exists():
+        assert json.loads(mp.read_text()) == meta, f"--resume: {mp} differs from this run: {json.loads(mp.read_text())} vs {meta}"
+    else:
+        for f_ in d.iterdir():
+            f_.unlink()
+        mp.write_text(json.dumps(meta))
+
+
 def set_season(season):
     """Switch the module to a season of SEASONS ("summer" = the default, unchanged): CELL period, ZONE_FITS, HOURLY months, CF_FILE; also sets
     LMPSENS_SEASON so spawned workers pick it up."""
@@ -452,7 +468,7 @@ def pool_source(case, scarcity=None, fast_start_mw=None, hours=None):
 
 
 def afternoon_model(m, case, cell="12_15"):
-    """Model m of the evening (16-19) with its centre theta0 replaced by the fitted 12-15 (summer) cell: m with b_zone (Z,) sd units, nu, g (k,)
+    """Model m of the evening (16-19) with its centre theta0 replaced by the fitted 12-15 cell of the set season (summer or winter, CELL period): m with b_zone (Z,) sd units, nu, g (k,)
     the cell's own raw per-zone fits (results/tracker_range/<dir>/shifts_<cell>.parquet, column raw: the fit the tracker law's
     shifts are measured from, e.g. TX mean bias -0.64 sd, 1/nu 0.173) and sd_frac (Z,) = exp(log_s) of the 12-15 cell of results/<ds>_params/variation.parquet
     (fraction of the zone load, the convention of build_model; the raw log_sd of the shifts file is in MW and is not used), then the bus

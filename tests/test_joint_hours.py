@@ -1,4 +1,5 @@
 import numpy as np
+import pandas as pd
 from scipy import stats
 
 from lmpsens import copula as cop
@@ -159,3 +160,57 @@ def test_risk_split_ratio():
     r = jh.risk_split_ratio(10., 5., np.array([4, 1]), 1.0)  # a = 25 and 100
     assert np.allclose(r, [0.5, 0.8])
     assert np.isclose(jh.risk_split_ratio(10., 5., 4, 2.0), 50 / 75)
+
+
+def test_evpi_batched_matches_single():
+    rng = np.random.default_rng(0)
+    V, ps = rng.normal(size=(3, 50)), rng.normal(size=(3, 50, 6))
+    K = np.array([-0.2, 0.3])
+    assert np.allclose(jh.hold_commit_evpi(V, K)[1], jh.hold_commit_evpi(V[1], K))
+    assert np.allclose(jh.pair_evpi(ps)[2], jh.pair_evpi(ps[2]))
+    assert np.allclose(jh.hold_commit_evpi(V, V.mean(-1)[:, None])[:, 0], [jh.hold_commit_evpi(v, np.array([v.mean()]))[0] for v in V])
+
+
+def test_simex_extrapolate_exact_polynomial():
+    lams = np.arange(4.0)
+    curve = np.stack([2 + 3 * lams + 0.5 * lams ** 2, 1 - lams], 1)
+    assert np.allclose(jh.simex_extrapolate(lams, curve, 2), [2 - 3 + 0.5, 2])
+    assert np.allclose(jh.simex_extrapolate(lams, curve[:, 1], 1), 2)
+
+
+def test_simex_evpi_recovers_known_evpi():
+    """True hold values N(0, 1): EVPI at K = mean is 1/sqrt(2 pi) = 0.399 (here the exact value of the noise-free draws); the noisy
+    estimates (se 0.7) give a raw EVPI about 20 % high, the extrapolation brings it back. Pair case: 6 pairs, known true sums."""
+    rng = np.random.default_rng(1)
+    n, se0 = 20000, 0.7
+    Vt = rng.normal(size=n)
+    truth = jh.hold_commit_evpi(Vt, Vt.mean(-1, keepdims=True))[0]
+    x, se = (Vt + se0 * rng.standard_normal(n))[:, None], np.full((n, 1), se0)
+    fn = lambda X: jh.hold_commit_evpi(X[..., 0], X[..., 0].mean(-1)[..., None])[..., 0]
+    raw, lin, quad = jh.simex_evpi(fn, x, se, jh.hour_noise(rng, 20, n, 1))
+    assert raw > 1.15 * truth and abs(quad - truth) < 0.04 * truth and abs(lin - truth) > abs(quad - truth)
+    H = rng.normal(size=(n, 4)) * 1.5 + np.array([1.0, 2.0, 0.5, 1.5])
+    ses = np.full((n, 4), 1.2)
+    truth_p = jh.pair_evpi(jh.pair_sums(H))
+    raw, lin, quad = jh.simex_evpi(lambda X: jh.pair_evpi(jh.pair_sums(X)), H + ses * rng.standard_normal((n, 4)), ses, jh.hour_noise(rng, 20, n, 4))
+    assert raw > 1.1 * truth_p and abs(quad - truth_p) < 0.06 * truth_p
+
+
+def test_daylag_table_recovers_ar1(tmp_path, monkeypatch):
+    from experiments import joint_hours as jhx
+
+    rng = np.random.default_rng(3)
+    rows = []
+    for yr in (2018, 2019, 2020):
+        days = pd.date_range(f"{yr}-06-01", f"{yr}-08-31")
+        for h in jhx.HOURS:
+            e = np.zeros(len(days))
+            for i in range(1, len(days)):  # AR(1) over days, phi 0.5
+                e[i] = 0.5 * e[i - 1] + np.sqrt(0.75) * rng.standard_normal()
+            rows.append(pd.DataFrame(dict(t=days + pd.Timedelta(hours=h), zone="A", error=e + 5.0 * (yr - 2018))))
+    (tmp_path / "data").mkdir()
+    pd.concat(rows).to_parquet(tmp_path / "data" / "nyiso_errors.parquet")
+    monkeypatch.setattr(jhx, "ROOT", tmp_path)
+    t = jhx.daylag_table("nyiso", lag=1)
+    assert list(t.index) == [2018, 2019, 2020] and abs(t.values.mean() - 0.5) < 0.1  # year mean shifts do not matter
+    assert abs(jhx.daylag_table("nyiso", lag=2).values.mean() - 0.25) < 0.1

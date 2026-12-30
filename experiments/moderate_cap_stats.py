@@ -148,6 +148,17 @@ def cap_error_table(case, bus, cap, n0=100000):
     return pd.DataFrame(rows)
 
 
+def cap_B_table(case, cap):
+    """Local sensitivity B and its se for every statistic q of results/<case>_nested/<tag>/delta_cap<c>.parquet (all buses; a sensitivity, not an sd).
+    B = sqrt(sum over the nested groups of B2), se_B = sqrt(sum of se_B2^2) / (2 B): B is a smooth function of the group sums B2, so the se of the
+    per-group B2 propagates by the delta method, as lmpsens.nested.nested_stats (no bootstrap). Returns DataFrame (q, B, B_se, Q0); NaN B where sum B2 <= 0."""
+    delta = pd.read_parquet(gc.ROOT / "results" / f"{case}_nested" / TAGS[case] / f"delta_cap{cap:g}.parquet")
+    delta = delta[delta.group.isin(nst.NESTED_GROUPS)]
+    s = delta.assign(v2=delta.se_B2 ** 2).groupby("q", sort=False).agg(B2=("B2", "sum"), v2=("v2", "sum"), Q0=("Q0", "first"))
+    B = np.sqrt(s.B2.where(s.B2 > 0))
+    return pd.DataFrame(dict(q=s.index, B=B.to_numpy(), B_se=(np.sqrt(s.v2) / (2 * B)).to_numpy(), Q0=s.Q0.to_numpy()))
+
+
 def curve_table(ex):
     """One row per threshold x: summarize of exceed_draws.parquet."""
     return pd.DataFrame({x: summarize(g) for x, g in ex.groupby("x")}).T.rename_axis("x").reset_index()
@@ -159,11 +170,24 @@ def main():
     ap.add_argument("--tag", default=None)
     ap.add_argument("--cap", type=float, default=None)
     ap.add_argument("--bus", type=int, default=None, help="price bus (default first; others need experiments.inner_buses output); output dir suffix _bus<id>")
+    ap.add_argument("--btable", action="store_true", help="no recompute: write B_cap<c>.md (local B ± se of every statistic of delta_cap<c>.parquet) for --cap (default 1000)")
     ap.add_argument("--nx", type=int, default=27)
     ap.add_argument("--table", action="store_true", help="no recompute: write interval_cap<c>.md (bootstrap se) for the caps in the saved moderate_cap_draws.parquet")
     a = ap.parse_args()
     tag = a.tag or TAGS[a.case]
     voll = cs.VOLL[a.case]
+    if a.btable:
+        cap = a.cap or MODERATE[a.case]
+        t = cap_B_table(a.case, cap)
+        L = [f"# Local B ± se at cap {cap:g} $/MWh, {a.case} {tag}", "",
+             "B = sqrt(sum over the groups bias, spread, tail, skew, rho, nug of B2) from results/<case>_nested/<run>/delta_cap<c>.parquet; se = sqrt(sum se_B2^2) / (2 B) "
+             "(delta method on the group sums, no bootstrap). A sensitivity, not an sd. Units: $/MWh for E and E+ and T, probability for P.", "",
+             "| statistic | Q0 | B ± se |", "|---|---|---|"]
+        L += [f"| {r.q} | {r.Q0:.4g} | {r.B:.4g} ± {r.B_se:.2g} |" for r in t.itertuples()]
+        out = gc.ROOT / "results" / "cap_sweep" / f"{a.case}_{tag}"
+        (out / f"B_cap{cap:g}.md").write_text("\n".join(L) + "\n")
+        print("\n".join(L))
+        return
     if a.table:
         out = gc.ROOT / "results" / "cap_sweep" / f"{a.case}_{tag}{f'_bus{a.bus}' if a.bus else ''}"
         d = pd.read_parquet(out / "moderate_cap_draws.parquet")

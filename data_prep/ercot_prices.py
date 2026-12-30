@@ -148,9 +148,16 @@ if __name__ == "__main__":
         out = os.path.join(ERCOT_DATA, f"prices_{year}.parquet")
         df.to_parquet(out, index=False)
         print(df.groupby(["market", "price_type", "location_type"], observed=True).size(), "rows ->", out)
+        lines = [f"# ERCOT {year} price quantiles ($/MWh)", "",
+                 "Source: ERCOT public API (data_prep/fetch_ercot_prices.py): RT settlement point prices np6-905-cd/spp_node_zone_hub (15 min),",
+                 "DAM settlement point prices np4-190-cd/dam_stlmnt_pnt_prices (hourly), SCED system lambda np6-322-cd/sced_system_lambda.",
+                 f"Written by data_prep/ercot_prices.py --year {year}.", "", "| market | price | location | n | median | p95 | p99 | max |", "|---|---|---|---|---|---|---|---|"]
         for m, t, loc in [("RT", "SPP", "HB_BUSAVG"), ("DA", "SPP", "HB_BUSAVG"), ("RT", "lambda", "SYSTEM")]:
             p = df[(df.market == m) & (df.price_type == t) & (df.location == loc)]["price"]
             print(m, t, loc, "median %.2f p95 %.2f p99 %.2f max %.2f $/MWh" % (p.median(), p.quantile(.95), p.quantile(.99), p.max()))
+            lines.append(f"| {m} | {t} | {loc} | {len(p)} | {p.median():.1f} | {p.quantile(.95):.1f} | {p.quantile(.99):.1f} | {p.max():.0f} |")
+        with open(os.path.join(ERCOT_DATA, f"prices_{year}_summary.md"), "w") as f:
+            f.write("\n".join(lines) + "\n")
         rt = df[(df.market == "RT") & (df.location == "HB_BUSAVG") & (df.price_type == "SPP")]
         n = rt.groupby(rt["time"].dt.tz_convert("America/Chicago").dt.date).size()
         print("RT intervals on DST/odd days:", n[n != 96].to_dict())

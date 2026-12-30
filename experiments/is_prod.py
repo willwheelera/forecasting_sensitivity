@@ -2,6 +2,7 @@
 from lmpsens.dcopf import DualFace
 from lmpsens.dcopf import capped_lmp
 from pathlib import Path
+import json
 import numpy as np
 import pandas as pd
 import time
@@ -103,7 +104,7 @@ def zone_family_run(pool, rng, n, m, S, nu_q, D, v, loaded, col, block, bus, low
              low=share, low_se=share_se)
     z = dict(names=names, loc=np.r_[np.nan, D["loc"]], scale=np.r_[np.nan, D["scale"]], mass=np.r_[np.nan, D["mass"]],
              omega1=Z_["omega1"], omega2=Z_["omega2"], omega_bar=Z_["omega_bar"], hits=hc[:K], hits_nom=int(hc[K]))
-    df = pd.DataFrame(dict(sample=np.arange(n), stage=Z_["stage"], comp=comp, s=Z_["s"], log_w=lw, shed_mw=shed,
+    df = pd.DataFrame(dict(sample=np.arange(n), stage=Z_["stage"], comp=comp, s=Z_["s"], log_w=lw, log_w2=np.r_[np.full(n1, np.nan), Z_["lw2"]], shed_mw=shed,
                            **{f"lmp_{bus}": lmp[:, 0], f"lmp_up_{bus}": bd["up"], f"lmp_dn_{bus}": bd["dn"]},
                            **{f"logq_{nm}": Z_["L"][:, j] for j, nm in enumerate(names)}))
     return r, df, z
@@ -296,6 +297,9 @@ def is_main(args):
         if pool is not None:
             pool.terminate()
     pd.concat(samp, ignore_index=True).to_parquet(out / "samples.parquet", index=False)
+    if zw:  # exact mixture weights (the summary prints 3 decimals): log_w2 of the samples is log p / q(omega2), stage 2 only
+        (out / "meta.json").write_text(json.dumps({f"IS {fam}": {k_: np.asarray(z[k_]).tolist() for k_ in ("names", "omega1", "omega2", "omega_bar")}
+                                                   for fam, z in zw.items()}, indent=1))
     for f_ in ("samples_partial.parquet", "estimates_partial.csv", "plain_partial.parquet"):
         (out / f_).unlink(missing_ok=True)
     L = [f"# Shedding importance sampling, {case} ({spec['dataset']} fits, raw ISO forecast errors)", "",

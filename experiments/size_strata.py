@@ -135,10 +135,10 @@ def fit_time(n_grid, met, wall, limit):
                                    "using it, the strata run will likely hit its timeout"]
 
 
-def plain_rate(d, case):
-    """Solves per second of the plain run in directory d: from the last 'draws i/B, N solves, T s' line of its log d.parent /
-    (d.name + '.log'), else RATE[case]. Returns (rate, source)."""
-    log = Path(d).parent / f"{Path(d).name}.log"
+def plain_rate(d, case, log=None):
+    """Solves per second of the plain run in directory d: from the last 'draws i/B, N solves, T s' line of its log (default d.parent /
+    (d.name + '.log'); the cluster's slurm output via --log), else RATE[case]. Returns (rate, source)."""
+    log = Path(log) if log else Path(d).parent / f"{Path(d).name}.log"
     if log.exists():
         hits = re.findall(r"draws \d+/\d+, (\d+) solves, ([\d.]+) s", log.read_text())
         if hits and float(hits[-1][1]) > 0:
@@ -212,13 +212,18 @@ def main(argv=None):
     ap.add_argument("--from", dest="plain", required=True, help="finished plain run directory (nested.parquet, summary.md)")
     ap.add_argument("--timeout-s", type=float, default=21600, help="the strata step's timeout, s (rule 4)")
     ap.add_argument("--corr-pairs", default=None, help="as experiments/nested.py (default: the case's; 'none' = independent)")
+    ap.add_argument("--log", default=None, help="the plain run's log with its 'draws i/B, N solves, T s' lines (default <dir>.log; the cluster's results/slurm/*.out)")
+    ap.add_argument("--season", choices=("summer", "winter"), default="summer", help="season of the plain run (its zone fits, load level and commitment)")
+    ap.add_argument("--scarcity", default=None, choices=(None, "iso"), help="price model of the plain run, as experiments/nested.py (reserve curve name)")
+    ap.add_argument("--fast-start-mw", type=float, default=None, help="as experiments/nested.py: quick-start MW of the plain run's price model")
     args = ap.parse_args(argv)
     from experiments import grid_cases as gc
     from experiments import nested
+    gc.set_season(args.season)
     d = Path(args.plain)
     seed, family = run_meta(d)
     spec = gc.CASES[args.case]
-    c, net, zone_all = gc.load_network(args.case)
+    c, net, zone_all = gc.load_network(args.case, args.scarcity or None, args.fast_start_mw or None)
     m, rc, _, _ = nested.band_setup(args.case, family, c, zone_all)
     cps = spec.get("corr_pairs", "") if args.corr_pairs is None else args.corr_pairs
     if cps and cps != "none":
@@ -229,7 +234,7 @@ def main(argv=None):
     b = nested.strata_basis(d, m, rc, seed, e_rows)
     per = b["per"]
     ratio = float((per.n_inner / per.R).iloc[0]) if "n_inner" in per and per.n_inner.notna().any() else 1.0
-    rate, src = plain_rate(d, args.case)
+    rate, src = plain_rate(d, args.case, args.log)
     setup = SETUP_S[args.case]
     res = choose(per, b["z"], b["u"], b["rows_u"], b["rows_n"], wall_of=lambda nh, Rh: setup + ratio * float(nh @ Rh) / rate,
                  limit=TIME_FRAC * args.timeout_s)

@@ -14,6 +14,7 @@ nug / inner noise [SEED, 10, m] / [SEED, 12, m] (draw i: [SEED, 12, m, i]), inne
 2 inflated; direction bootstrap [SEED, 14]."""
 import argparse
 import pathlib
+import shutil
 import time
 
 import numpy as np
@@ -151,11 +152,12 @@ def toy_validation(u, rng, n=40000, c=0.7, level=36.0):
 KAPPA_TOY = 1.1
 
 
-def run_method(pool, m, rc, ctx, z, mid, R, nb=200, on_part=None, label=None):
+def run_method(pool, m, rc, ctx, z, mid, R, nb=200, on_part=None, label=None, shard_dir=None, resume=False):
     """V (n,) and its inner bootstrap se (n,) for latent draws z (n, D): zone_theta(latent=z) -> nested_inner (R samples per draw,
     draw i seed [SEED, 12, mid, i]); V = revenue_curve at c0, se from nb multinomial resamples of the R inner samples.
     V and se are reduced after each group of draws (the multinomial stream runs in draw order, so the values equal a single pass);
-    on_part(V[:k], se[:k], P[:k], solves) is called after each group (partial saving), label prints one progress line per group."""
+    on_part(V[:k], se[:k], P[:k], solves) is called after each group (partial saving), label prints one progress line per group.
+    shard_dir, resume: per-group shards of nest.nested_inner; a resumed run replays the saved groups (V, se identical to an uninterrupted run)."""
     th = zth.zone_theta(np.random.default_rng([SEED, 10, mid]), m, rc, GROUPS, len(z), latent=z)
     P = theta_params(th, m)
     keep, one = [], np.ones(R)
@@ -177,7 +179,9 @@ def run_method(pool, m, rc, ctx, z, mid, R, nb=200, on_part=None, label=None):
             on_part(V[:state["k"]], se[:state["k"]], P[:state["k"]], got[2])
 
     _, _, solves = nest.nested_inner(pool, m, th, GROUPS, [SEED, 12, mid], R, ctx["thr"], m["loaded"], ctx["cols"], max(2 * ctx["workers"], 1), keep=keep,
-                                   on_group=reduce, label=label)
+                                   on_group=reduce, label=label, shard_dir=shard_dir, resume=resume)
+    if state["k"] < len(z):  # groups replayed from shards never call on_group
+        reduce((None, None, solves))
     keep.clear()
     return V, se, solves, P, int(th["rho_clip"].sum())
 
@@ -232,6 +236,7 @@ def main():
     ap.add_argument("--nboot", type=int, default=1000)
     ap.add_argument("--delta", type=float, default=1.0)
     ap.add_argument("--kappa-mix", type=float, default=1.5)
+    ap.add_argument("--resume", action="store_true", help="step 4: reuse the methods finished (stages/) and the groups of draws done (shards/) by a killed run (same seed, sizes and proposals; the times of summary.md cover the part solved now)")
     args = ap.parse_args()
     if args.plain_capped:
         if args.small:
@@ -324,11 +329,24 @@ def main():
     pool = opool.make_pool(gc.pool_source("ny"), args.workers, pilot["lines"])
     ctx = dict(thr=np.array([40.0, 40.0]), cols=cols, workers=args.workers, c0=c0)
     T, res, rows, solves = {}, {}, [], {}
+    import hashlib
+    stage_dir = out / "stages"  # one npz per finished method; groups of draws within a method are in out/shards/<method>
+    gc.check_resume_meta(stage_dir, dict(seed=SEED, R=args.R, nref=args.nref, nmix=args.nmix, ninf=args.ninf, delta=args.delta, kappa_mix=args.kappa_mix,
+                                         kappa=float(kap), c0=c0, small=args.small, z={k: hashlib.md5(np.ascontiguousarray(v).tobytes()).hexdigest() for k, v in zz.items()}),
+                         args.resume)
     try:
         for mid, name in enumerate(METHODS):
             t0 = time.perf_counter()
-            V, se, solves[name], P, nclip = run_method(pool, m, rc, ctx, zz[name], mid, args.R)
-            T[name] = time.perf_counter() - t0
+            if args.resume and (stage_dir / f"{name}.npz").exists():
+                with np.load(stage_dir / f"{name}.npz") as f_:
+                    V, se, P, solves[name], nclip, T[name] = f_["V"], f_["se"], f_["P"], int(f_["solves"]), int(f_["nclip"]), float(f_["T"])
+                print(f"{name}: {len(V)} draws loaded from stages/", flush=True)
+            else:
+                V, se, solves[name], P, nclip = run_method(pool, m, rc, ctx, zz[name], mid, args.R, label=name,
+                                                           shard_dir=out / "shards" / name, resume=args.resume)
+                T[name] = time.perf_counter() - t0
+                np.savez(stage_dir / f"{name}.tmp.npz", V=V, se=se, P=P, solves=solves[name], nclip=nclip, T=T[name])
+                (stage_dir / f"{name}.tmp.npz").replace(stage_dir / f"{name}.npz")
             res[name] = (V, se, nclip)
             rows.append(pd.DataFrame(dict(draw=np.arange(len(V)), method=name, logw=lw[name], logq=lw[name] * 0, V=V, V_se=se, u_proj=zz[name] @ u,
                                           **{p_: P[:, j] for j, p_ in enumerate(od.PARAMS)})))
@@ -336,6 +354,8 @@ def main():
     finally:
         pool.terminate()
     pd.concat(rows, ignore_index=True).to_parquet(out / "draws.parquet", index=False)
+    shutil.rmtree(stage_dir, ignore_errors=True)  # complete: the stages and shards were for --resume
+    shutil.rmtree(out / "shards", ignore_errors=True)
 
     # targets
     n2 = args.nmix  # equal budget: the first n2 plain draws

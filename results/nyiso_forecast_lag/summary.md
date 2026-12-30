@@ -1,5 +1,7 @@
 # Lag structure of NYISO load-forecast errors (standardized residual r)
 
+Cells using the most recent earlier year (cell missing from the memory window), summed over targets none and all levels/specs: 0
+
 Zones ['CAPITL', 'CENTRL', 'DUNWOD', 'GENESE', 'HUDVL', 'LONGIL', 'MHKVL', 'MILLWD', 'NORTH', 'NYC', 'WEST']; test years [2010, 2011, 2012, 2013, 2014, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]; r = (e - b sd0)/sd0 with the Y-1 cell, units of the cell sd. Statistics pool the season-years 2010..2025 where the lagged value is finite; per-year se = sd over years / sqrt(n years). OPF solves: 0.
 
 ## 1. Lag correlation corr(r_t, r_(t-k)); pacf from Durbin-Levinson on the pooled acf, k <= 48
@@ -20,6 +22,72 @@ Zones ['CAPITL', 'CENTRL', 'DUNWOD', 'GENESE', 'HUDVL', 'LONGIL', 'MHKVL', 'MILL
 |     120 |  0.158 |      0.022 |     -0.02  |      0.376 | nan     |
 |     144 |  0.15  |      0.022 |      0.005 |      0.393 | nan     |
 |     168 |  0.159 |      0.022 |      0.042 |      0.411 | nan     |
+
+## 1b. Lag correlation by season of the target hour t (winter Dec-Feb, spring Mar-May, summer Jun-Aug, autumn Sep-Nov), pooled over test years and zones; corr = pooled pairs, corr_year_mean = mean of the per-year correlations, se = sd of those over season-years / sqrt(n years); hours = local hour of day of t ('all' or 16-19, the battery runs' cell). within = False: r as in section 1 (a season-year's level shift of r counts as correlation); within = True: r minus its (season-year, season, hour, zone) mean and both errors in the same season of the same season-year, the day-to-day correlation for fixed season parameters
+
+| season   | hours   | within   |   lag_h |   corr |   corr_year_mean |   se_years |   n_years |   n_pairs |
+|:---------|:--------|:---------|--------:|-------:|-----------------:|-----------:|----------:|----------:|
+| winter   | all     | False    |       1 |  0.921 |            0.915 |      0.005 |        16 |    381194 |
+| winter   | all     | False    |      24 |  0.4   |            0.411 |      0.018 |        16 |    381194 |
+| winter   | all     | False    |      48 |  0.189 |            0.182 |      0.02  |        16 |    381194 |
+| winter   | all     | False    |     168 |  0.141 |            0.129 |      0.015 |        16 |    381194 |
+| spring   | all     | False    |       1 |  0.917 |            0.913 |      0.004 |        16 |    384182 |
+| spring   | all     | False    |      24 |  0.48  |            0.45  |      0.022 |        16 |    379872 |
+| spring   | all     | False    |      48 |  0.287 |            0.248 |      0.03  |        16 |    379608 |
+| spring   | all     | False    |     168 |  0.192 |            0.147 |      0.033 |        16 |    378288 |
+| summer   | all     | False    |       1 |  0.923 |            0.918 |      0.004 |        16 |    388608 |
+| summer   | all     | False    |      24 |  0.441 |            0.404 |      0.029 |        16 |    388608 |
+| summer   | all     | False    |      48 |  0.247 |            0.198 |      0.037 |        16 |    388608 |
+| summer   | all     | False    |     168 |  0.2   |            0.149 |      0.038 |        16 |    388608 |
+| autumn   | all     | False    |       1 |  0.924 |            0.917 |      0.005 |        16 |    379916 |
+| autumn   | all     | False    |      24 |  0.503 |            0.465 |      0.026 |        16 |    375846 |
+| autumn   | all     | False    |      48 |  0.276 |            0.233 |      0.029 |        16 |    375846 |
+| autumn   | all     | False    |     168 |  0.104 |            0.08  |      0.028 |        16 |    375846 |
+| winter   | 16-19   | False    |      24 |  0.5   |            0.47  |      0.014 |        16 |     63536 |
+| winter   | 16-19   | False    |      48 |  0.251 |            0.21  |      0.02  |        16 |     63536 |
+| spring   | 16-19   | False    |      24 |  0.449 |            0.401 |      0.023 |        16 |     63316 |
+| spring   | 16-19   | False    |      48 |  0.253 |            0.194 |      0.03  |        16 |     63272 |
+| summer   | 16-19   | False    |      24 |  0.416 |            0.371 |      0.032 |        16 |     64768 |
+| summer   | 16-19   | False    |      48 |  0.214 |            0.159 |      0.04  |        16 |     64768 |
+| autumn   | 16-19   | False    |      24 |  0.525 |            0.483 |      0.022 |        16 |     62656 |
+| autumn   | 16-19   | False    |      48 |  0.285 |            0.23  |      0.028 |        16 |     62656 |
+| winter   | all     | True     |       1 |  0.923 |            0.92  |      0.003 |        16 |    381018 |
+| winter   | all     | True     |      24 |  0.313 |            0.34  |      0.016 |        16 |    376970 |
+| winter   | all     | True     |      48 |  0.072 |            0.082 |      0.015 |        16 |    372746 |
+| winter   | all     | True     |     168 |  0.022 |            0.027 |      0.011 |        16 |    351626 |
+| spring   | all     | True     |       1 |  0.913 |            0.914 |      0.004 |        16 |    384017 |
+| spring   | all     | True     |      24 |  0.359 |            0.358 |      0.014 |        16 |    375912 |
+| spring   | all     | True     |      48 |  0.123 |            0.123 |      0.02  |        16 |    371688 |
+| spring   | all     | True     |     168 |  0.006 |            0.001 |      0.021 |        16 |    350568 |
+| summer   | all     | True     |       1 |  0.922 |            0.921 |      0.004 |        16 |    388432 |
+| summer   | all     | True     |      24 |  0.301 |            0.3   |      0.014 |        16 |    384384 |
+| summer   | all     | True     |      48 |  0.059 |            0.058 |      0.014 |        16 |    380160 |
+| summer   | all     | True     |     168 |  0.011 |            0.012 |      0.014 |        16 |    359040 |
+| autumn   | all     | True     |       1 |  0.921 |            0.916 |      0.006 |        16 |    379740 |
+| autumn   | all     | True     |      24 |  0.409 |            0.386 |      0.024 |        16 |    371622 |
+| autumn   | all     | True     |      48 |  0.139 |            0.117 |      0.023 |        16 |    367398 |
+| autumn   | all     | True     |     168 | -0.076 |           -0.064 |      0.021 |        16 |    346289 |
+| winter   | 16-19   | True     |      24 |  0.399 |            0.395 |      0.013 |        16 |     62832 |
+| winter   | 16-19   | True     |      48 |  0.103 |            0.101 |      0.018 |        16 |     62128 |
+| spring   | 16-19   | True     |      24 |  0.345 |            0.341 |      0.021 |        16 |     62656 |
+| spring   | 16-19   | True     |      48 |  0.114 |            0.114 |      0.027 |        16 |     61952 |
+| summer   | 16-19   | True     |      24 |  0.302 |            0.296 |      0.017 |        16 |     64064 |
+| summer   | 16-19   | True     |      48 |  0.061 |            0.059 |      0.017 |        16 |     63360 |
+| autumn   | 16-19   | True     |      24 |  0.438 |            0.412 |      0.021 |        16 |     61952 |
+| autumn   | 16-19   | True     |      48 |  0.151 |            0.123 |      0.024 |        16 |     61248 |
+
+Summer minus winter, mean over years of the per-year differences (paired by year, so it is the difference of the corr_year_mean values, not of corr)
+
+| within   | hours   |   lag_h |   summer_minus_winter_yearmean |   se_paired_years |   diff_in_se |
+|:---------|:--------|--------:|-------------------------------:|------------------:|-------------:|
+| False    | all     |      24 |                         -0.007 |             0.038 |       -0.192 |
+| False    | all     |      48 |                          0.016 |             0.045 |        0.354 |
+| False    | 16-19   |      24 |                         -0.099 |             0.041 |       -2.444 |
+| False    | 16-19   |      48 |                         -0.051 |             0.046 |       -1.126 |
+| True     | all     |      24 |                         -0.04  |             0.025 |       -1.587 |
+| True     | all     |      48 |                         -0.024 |             0.019 |       -1.286 |
+| True     | 16-19   |      24 |                         -0.099 |             0.028 |       -3.509 |
+| True     | 16-19   |      48 |                         -0.041 |             0.02  |       -2.046 |
 
 ## 2. corr(r_t, EWMA of r ending k h back), rows k, columns half-life H (h)
 

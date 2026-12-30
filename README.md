@@ -130,55 +130,49 @@ Sources: `results/{nyiso,ercot}_forecast_{harmonic,gas}/summary.md`, `results/{n
 ### Grids: New York and Texas 2k
 
 The New York case has 1446 loaded buses in 11 zones (summer hours 16–19), VOLL 2000 $/MWh; the Texas 2k case has 1165 loaded buses in 8 zones, VOLL 5000 $/MWh.
-The threshold c is the 0.9 quantile at the fitted θ0 from the centre run `mixbus_T_B2000_ml`: 32.49 at NY bus 1486, 235.42 at TX bus 7293.
+The threshold c is the 0.9 quantile of min(λ, 1000) at the fitted θ0 (`results/cap_sweep/*/interval_cap1000.md`): 32.52 at NY bus 1486, 231.18 at TX bus 7293, 35.71 at TX bus 7049.
+Prices in the statistics below are capped at 1000 $/MWh, min(λ, 1000), unless a line says VOLL.
 
 **Parameter drift gives a wide spread of price statistics, far above sampling error.**
-Sources: `results/ny_nested/strata_A_ml/error_table.md` (2000 θ draws, 6,042,620 OPF solves) and `results/texas2k_nested/strata_A_ml/error_table.md` (2000 θ draws, 1,316,990 OPF solves).
+Sources: `results/cap_sweep/ny_strata_A_ml_inner_tracker_scarcity_iso/interval_cap1000.md` (NY, 2000 θ draws, 6,042,620 OPF solves, `results/ny_nested/strata_A_ml_inner_tracker_scarcity_iso/error_table.md`), `results/cap_sweep/texas2k_strata_A_ml_inner_tracker_scarcity_iso_fs6000/interval_cap1000.md` (TX bus 7293, 2000 θ draws, 1,316,990 solves, `results/texas2k_nested/strata_A_ml_inner_tracker_scarcity_iso_fs6000/error_table.md`) and the `…_bus7049` run in the same folder. Price cap 1000 $/MWh. Q0 is the statistic at θ0 (summary.md of each cap_sweep run gives its se); nested mean and nested sd are over θ draws with inner noise removed; ± is 1 se.
 
-| statistic | Q0 at θ0 | nested mean | nested sd | fixed-θ0 se at equal solves |
-|---|---|---|---|---|
-| NY E[λ1486] | 34.6 ± 0.19 | 36 ± 0.068 | 4.63 ± 0.16 | 0.024 |
-| NY P(λ1486 > 32.49) | 0.0994 ± 0.00095 | 0.117 ± 0.0013 | 0.05 ± 0.001 | |
-| NY P(shed) | 0.00085 ± 9.2e-05 | 0.00147 ± 2.7e-05 | 0.00192 ± 6.5e-05 | |
-| NY T(λ1486 > 32.49) | 55.9 ± 1.8 | 63 ± 0.41 | 30.2 ± 0.64 | |
-| TX E[λ7293] | 284 ± 2 | 382 ± 3 | 252 ± 6.5 | 0.56 |
-| TX P(λ7293 > 235.42) | 0.0998 ± 0.00095 | 0.122 ± 0.0018 | 0.0817 ± 0.0015 | |
-| TX P(shed) | 0.0181 ± 0.00042 | 0.0389 ± 0.00063 | 0.0518 ± 0.0014 | |
-| TX T(λ7293 > 235.42) | 1.13e3 ± 18 | 1.58e3 ± 29 | 1.28e3 ± 24 | |
+| statistic | Q0 at θ0 | nested mean | nested sd |
+|---|---|---|---|
+| NY E[λ1486] | 57.51 | 61.74 ± 0.24 | 15.93 ± 0.24 |
+| NY P(λ1486 > 32.52) | 0.09993 | 0.1175 ± 0.00076 | 0.03968 ± 0.00058 |
+| NY P(shed) | 0.00054 | 0.0007988 ± 1.8e-05 | 0.001054 ± 4.1e-05 |
+| NY T(λ1486 > 32.52) | 285 | 269.2 ± 1.2 | 62 ± 1.2 |
+| TX E[λ7293] | 195.3 | 197.6 ± 0.17 | 7.248 ± 0.22 |
+| TX P(λ7293 > 231.18) | 0.09968 | 0.1203 ± 0.0019 | 0.0594 ± 0.0012 |
+| TX P(shed) | 0.0002 | 0.0009454 ± 3.2e-05 | 0.001815 ± 0.00011 |
+| TX T(λ7293 > 231.18) | 263.7 | 281.4 ± 0.99 | 38.96 ± 1.2 |
+| TX E[λ7049] | 36.16 | 39.22 ± 0.11 | 6.811 ± 0.24 |
+| TX P(λ7049 > 35.71) | 0.08233 | 0.1298 ± 0.0018 | 0.09167 ± 0.0016 |
 
-- The nested mean sits above Q0 on both grids: averaging over drift raises the expected price and the shedding probability.
-- The distribution over draws is skewed. The 95% quantile of E[λ] over draws is 45.2 ± 0.37 (NY 1486) and 905 ± 17 (TX 7293).
-- Fewer draws give the same sds. With 200 draws (`strata_A_ml_subset200`; 604,140 and 130,790 solves) the E and P(shed) sds agree with the 2000-draw run within 1 se: NY E[λ1486] 4.85 ± 0.62, TX E[λ7293] 265 ± 26.
-- The plain nested runs (`results/{ny,texas2k}_nested/mixbus_T_B2000_ml/summary.md`, 3,000,000 solves each) agree: NY E[λ1486] sd 5.07 ± 0.33, TX E[λ7293] sd 240 ± 8.3.
-- TX T7293 is not settled. Its nested sd is 1.28e3 ± 24 (half-sample se), 1.16e3 ± 24 (10-group jackknife, `strata_A_ml_jk10`) and 1.04e3 ± 14 in the plain run. This is under investigation.
+- The nested mean sits above Q0 on both grids for E, P and P(shed): averaging over drift raises the expected price and the shedding probability. The tail mean T on NY is the exception (269.2 against 285).
+- The 5% and 95% quantiles over draws of NY E[λ1486] are 41.11 ± 0.55 and 92.37 ± 0.75 (`interval_cap1000.md`), so the distribution over draws is wide and skewed.
+- Price cap matters for the TX level and spread. The nested sd of E[λ7293] is 7.248 at cap 1000 and 14.32 at VOLL 5000; for NY E[λ1486] the nested sd at VOLL 2000 is 16.9 ± 0.26 (`results/paper_numbers/summary.md`, `…/error_table.md`).
 
 **The local interval B is a separate, cheaper number, not an sd.**
-Source: `results/cross_group_effect_strata_A_ml/summary.md` (no OPF solves).
-- B with independent groups: 2.523 for NY E[λ1486], 140.8 for TX E[λ7293].
-- On TX the linear interval Q0 ± 1.645 B runs negative at three buses (`results/texas2k_nested/strata_A_ml/summary.md`); the nested 5–95% range of E[λ7293] is 193–905.
+Sources: `results/cross_group_effect_strata_A_ml_inner_tracker_scarcity_iso/summary.md` (NY) and `results/cross_group_effect_strata_A_ml_inner_tracker_scarcity_iso_fs6000/summary.md` (TX); no OPF solves. The B magnitudes at cap 1000 are not in a summary.md; the VOLL-cap values are in the `error_table.md` files above.
 
-**Correlation between parameter groups matters on NY, little on TX.**
-Source as above. B with correlated groups over B with independent groups: NY E[λ1486] 0.722 ± 0.077, NY P(shed) 0.356 ± 0.176, NY T1486 0.772 ± 0.069; TX E[λ7293] 1.047 ± 0.038, T7293 1.042 ± 0.033. The dominant NY pair is log s with 1/ν; the dominant TX pair is bias with log s.
+**Correlation between parameter groups matters on NY P(shed), little elsewhere.**
+Same sources. B with correlated groups over B with independent groups: NY E[λ1486] 0.968 ± 0.025, NY P(shed) 0.554 ± 0.168, NY T1486 0.917 ± 0.041; TX E[λ7293] 1.057 ± 0.051, E[λ7049] 1.056 ± 0.046, T7293 1.052 ± 0.046, T7049 1.137 ± 0.148. The dominant NY pair is log s with 1/ν; the dominant TX pair is bias with log s.
 
 **The error family matters little next to parameter drift.**
-Sources: `results/{ny,texas2k}_family_paired_four/summary.md` (300,000 solves each; skew-t, JSU and NIG, each from its own maximum-likelihood fit, common random numbers).
-- NY E[λ1486]: JSU − skew-t 0.237 ± 0.039, NIG − skew-t 0.131 ± 0.025, against a nested sd of 4.63.
-- TX E[λ7293]: JSU − skew-t 5.92 ± 0.38, NIG − skew-t 1.38 ± 0.17, against a nested sd of 252.
-- P(shed), JSU − skew-t: NY 0.00011 ± 3.3e-05, TX 0.00105 ± 0.0001.
+Sources: `results/paper_numbers/summary.md` (arm means of E[min(λ, 1000)] over 100,000 paired samples per family, no solves beyond the run) and `results/{ny_family_paired_scarcity_iso,texas2k_family_paired_scarcity_iso_fs6000}/summary.md` (300,000 solves each; skew-t, JSU and NIG, each from its own maximum-likelihood fit, common random numbers).
+- E at cap 1000, skew-t / JSU / NIG: NY 1486 56.91 / 57.11 / 57.11; TX 7293 195.22 / 196.36 / 196.18; TX 7049 36.15 / 36.42 / 36.15. The nested sd is 15.93 (NY 1486), 7.25 (TX 7293), 6.81 (TX 7049).
+- NY P(λ1486 > 32.5158): 0.0995 / 0.0992 / 0.0991. TX P(λ7293 > 231.182): 0.1 / 0.103 / 0.102.
 
-**Data sampling agrees with the fitted model on E[λ] and P(shed).**
-Sources: `results/ny_bootstrap/summary.md` (7728 historical hours, 21 years, 7728 solves, shed in 4 hours) and `results/texas2k_bootstrap/summary.md` (3308 hours, 9 years, 3308 solves, shed in 63 hours). Data sampling se is clustered by year; the fitted value is Q0 at θ0.
-- NY E[λ1486]: 33.99 ± 0.77 against 34.58 ± 0.19. TX E[λ7293]: 291.3 ± 22 against 283.8 ± 2.
-- TX P(shed): 0.01904 ± 0.0047 against 0.01815 ± 0.00042.
-- TX P(λ7293 > 235.42) is higher in the data: 0.1415 ± 0.013 against 0.09982 ± 0.00095.
-- The bootstrap 5–95% interval of the tail mean T is 37.88–72.55 (NY 1486) and 585.8–1279 (TX 7293).
+**Data sampling (bootstrap of historical hours, clustered by year) against the fitted model.**
+Sources: `results/ny_bootstrap_scarcity_iso/summary.md` (7728 hours, 7728 solves) and `results/texas2k_bootstrap_scarcity_iso_fs6000/summary.md` (3308 hours, 3308 solves). These summaries are at the VOLL cap (NY 2000, TX 5000), not cap 1000; the cap-1000 data sampling values in the paper are not in a summary.md.
+- NY E[λ1486] 58.91 ± 3.8 (year se), bootstrap interval 51.46–67.86; P(λ1486 > 32.52) 0.1145 ± 0.0086; T 265.1 with interval 213.2–318.1.
+- TX E[λ7293] 199.5 ± 1.1, interval 196.9–203; P(λ7293 > 231.18) 0.1273 ± 0.0093; T 262.3 with interval 249–287.5; P(shed) 0. TX 7049: E 36.29 ± 1.1, P 0.0795 ± 0.011.
 
 **Importance sampling cuts the variance of P(shed).**
-Sources: `results/{ny,texas2k}_is_zone/ml/summary.md`. Variance ratio of plain to IS per sample: 280.4 ± 3.4 (NY), 23.6 ± 0.1 (TX); at equal total solves including the scan: 234.6 ± 2.9 (NY, 107,541 solves), 20.0 ± 0.1 (TX, 106,102 solves).
+Sources: `results/ny_is_zone/ml_scarcity_iso/summary.md` (P(shed) 0.000466 ± 3.4e-06, 107,535 solves including 7535 scan solves) and `results/texas2k_is_zone/ml_scarcity_iso_fs6000/summary.md` (0.000162 ± 1.2e-06, 105,838 solves including 5838 scan solves). Variance gain over plain sampling at equal solves, from `results/outline_fill_1219/summary.md`: NY 22.5 ± 0.6, TX 11.0 ± 1.6 (modelled from the IS second moment, not a measured plain run).
 
-**n\*, the sample size beyond which parameter uncertainty exceeds sampling error,** is being recomputed for the maximum-likelihood fit; the existing `nstar.md` files predate it.
-
-**Battery decision.** Commit-vs-keep at TX bus 7293 is pending on the TX `strata_A_ml_inner` run.
+**Battery decision and n\*:** pending: winter reruns with winter-fitted inputs.
 
 ## Repository layout
 

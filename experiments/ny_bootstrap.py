@@ -25,6 +25,8 @@ summed error, data vs the skew-t base model; writes tail.parquet and appends a s
 import argparse
 import datetime
 import os
+import pickle
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -340,8 +342,19 @@ def step2_run(args, out, c, net, m, meta, tgt, days, day_year, names, thr, ref, 
     Wd = bs.two_level_weights(np.random.default_rng(SEED + 1), day_year, args.B)
     yi = np.unique(day_year, return_inverse=True)[1]
     rows, reps, times, solves = [], [], [], 0
+    pd_ = out / "step2_parts"  # one pickle per outer draw (draw k depends on seed, K, B and k only), so --resume continues a killed run
+    gc.check_resume_meta(pd_, dict(seed=SEED, step2_seed=STEP2_SEED, K=K, B=args.B, N=N, denom=args.denom, limit=args.limit), args.resume)
+    t_start, n_done = time.perf_counter(), 0
     for k in range(K + 1):
         t0 = time.perf_counter()
+        if args.resume and (pd_ / f"draw_{k:03d}.pkl").exists():
+            with open(pd_ / f"draw_{k:03d}.pkl", "rb") as f_:
+                r_, rep_, t_, s_ = pickle.load(f_)
+            rows += r_
+            reps.append(rep_)
+            times.append(t_)
+            solves += s_
+            continue
         tk = step2_targets(z, sd0, b0, db[k], dls[k])
         x = tk @ A.T + resid
         outs = [opool.solve_samples(net, c.pd, m["loaded"], x[lo:lo + opool.PLAIN_CHUNK], cols, cols[0], face, mon, faces=face is not None)
@@ -358,12 +371,20 @@ def step2_run(args, out, c, net, m, meta, tgt, days, day_year, names, thr, ref, 
         Fy = np.stack([Fd[yi == y].mean(0) for y in range(yi.max() + 1)])
         se_y, se_d = Fy.std(0, ddof=1) / np.sqrt(len(Fy)), Fd.std(0, ddof=1) / np.sqrt(D)
         lo_, hi_ = np.quantile(E, [0.05, 0.95], axis=0)
-        for i, q in enumerate(names):
-            rows.append(dict(draw=k, statistic=q, plain=F[:, i].mean(), balanced=E[:, i].mean(), se_year=se_y[i],
-                             se_day=se_d[i], q05=lo_[i], q95=hi_[i]))
-        reps.append(pd.DataFrame(E, columns=names).assign(draw=k, replicate=np.arange(args.B)))
+        r_ = [dict(draw=k, statistic=q, plain=F[:, i].mean(), balanced=E[:, i].mean(), se_year=se_y[i], se_day=se_d[i], q05=lo_[i], q95=hi_[i])
+              for i, q in enumerate(names)]
+        rep_ = pd.DataFrame(E, columns=names).assign(draw=k, replicate=np.arange(args.B))
+        s_ = sum(o[2]["lp"] for o in outs)
         times.append(time.perf_counter() - t0)
-        print(f"step2 draw {k}/{K}: {times[-1]:.0f} s, E[lambda {buses[0]}] {F[:, 0].mean():.3f}", flush=True)
+        rows += r_
+        reps.append(rep_)
+        tmp = pd_ / f"draw_{k:03d}.tmp"
+        with open(tmp, "wb") as f_:
+            pickle.dump((r_, rep_, times[-1], s_), f_)
+        tmp.replace(pd_ / f"draw_{k:03d}.pkl")
+        n_done += 1
+        el = time.perf_counter() - t_start
+        print(f"step2 draw {k}/{K}: {times[-1]:.0f} s, elapsed {el:.0f} s, ETA {el * (K - k) / n_done:.0f} s, E[lambda {buses[0]}] {F[:, 0].mean():.3f}", flush=True)
     res = pd.DataFrame(rows)
     pd.DataFrame(dict(draw=np.repeat(np.arange(K + 1), Z), zone=np.tile(m["zones"], K + 1), db=db.ravel(),
                       dls=dls.ravel())).to_parquet(out / "step2_params.parquet", index=False)
@@ -371,6 +392,7 @@ def step2_run(args, out, c, net, m, meta, tgt, days, day_year, names, thr, ref, 
     rep = pd.concat(reps, ignore_index=True)
     rep.to_parquet(out / "step2_replicates.parquet", index=False)
     step2_summary(out, args, m, rc, names, thr, ref, res, rep, S1, solves, times, N, db, dls)
+    shutil.rmtree(pd_, ignore_errors=True)  # complete: the per-draw parts were for --resume
 
 
 def step2_summary(out, args, m, rc, names, thr, ref, res, rep, S1, solves, times, N, db, dls):
@@ -439,6 +461,7 @@ def main(args):
     buses = gc.CASES[case]["buses"]
     cols = np.array([int(np.flatnonzero(c.bus_ids == b)[0]) for b in buses])
     out = ROOT / "results" / gc.tagged("ny_bootstrap" if case == "ny" else f"{case}_bootstrap", scarcity, fast_start)
+    out = out.with_name(out.name + args.tag)
     if args.recap:  # no solves: statistics of the saved samples.parquet (raw solver LMPs) under the cap
         meta, lmp, shed, spill, up, dn, lp, T, pilot = load_saved(out, buses)
         if args.subdir:  # write the recapped outputs to out/<subdir>, leaving the cap of the original run untouched
@@ -652,6 +675,8 @@ if __name__ == "__main__":
     ap.add_argument("--recap", action="store_true", help="no solves: recompute the statistics and summary.md from the saved samples.parquet under the cap")
     ap.add_argument("--voll", type=float, default=None, help="price cap min(lmp, VOLL) $/MWh of every statistic (default: the case's shed cost)")
     ap.add_argument("--subdir", default="", help="--recap only: write summary.md and replicates to results/.../<subdir> (e.g. cap1000)")
+    ap.add_argument("--resume", action="store_true", help="--step2: reuse the outer draws saved in step2_parts/ by a killed run (same seed, K, B, N; the solve count of summary.md covers all draws, the times those of the draws solved)")
+    ap.add_argument("--tag", default="", help="suffix of the output dir (small runs)")
     ap.add_argument("--limit", type=int, default=0, help="first N hours only (small run)")
     a = ap.parse_args()
     a.nested = a.nested or gc.centre_tag(a.scarcity or None, a.fast_start_mw or None)
