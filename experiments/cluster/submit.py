@@ -165,7 +165,7 @@ TX_NESTED_INPUTS = [
 # each at 38 workers and a 1.5 margin, plus setup (NY 300 s, TX 1200 s at n 100000). size_strata reads the plain run's measured rate from its slurm log.
 NESTED = {  # grid -> (case, seed, price buses, price-model flags, input files, plain wall h, size wall h, strata wall h)
     "ny": ("ny", "20261241", "1486,1493,651,818", NY_FLAGS, NY_NESTED_INPUTS, 1.5, 0.5, 3.0),
-    "tx": ("texas2k", "20261242", "7293,7049,7337,6320", TX_FLAGS_WINTERFIT, TX_NESTED_INPUTS, 3.0, 0.5, 5.0),
+    "tx": ("texas2k", "20261242", "7293,7049,7337,6320", TX_FLAGS_WINTERFIT, TX_NESTED_INPUTS, 21.0, 0.5, 30.0),  # winter measured 28 s per draw (job 7625617): plain resume 1772 draws x 1.5 margin; strata ~35 h, so cap + one strata_resume
 }
 PLAIN_TAG, STRATA_TAG = "mixbus_T_B2000_ml", "strata_A_ml_inner_tracker"
 NESTED_STEPS = ("plain", "size", "strata")
