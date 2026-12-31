@@ -18,6 +18,7 @@ Edit the settings, then run it.  Each job is one `sbatch` of experiments/cluster
                  sbatch jobs (--dependency=afterok): plain centre run (B 2000), experiments.size_strata on it, stratified inner-IS run.
                  A STOP of size_strata (some R_h above R0) exits nonzero and so cancels the third job: decide the sizes by hand, then submit
                  <job>_strata with the sizes in --R-strata-from's strata_sizing.json edited.
+    <grid>_nested_winter_resume   all three chained, the plain step continuing from its shards.
     <grid>_nested_winter_plain_resume, <grid>_nested_winter_strata_resume   the first / third step again with --resume (a killed run continues from its shards);
                  <grid>_nested_winter_plain, <grid>_nested_winter_size, <grid>_nested_winter_strata   one step alone.
     tx_inner     Texas inner prices at every price bus (experiments.inner_buses).
@@ -195,8 +196,8 @@ def nested_job(job):
         step = rest.removesuffix("_resume").removeprefix("_")
         if step in NESTED_STEPS:
             return grid, (step,), resume
-        if step == "" and not resume:
-            return grid, NESTED_STEPS, False
+        if step == "":  # all three chained; with _resume only the plain step resumes
+            return grid, NESTED_STEPS, resume
     return None
 
 
@@ -216,7 +217,7 @@ def submit_nested(grid, steps, resume, chain_after=None):
                       ["--from", plain, "--season", "winter", *flags, "--log", log, "--timeout-s", str(int(w_strata * 3600))], after=prev)
     if "strata" in steps:
         prev = sbatch(f"nest-{grid}-w-strata", "experiments.nested", case, hms(w_strata), NODE_CPUS,
-                      [*NESTED_FLAGS, "--theta-law", "tracker", "--R-strata-from", plain, *price, "--save-inner", "--tag", STRATA_TAG, *res], after=prev)
+                      [*NESTED_FLAGS, "--theta-law", "tracker", "--R-strata-from", plain, *price, "--save-inner", "--tag", STRATA_TAG, *(res if "plain" not in steps else [])], after=prev)
     return prev
 
 
