@@ -41,10 +41,11 @@ locational marginal price, forecast error, input uncertainty, nested Monte Carlo
 \label{sec:intro}
 
 The power grid has an increasing share of large-scale batteries that can shift load to different times.
-They plan charging, discharging or bidding using price forecast distributions.
+They plan charging, discharging, or bidding using price forecast distributions.
 In the Electric Reliability Council of Texas (ERCOT) market, the largest average hourly discharge of batteries rose by 191\% to 2.4\,GW in 2025 \cite{potomaceconomics2026}.
-Studies of battery scheduling and bidding assume a distribution of prices and optimise expected profit or loss risk \cite{hirsch2026,yurdakul2023,yinjun-wang2026}.
-Price forecasts are also judged by the simulated profit of a battery trading on them \cite{oconnor2025,hirsch2026}.
+Studies of battery scheduling and bidding assume a distribution of prices and optimise expected profit or downside risk \cite{hirsch2026,yurdakul2023,yinjun-wang2026}.
+Price forecasts are also judged by the simulated profit of a battery trading on them \cite{oconnor2025,hirsch2026,weron2026}.
+How a joint distribution of hourly price forecasts is built changes the battery's profit and its downside risk \cite{weron2026}.
 The tails of the distribution are important -- a significant portion of the average price comes from only a few high-price hours.
 In ERCOT, the market monitor attributes 46\% of the 2023 average real-time energy price to price spikes \cite{potomaceconomics2024}.
 
@@ -52,8 +53,7 @@ A price distribution is computed from a model of the errors in load and renewabl
 Electricity markets set the locational marginal price (LMP) at each network location by solving optimal power flow (OPF), the least-cost dispatch of generators that meets a forecast load.
 OPF propagates uncertainty in the forecast to a distribution of LMPs.
 Many system operators publish their past forecasts alongside the realised loads, so the errors can be modelled from these published data. %todo this sentence does not belong in this paragraph.
-Probabilistic forecasting of load, wind, solar and price is an established field, with scores that check a forecast distribution against realised values \cite{gneiting2014} and with competitions and reviews \cite{hong2016_GEF_competition,oconnor2026}.
-
+Probabilistic forecasting of load, wind, solar, and price is an established field, with scores that check a forecast distribution against realised values \cite{gneiting2014} and with competitions and reviews \cite{hong2016_GEF_competition,oconnor2026}.
 
 An error model is itself uncertain.
 Historical data gives finite samples, and the fitted model parameters come with uncertainty.
@@ -71,17 +71,19 @@ A dispatch computed for a single-point forecast can overload lines when renewabl
 System operators use chance-constrained dispatch to account for forecast uncertainty, bounding the probability of any line exceeding its limit \cite{bienstock2014,lubin2016}.
 Price distributions are also used by market participants for risk management and bidding \cite{ji2017}.
 Aside from fitting past price data, the distributions can be obtained by propagating the error distribution through OPF.
+This links each load error to the price deviation it causes.
 LMPs jump discontinuously as load hits line or generator limits, which is inherently captured by the OPF-based model.
 These discontinuities can cause the price at the forecast load to differ significantly from the expected or most likely price \cite{bo2012,khanpourCongestionStructureExceedance2026}.
 Under DC OPF with linear costs, the LMPs are otherwise constant; the price distribution is determined solely by the probability of each set of binding constraints.
 These probabilities can be computed in closed form for Gaussian load \cite{bo2012} and by Monte Carlo sampling for other distributions \cite{ji2017}.
+Only the load error distribution must be estimated from data, since the generator costs and network limits are known.
 
 Uncertainty in the error distribution itself is important for dispatch and reliability.
 A chance-constrained dispatch based on the variance of past errors can underestimate the probability of violating its constraints \cite{mieth2018}.
 The guarantee holds only for the assumed distribution, so an error in the estimated variance becomes an error in reliability.
 Distributionally robust OPF guards against violations by satisfying the constraints for an entire set of distributions, such as a family of Gaussians \cite{mieth2018}.
 A more general set that keeps the mode of the distribution fixed can also miss the target when the mode itself is uncertain \cite{li2019}.
-In reliability studies, uncertainty in the input distribution significantly widens the confidence intervals on key quantities such as the loss-of-load probability. 
+In reliability studies, uncertainty in the input distribution significantly widens the confidence intervals on key quantities such as the loss-of-load probability.
 These intervals are estimated by bootstrap resampling of the historical record \cite{dent2013,zachary2014} or by sampling the input parameters in an outer loop and running the ordinary simulation in an inner loop \cite{li2012,amiri2021,awadallah2013}.
 
 The total uncertainty in a price statistic is composed of a systematic part due to distribution uncertainty and a statistical part due to finite Monte Carlo sampling.
@@ -96,7 +98,7 @@ Our contributions are as follows.
     \item We propagate distribution uncertainty through OPF to measure its effect on LMP statistics, such as mean price and exceedance probability.
     \item We compare expected values and confidence intervals under uncertainty against single-distribution Monte Carlo sampling.
     \item We determine relevant uncertainty scales by fitting a simple parameterized model to historical data from NYISO and ERCOT at different points in time.
-    \item We demonstrate the potential of distribution uncertainty to alter market decisions in models similar to the NYISO and ERCOT networks.
+    \item We demonstrate the potential of distribution uncertainty to alter market decisions in synthetic models similar to the NYISO and ERCOT networks.
 \end{itemize}
 
 Across plausible distributions, we find substantial variation in mean prices and exceedance probabilities.
@@ -104,45 +106,81 @@ The statistical errors over a single fitted distribution typically fall below th
 Further sampling of the fixed distribution yields artificially low uncertainty estimates.
 Additional computing resources are better spent quantifying the distribution uncertainty.
 Distribution uncertainty also tends to raise the mean price above its single-distribution value for each price cap and error family we consider. 
-Battery examples show that distribution uncertainty can change an operator's planning decisions, such as when to discharge or how to split energy between day-ahead and real-time sales for a risk-averse operator.
+We give examples of the potential for distribution uncertainty to change a battery operator's planning decisions, such as when to discharge or how to partition resources between day-ahead and real-time sales for a risk-averse operator.
 
 \section{Grids and Pricing}
 \label{sec:grids}
 
-This section describes the two synthetic grids and the pricing rule behind every result.
-The error parameters come from the NYISO and ERCOT records.
-Prices come from a single-period DC-OPF with load errors only and no security constraints, as in \cite{bo2012,ji2017,khanpourCongestionStructureExceedance2026}.
+We study two synthetic grids, representing the NYISO and ERCOT networks.
+Both ISOs provide historical forecast records, which we use to estimate realistic distribution parameters and uncertainties.
+Prices are computed using DCOPF with linear costs and no security constraints.
+The study looks at a summer evening and a winter evening (hours 16 to 19), the hours when a battery sells.
 
-Each grid is defined by its network, its load and the buses where prices are studied.
-New York (NYISO, 1446 loaded buses in 11 zones) has a capacity of 34224\,MW against a forecast load of 29800\,MW.
-Texas (the 2000-bus synthetic Texas case, 1165 loaded buses in 8 zones) has 96669\,MW against 85759\,MW.
-The price buses are 1486, 1493, 651 and 818 on New York and 7049, 7293, 7337 and 6320 on Texas.
-Each grid is treated alone.
-The fitted zone distributions have a median tail weight $1/\nu$ (larger means heavier tails) of 0.098 on New York and 0.186 on Texas.
+We consider uncertainty due to the load forecast, as in \cite{bo2012,ji2017,khanpourCongestionStructureExceedance2026}.
+Each bus's load in the model is shifted by a randomly sampled forecast error, based on historical data.
+The errors are measured against the ISO's day-ahead load forecast.
+Load and forecast data provided by the ISOs are aggregated into ``zones''.
+An error distribution model is fit to each zone and is used for every bus in the zone (scaled proportional to the bus's load).
 
-Prices during scarcity depend on the pricing rule.
-Three rules are used: a stepped reserve curve, a price cap on both grids, and the VOLL as the highest price.
-The stepped reserve curve is the base rule, in which the price rises in steps as the spare generation capacity (reserve) falls, as in the ERCOT operating reserve demand curve and the NYISO shortage steps.
-We approximated the steps from the ISO tariffs.
-The DC-OPF has no reserve offer costs.
-The VOLL, the price when load is shed, is 2000\,\$/MWh on New York and 5000\,\$/MWh on Texas.
-All statistics cap the reserve-curve price at 1000\,\$/MWh on both grids.
-The VOLL is only an upper bound on the price.
+To avoid a sharp jump in price when load is shed (and to reduce load shedding), we add scarcity pricing as generation capacity nears its limits.
+We base the price curves on the actual tariffs from the ISOs and verify that the occurrence of scarcity prices is consistent with historical data in each market.
+Normally the price is the cost of the marginal generator, the last one needed to meet load.
+When spare generation capacity (reserve) falls below a system wide requirement, the price follows a stepped reserve curve, so it rises in steps as reserve falls.
+A positive price on this curve is a scarcity price.
+A line may exceed its limit at a penalty per MW of overload.
+When load is shed, the price is the value of lost load (VOLL), which lies above every step.\footnote{Surplus generation is spilled at 30\,\$/MWh.}
+Where the model gives scarcity prices more often than the market does, quick start units (generators that start within minutes) are added until the frequency matches the market.
 
-Texas includes 6\,GW of fast-start gas units, sized so that the frequency of a positive reserve price lies between the ERCOT shares of hours with an adder, 3.07\% in 2024 and 0.20\% in 2025 \cite{potomaceconomics2025,potomaceconomics2026}.
-At the fitted distribution a positive reserve price occurs in 1.9\% of the simulated Texas samples.
-New York has no such units and its frequency is 8.0\%.
-Raw Texas prices reach about 5000\,\$/MWh at the fitted distribution, far above the cap.
-The cap sits just above the 99.9th percentile of non-shedding prices at Texas buses 7049 (148.34$\pm$25.37\,\$/MWh) and 7293 (398.98$\pm$71.37) and at New York bus 1486 (967.19$\pm$0.05, a price atom).\footnote{Other pricing details: line penalty steps sit above VOLL on Texas (5251\,\$/MW), so the linear program sheds load rather than overloading a line. New York lines may exceed their limits at a stepped penalty. Surplus generation is spilled at 30\,\$/MWh on both grids. The 6\,GW of fast-start units are priced at flat cost. The zero reserve quantity on New York is a calibration result.}
+We model New York using the University of Wisconsin PERFORM 2019 on-peak case \cite{uw_perform_ny}.
+Its 1446 loaded buses are assigned to the 11 NYISO load zones according to the map included in the case.
+The summer state has a load of 29800\,MW and uses the case's committed units, wind, and solar output as given, since the case is a summer peak.
+The winter state scales each zone's load to its mean forecast load in hours 16 to 19 of December through February, which gives 25309\,MW.
+Each unit keeps its case capacity.
+The thermal units that are on in the case are committed in merit order until the online capacity is at least 1.15 times the winter load, the case's ratio of online capacity to load.
+Wind and solar keep the case's output in winter.
 
+Scarcity prices follow the NYISO statewide 30 minute reserve curve.
+The tariff curve has nine steps, from 40 to 750\,\$/MWh over 655\,MW of shortfall.
+The model merges them into five steps (40, 100, 270, 560, and 750\,\$/MWh) below the 2620\,MW 30 minute reserve requirement.
+The VOLL is 2000\,\$/MWh, above the highest NYISO reserve price of 1525\,\$/MWh (the 10 minute spinning and 10 minute total values combined).
+The 10 minute, spinning, and locational reserve curves are not modelled.
+Lines may exceed their limits at the stepped penalty of the NYISO graduated transmission demand curve (200 to 4000\,\$/MW).
+In summer, for New York, the fitted distribution gives a scarcity price in 8.0\% of the simulated samples and a mean reserve price of 24.5\,\$/MWh.
+The NYISO real time statewide 30 minute reserve price for June to September, hours 16 to 19, is at or above its first step (40\,\$/MWh) in 4.3\% of hours in 2024 and 8.4\% in 2025 \missing{citation for NYISO real-time reserve price data}.
+Its hourly mean is 8.2\,\$/MWh in 2024 and 27.7\,\$/MWh in 2025, so both the model's share and its mean lie between the two years.
+No quick start units are added on New York.
+\missing{New York winter scarcity check}
+
+We model Texas using the Texas2k synthetic summer peak case \missing{citation for the Texas2k synthetic grid}.
+Its 1165 loaded buses are assigned to the 8 ERCOT weather zones given in the case's area table, although its load split among zones is modelled, not ERCOT's actual split.
+The case's load of 85759\,MW is taken as the evening average.
+Only load errors are modelled, so wind and solar are fixed at their ERCOT July and August capacity factors for hours 16 to 19 (wind 0.272, solar 0.445).
+The winter evening load is 59096\,MW, from scaling each zone's load to its mean forecast load in hours 16 to 19 of December through February.
+The winter wind and solar capacity factors are the December through February ones (wind 0.304, solar 0.095).
+Gas units are committed in merit order until their capacity covers the expected net load (load less wind and solar) plus a reserve margin.
+The margin is 4705\,MW in both seasons, the 2025 ERCOT mean of its three reserve products (regulation up, ERCOT contingency reserve, and non-spinning reserve).
+
+On Texas, scarcity prices follow a stepped version of the ERCOT operating reserve demand curve.
+In the tariff the curve is smooth, equal to the VOLL times the probability that reserve falls below 3000\,MW.
+The model uses four steps below a 7000\,MW reserve requirement.
+The outer steps follow the tariff, a floor of 20\,\$/MWh for the first 500\,MW of shortfall and a top step just below the VOLL once reserve falls below 3000\,MW.
+The two middle steps (100 and 1000\,\$/MWh) are interpolated because ERCOT does not publish the parameters of that probability.
+The VOLL is 5000\,\$/MWh, the ERCOT value.
+The line penalty is the ERCOT base case shadow price cap, 5251\,\$/MW, above the VOLL, so the linear program sheds load rather than overloading a line.
+The ERCOT adder is the price increment paid when reserves are short.
+Quick start units are added to match the ERCOT scarcity frequency.
+ERCOT has an adder in 3.07\% of summer hours 16 to 19 in 2024 and 0.20\% in 2025 \cite{potomaceconomics2025,potomaceconomics2026}.
+With 6\,GW of quick start units, a scarcity price occurs in 1.9\% of the simulated Texas samples, between the two years.
+In winter, hours 16 to 19, ERCOT has an adder in 0.55\% of hours in 2024 and 0.00\% in 2025 (the 2025 file is incomplete, 252 hours).
+With 10\,GW of quick start units, a scarcity price occurs in 0.17\% of the simulated Texas winter samples (2 of 1200, 95\% interval 0.02\% to 0.60\%).
 The mean price at Texas bus 7049 at the fitted distribution is 36.16\,\$/MWh (forecast LMP 35.20), close to the ERCOT 2025 hub mean of 37.9\,\$/MWh for June to September hours 16 to 19, which checks the price level.
-Bus 7293 has a mean of 195.3\,\$/MWh against a forecast LMP of 183.5\,\$/MWh and is not validated against ERCOT, so its results are read as spread relative to price and as sample counts.
+Texas bus 7293 has a mean of 195.3\,\$/MWh against a forecast LMP of 183.5\,\$/MWh and is not validated against ERCOT, so its results are read as spread relative to price and as sample counts.
 
 \section{Method}
 \label{sec:method}
 
 This section measures how much a price statistic varies across the plausible error distributions.
-The price statistics fix what is measured (Section~\ref{sec:stats}), the error model fixes what is uncertain (Section~\ref{sec:errmodel}) and the parameter ranges fix how uncertain it is (Section~\ref{sec:ranges}).
+The price statistics fix what is measured (Section~\ref{sec:stats}), the error model fixes what is uncertain (Section~\ref{sec:errmodel}), and the parameter ranges fix how uncertain it is (Section~\ref{sec:ranges}).
 Nested draws propagate the ranges to the statistics (Section~\ref{sec:nested}), with the sampling error kept below the variation being measured (Section~\ref{sec:samperr}).
 The last two subsections build on these estimates.
 The sample count $n^*$ is the number of samples at which the error bar of one fitted distribution stops being adequate (Section~\ref{sec:nstardef}).
@@ -152,7 +190,9 @@ All runs are seeded and the seeds are recorded with the code.
 \subsection{Price Statistics}
 \label{sec:stats}
 We measure how uncertainty in the error distribution changes statistics of the price that describe its level and its spikes.
-The price $\lambda$ is the LMP at one bus (New York bus 1486, Texas buses 7049 and 7293) in one summer evening hour (hours 16 to 19), the hours when a battery sells.
+The price $\lambda$ is the LMP at one bus in one summer evening hour (hours 16 to 19), the hours when a battery sells.
+In New York, results are shown at bus 1486, whose price has one of the widest spreads and heaviest upper tails in the grid.
+In Texas, results are shown at bus 7293 (the widest price spread and heaviest upper tail in the grid) and at bus 7049 (a bus with ordinary prices).
 A high threshold $c$, the 0.9 quantile of the price under the fitted distribution, separates spikes from ordinary prices.
 A battery's revenue depends on the average price and on how often and how high the price spikes, so we measure five statistics, from the average price to the rarest event:
 \begin{itemize}
@@ -169,6 +209,10 @@ We write $Q(\theta)$ for a statistic under error parameters $\theta$ and $Q_0=Q(
 At Texas bus 7049 the price takes stepped values, so the 0.9 quantile $c$ carries a probability atom (the price equals $c$ with positive probability).
 Because of the atom, the exceedance probability at the fitted distribution is $P_0=P(\lambda>c)=0.0823$ rather than 0.10.
 All statistics use the price capped at 1000\,\$/MWh, $\min(\lambda,1000)$.
+The cap removes the VOLL from shedding samples but keeps nearly all other prices.
+The cap lies below the VOLL, so the value of the VOLL does not enter the statistics.
+In New York, the 99.9th percentile of prices at bus 1486 in samples without shedding is 967.19$\pm$0.05\,\$/MWh, below the cap; many samples share this exact price.
+In Texas, the 99.9th percentile of prices in samples without shedding is 148.34$\pm$25.37\,\$/MWh at bus 7049 and 398.98$\pm$71.37\,\$/MWh at bus 7293, both below the cap.
 Forecast errors are raw ISO errors (actual minus ISO forecast) in MW and prices are in \$/MWh.
 
 \subsection{Error Model}
@@ -178,13 +222,16 @@ The forecast error distribution is parameterized by an error model, where uncert
 A skew-Student-$t$ distribution \cite{jones2003} is chosen to represent key characteristics: mean, spread, tail, and skew, with correlation introduced through a Gaussian copula \cite{pinson2009}.
 Each zone is fit separately, along with intra-zone correlation and a ``nugget'', which determines how much of each bus's distribution is independent of other buses (citation).
 The parameter $1/\nu$ controls tail weight and $g$ controls skew (asymmetry between left and right tails) \cite{jones2003}.
+The fitted tail weight $1/\nu$ has median 0.098 over the NYISO zones and 0.186 over the ERCOT zones.
 
 The model is fitted to NYISO zone records (2005-2025) and separately to ERCOT zone records (2017-2026).
 Since historical data is aggregated per zone, we determine individual bus forecast errors as proportional to its load and a zone factor, such that the bus errors in a zone add up to have a consistent variance.
 
 All zone parameters (bias, scale, tail weight, and skew) are fitted jointly by maximum likelihood on hours 16 to 19 of June through August.
 Bias and spread change from year to year; aggregating raw errors over years results in artificially heavy tails.
-To account for this, errors in each summer (and each zone) are shifted and scaled to mean 0 and variance 1 before fitting.
+To account for this, errors in each summer or winter (and each zone) are shifted and scaled to mean 0 and variance 1 before fitting.
+The winter fits use hours 16 to 19 of December through February, with Winter Storm Uri excluded from the Texas fit.
+The bus correlation and the nugget are refitted to the same winter hours.
 Both tail weights, $1/\nu - g/2$ and $1/\nu + g/2$, must be positive for a density to exist and below 1/2 for its variance to be finite, which requires $|g| < \min (2/\nu, 1 - 2 / \nu)$.
 The fitted shapes lie well within these bounds.
 The largest $|g|$ is 20\% of its limit on New York and 36\% on Texas.
@@ -217,6 +264,7 @@ We set each range by how well earlier data could have predicted the parameter an
 A tracker is a rule that predicts a parameter from earlier data.
 Its prediction error measures how far a parameter plausibly lies from an estimate, in place of a sweep over an assumed standard deviation.
 Tracking is needed because the fitted distribution drifts from year to year (Fig.~\ref{fig:years}).
+For the winter runs the centres of the trackers are refitted to the winter hours.
 
 \begin{figure}[t]
 \centering
@@ -263,7 +311,7 @@ The ranges in Table~\ref{tab:delta} are well determined, since each $\Delta$ is 
 The per-zone $\Delta'$ ranges from 0.142 to 0.394 on New York (11 zones) and 0.187 to 0.595 on Texas (8 zones).
 The tracking data span 2008 to 2025 on New York (18 years) and 2020 to 2025 on Texas (6 years).
 The scored test years are 2010 to 2025 (16) and 2022 to 2025 (4) (Fig.~\ref{fig:tracking}).
-The trackers were chosen on the NYISO record and applied to both grids, a pragmatic choice because ERCOT has fewer test years.
+The trackers are chosen on the NYISO record and applied to both grids, a pragmatic choice because ERCOT has fewer test years.
 Choosing the trackers on ERCOT alone gives log scale 0.208$\pm$0.026 and $g$ 0.038$\pm$0.005 on Texas, within one standard error of Table~\ref{tab:delta}.
 
 \begin{figure}[t]
@@ -279,8 +327,8 @@ Each grid's yearly values scatter about the all-year value with no clear trend, 
 
 Tracking is worth using only if it predicts held-out years better than a fixed fit does, so we compare the two (Table~\ref{tab:longrecord}).
 A cell is one zone's errors in one summer, shifted and scaled to mean 0 and variance 1.
-Three fixed fits use the cells of the last year, of the last three years and of all prior years.
-A fourth fixed fit is a static distribution fitted to all prior years with zero mean, one standard deviation per zone and a Student-$t$ tail.
+Three fixed fits use the cells of the last year, of the last three years, and of all prior years.
+A fourth fixed fit is a static distribution fitted to all prior years with zero mean, one standard deviation per zone, and a Student-$t$ tail.
 Tracking beats the three-year cells in every test year.
 More years of data do not help.
 The static distribution also lacks cells and bias, so not all of its gap is drift.
@@ -308,17 +356,17 @@ tracking vs static & $+0.404\pm0.016$ (16) & $+0.286\pm0.016$ (4) \\
 A range gives the spread of each parameter.
 Turning a range into draws also needs a centre and a dependence between parameters.
 The bias draws are centred at the fitted bias, because the largest offset of the tracker mean from the fitted bias over zones is 0.13 zone standard deviations on New York and 0.09 on Texas.
-The draws of log scale, $1/\nu$ and $g$ are centred at the fit plus the shift from the raw fit to the tracked fit.
+The draws of log scale, $1/\nu$, and $g$ are centred at the fit plus the shift from the raw fit to the tracked fit.
 The raw fit is the fit to the data before tracking.
 The bias draw in zone $z$ is $b_z=b_{0,z}+\Delta'_z L e$.
-Here $b_{0,z}$ is the fitted bias of zone $z$, $\Delta'_z$ is the rms error of the bias tracker in zone $z$ (Table~\ref{tab:delta}), $L$ is the Cholesky factor of the zone correlation and $e$ is a standard normal vector.
+Here $b_{0,z}$ is the fitted bias of zone $z$, $\Delta'_z$ is the rms error of the bias tracker in zone $z$ (Table~\ref{tab:delta}), $L$ is the Cholesky factor of the zone correlation, and $e$ is a standard normal vector.
 The correlation is drawn by shifting its Fisher $z$, which maps correlations to the whole real line, by a normal draw with standard deviation $\Delta_z$.
 The bus correlation model is then adjusted so that its zone-mean Fisher $z$ changes by the drawn amount.
 
 Three further choices are pragmatic, because the trackers give no range or no constraint for them.
 The nugget has no tracking record, so it is drawn uniformly over the values for which the zone-fit $\chi^2$ rises by at most 1 (0.01 to 0.3 on New York, 0.01 to 0.93 on Texas).
 A draw is clipped so that both tail weights, $1/\nu - g/2$ and $1/\nu + g/2$, lie in $[0.002, 0.45]$, which keeps its variance finite.
-Within each zone we keep the fitted correlations of log scale with $1/\nu$ ($-0.458$ New York, $-0.376$ Texas) and of bias with $1/\nu$ ($-0.203$, $+0.101$), so the draws keep the dependence between tail weight, scale and bias that the fits show.
+Within each zone we keep the fitted correlations of log scale with $1/\nu$ ($-0.458$ New York, $-0.376$ Texas) and of bias with $1/\nu$ ($-0.203$, $+0.101$), so the draws keep the dependence between tail weight, scale, and bias that the fits show.
 
 \subsection{Nested Estimator}
 \label{sec:nested}
@@ -331,7 +379,7 @@ The nested estimate of $\sigma_\text{dist}$ is
 \begin{equation}
 \hat\sigma_\text{dist}=\Bigl[\widehat{\mathrm{Var}}_r\bigl(\hat Q_r\bigr)-\overline{\hat v_r}\Bigr]^{1/2},
 \end{equation}
-where $\hat Q_r$ is the estimate from the inner samples of draw $r$, $\widehat{\mathrm{Var}}_r$ is the variance of these estimates across draws and $\overline{\hat v_r}$ is the mean of their estimated inner sampling variances.
+where $\hat Q_r$ is the estimate from the inner samples of draw $r$, $\widehat{\mathrm{Var}}_r$ is the variance of these estimates across draws, and $\overline{\hat v_r}$ is the mean of their estimated inner sampling variances.
 The mean shift of a statistic is the nested mean minus $Q_0$.
 
 Stratifying the outer draws and allocating the inner samples make the nested estimate more precise at a given number of solves.
@@ -424,7 +472,7 @@ n^*=\sigma_0^2/\sigma_\text{dist}^2 .
 \label{sec:B}
 
 The nested estimator is expensive, so a cheap local computation checks which parameter groups drive the effect.
-The parameter groups are bias, log scale (spread), skew, tail weight, correlation $\rho$ and nugget.
+The parameter groups are bias, log scale (spread), skew, tail weight, correlation $\rho$, and nugget.
 For each group, the local sensitivity $B$ takes the linear change of the statistic for a typical one-year change $\Delta$, computed from the score function (the derivative of the log density with respect to a parameter), and combines the groups in quadrature.
 For the nugget and tail weight only an upper bound is available.
 $B$ is a heuristic and not a standard deviation, so we report it beside the nested standard deviation.
@@ -444,7 +492,7 @@ Section~\ref{sec:sources} attributes the effect to parameter groups.
 Across the plausible error distributions the expected evening price varies by far more than Monte Carlo error.
 Its average lies above the price at the fitted distribution.
 Under the 1000\,\$/MWh cap, the standard deviation of the expected price across plausible distributions is 27.7\% of the price at New York bus 1486, against a Monte Carlo standard error under 1\%.
-Under the same cap, averaging over the plausible distributions raises the expected price above its value $Q_0$ at the fitted parameters, by 4.24\,\$/MWh at New York bus 1486, 3.07 at Texas bus 7049 and 2.36 at Texas bus 7293.
+Under the same cap, averaging over the plausible distributions raises the expected price above its value $Q_0$ at the fitted parameters, by 4.24\,\$/MWh at New York bus 1486, 3.07 at Texas bus 7049, and 2.36 at Texas bus 7293.
 Table~\ref{tab:nested} shows the same pattern for the three main cases: for each statistic the nested mean exceeds $Q_0$ and the nested standard deviation is large against the standard error of $Q_0$.
 The nested mean and standard deviation are taken over parameter draws.
 The last column removes the inner sampling noise from the 5 to 95\% quantile range of the per-draw estimates by contracting the range until its spread equals the nested standard deviation.
@@ -481,8 +529,8 @@ NY 1486 & $\E[\lambda]$ & 57.5$\pm$0.38 & 61.7$\pm$0.24 & 15.9$\pm$0.24 & 19.2$\
 
 The effect is large for every statistic, not only the mean price.
 Table~\ref{tab:spread} expresses the spread of each statistic as a share of its value.
-The mean price varies by 27.7\% at New York bus 1486, 18.8\% at Texas bus 7049 and 3.7\% at bus 7293.
-The exceedance probability varies by 40\%, 111\% and 60\% at the same buses.
+The mean price varies by 27.7\% at New York bus 1486, 18.8\% at Texas bus 7049, and 3.7\% at bus 7293.
+The exceedance probability varies by 40\%, 111\%, and 60\% at the same buses.
 A share above 100\% means the standard deviation exceeds the exceedance probability $P_0$ at the fitted parameters.
 The tail mean $T$ also varies strongly across plausible distributions (Table~\ref{tab:T}).
 Its nested standard deviation is 27 to 39\,\$/MWh on Texas and 49 to 63 on New York.
@@ -558,7 +606,7 @@ The nested mean at bus 7049 exceeds $Q_0$ by 3.07$\pm$0.15\,\$/MWh at the cap an
 \subsubsection{Error Family}
 
 Replacing the skew-$t$ by another skewed heavy-tailed family changes the statistics much less than the parameter uncertainty does.
-Table~\ref{tab:family} and Fig.~\ref{fig:family} compare three families at $\theta_0$: skew-$t$, Johnson SU and normal-inverse-Gaussian.
+Table~\ref{tab:family} and Fig.~\ref{fig:family} compare three families at $\theta_0$: skew-$t$, Johnson SU, and normal-inverse-Gaussian.
 The three families' means of $\E[\min(\lambda,1000)]$ at $\theta_0$ have a standard deviation (over the three family means) of 0.006 to 0.007 times the nested standard deviation on New York and 0.023 to 0.085 on Texas.
 The paired difference in mean New York price between Johnson SU and skew-$t$ is 0.199$\pm$0.019\,\$/MWh, which is 10 standard errors from zero but small against the nested standard deviation of 15.9\,\$/MWh.
 Any fitted family is imperfect, so we also check the fitted skew-$t$ model against the observed errors in total load (summer hours 16--19).
@@ -616,7 +664,7 @@ For $P(\text{shed})$ it is 61 on Texas bus 7293 and 485 on New York bus 1486.
 \centering
 \includegraphics{p_floor_cap1000.pdf}
 \caption{Four price statistics at the 1000\,\$/MWh cap against the sample count $n$ at New York bus 1486 (left) and Texas buses 7049 (middle) and 7293 (right).
-The threshold $c$ is 32.52, 35.71 and 231.18\,\$/MWh in the three panels.
+The threshold $c$ is 32.52, 35.71, and 231.18\,\$/MWh in the three panels.
 Each panel shows the standard error at $\theta_0$ and the parameter-averaged mean $\pm1$ standard error.}
 \label{fig:floor}
 \end{figure*}
@@ -703,18 +751,24 @@ Bias carries 0.662 at bus 7049 and 0.671 at New York bus 1486.
 The parameters of the error model are also correlated with each other in the draws.
 These correlations between parameters differ from the correlation parameter $\rho$ of the error model.
 The correlations between parameters change $B$ of the mean price by under 6\%, with one exception, $P(\text{shed})$ on New York.
-The ratio of $B$ with to without the correlations is 0.968$\pm$0.025 (New York mean 1486), 1.056$\pm$0.046 (Texas mean 7049) and 1.057$\pm$0.051 (Texas mean 7293). For $T$ on New York it is 0.917$\pm$0.041.
+The ratio of $B$ with to without the correlations is 0.968$\pm$0.025 (New York mean 1486), 1.056$\pm$0.046 (Texas mean 7049), and 1.057$\pm$0.051 (Texas mean 7293). For $T$ on New York it is 0.917$\pm$0.041.
 For $P(\text{shed})$ the correlations lower $B$ on New York (ratio 0.554$\pm$0.168) and leave it unchanged within the standard error on Texas (1.271$\pm$0.530).
 
 \section{Battery Examples}
 \label{sec:battery}
 
-Uncertainty in the error distribution changes a battery operator's decisions by similar amounts in all six examples (New York bus 1486 and Texas buses 7049 and 7293, each in summer and in winter).
-The effect of the season depends on the bus and does not go one way.
-The loss from deciding with the fitted distribution depends on how the options are exposed to the price tail.
-It is small when both options are exposed alike, as for the choice of evening hours.
-It is larger when one option has a fixed price, as for hold-or-commit.
-The decisions are tested on a 2\,MWh, 1\,MW battery that sells in hours 16 to 19 and charges at efficiency 0.85.
+Uncertainty in the error distribution changes a battery's revenue by similar amounts in all six examples (New York bus 1486 and Texas buses 7049 and 7293, each in summer and in winter).
+The battery has a capacity of 2\,MWh and a power of 1\,MW, sells in hours 16 to 19, and charges at efficiency 0.85.
+Two decisions are tested: whether to commit 1\,MWh day-ahead at a fixed price or hold it for sale in real time (hold-or-commit) and which pair of evening hours to sell in.
+The way a joint distribution of hourly prices is built changes a battery's profit and its downside risk \cite{weron2026}.
+This paper adds the load forecast errors that produce those prices, represented by one fitted error model.
+Perturbing the parameters of that model and propagating the resulting error distribution through the network model (OPF) shows how much the battery's revenue moves and whether the operator's decision changes.
+
+The loss from a decision is the revenue given up by choosing the action that is best under the fitted distribution when another action is better on average over the parameter draws.
+It depends on how the two actions are exposed to the price tail.
+It is small when both actions are exposed alike, as for the choice of evening hours.
+It is larger when one action has a fixed price, as for hold-or-commit.
+From summer to winter, the average change in revenue under parameter uncertainty falls at New York bus 1486 and Texas bus 7049 and rises at Texas bus 7293 (Table~\ref{tab:battery}).
 The battery follows a threshold rule.
 The battery's revenue under that rule is $V$ (\$/day per MWh of battery capacity), with $V_0$ the value at $\theta_0$ and $\bar V$ the average of $V$ over parameter draws.
 The threshold $c$ is the 0.9 quantile of the real-time price at $\theta_0$, the quantile used for the price statistics in Section~\ref{sec:stats}.
@@ -723,22 +777,22 @@ It sells the remaining energy, going backwards from hour 19, in the hours that h
 Evening prices are flat with occasional spikes, so $V$ is set by the few hours with the highest prices.
 All prices are capped at 1000\,\$/MWh as in the price statistics.
 
-Prices in the six hours come from a joint error process across hours, with errors correlated between neighbouring hours (lag-1 autocorrelation 0.95 on New York, 0.947 on Texas) and one fitted distribution per four-hour block.
-The process is evaluated at six operating points, one per hour: the evening hours 16 to 19 and the charging hours 10 and 11, the same on both grids.
+Prices in the six hours come from a joint error process across hours, with errors correlated between neighbouring hours and one fitted distribution per four-hour block.
+The lag-1 autocorrelation is 0.95 on New York and 0.947 on Texas in summer.
+It is 0.917 on New York and 0.945 on Texas in winter.
+The process is evaluated at six operating points, one per hour: the evening hours 16 to 19 and two charging hours.
+In summer the charging hours are 10 and 11 on both grids.
+In winter the two charging hours are 14 and 15, the two consecutive hours of 10 to 15 with the lowest mean ERCOT real-time price in December through February, on both grids.
 An operating point fixes the hour's load, renewable output and unit commitment.
+Each zone's load at an hour is its evening load scaled by the ratio of that hour's mean forecast load to the evening mean, so that the evening average matches the snapshot of Section~\ref{sec:grids}.
+On Texas the capacity factors and the merit-order commitment are recomputed for each hour's net load.
 Texas wind and solar follow ERCOT mean capacity factors by hour.
-New York keeps its committed units, wind and solar.
-The charging errors come from the law fitted to hours 12 to 15.
-Its standard deviation is proportional to load and the same for all hours.
+New York keeps its committed units, wind, and solar.
+The charging errors come from the law fitted to hours 12 to 15 of the season, summer or winter.
+The standard deviation of the charging errors is proportional to load and the same for all hours.
 The model matches the data within 5\% in the evening for the standard deviation of the forecast error.
-It overstates the charging-hour standard deviation by 10\% on New York and 20\% on Texas, but charging-hour prices rarely reach scarcity, so $V$ is insensitive to the overstatement.
+The model overstates the charging-hour standard deviation by 10\% on New York and 20\% on Texas, but charging-hour prices rarely reach scarcity, so $V$ is insensitive to the overstatement.
 
-The summer examples use the error laws fitted to June through August.
-The winter examples refit the error distributions at $\theta_0$ to hours 16 to 19 of December through February, with Winter Storm Uri excluded from the Texas fit.
-They also use the winter hourly load ratios and, on Texas, the winter wind and solar capacity factors, so the operating points change.
-The parameter draws keep the summer ranges $\Delta$, the summer bus correlation and the summer nugget, which were estimated only for summer hours 16 to 19 and are not refitted per season.
-Winter on Texas also uses fast-start capacity of 12\,GW instead of 6\,GW.
-The larger capacity follows the summer rule of Section~\ref{sec:grids} (the model's share of hours with a positive reserve price matches the real share), because winter evenings have the summer peak load and little solar output.
 Table~\ref{tab:battery} gives the main numbers for all six examples, each from 2000 parameter draws.
 
 \begin{table}[t]
@@ -880,9 +934,9 @@ Deciding with the fitted distribution loses little when the options are exposed 
 It can lose up to 19\% when one option has a fixed price, as in the choice between committing energy day-ahead and holding it, so such a decision should be checked against the spread of plausible distributions.
 A risk-averse operator's split between day-ahead and real time depends on the spread in the same way.
 
-The results cover single-period DC-OPF without security constraints, load errors only, summer hours 16 to 19 and synthetic grids.
+The results cover single-period DC-OPF without security constraints, load errors only, hours 16 to 19 in summer and winter, and synthetic grids.
 The nested intervals cover parameter drift, the family comparison covers the choice of family separately, and neither covers events rarer than the record.
-Winter Storm Uri lies outside the summer hours studied.
+Winter Storm Uri is excluded from the Texas winter fit, so the winter results do not cover an event of its size.
 Storm models and parameter estimation for every ISO are for later work.
 
 \bibliographystyle{IEEEtran}
