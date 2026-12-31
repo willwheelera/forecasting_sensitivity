@@ -17,7 +17,8 @@ Edit the settings, then run it.  Each job is one `sbatch` of experiments/cluster
     ny_nested_winter, tx_nested_winter   the winter production nested runs (experiments.nested --season winter, winter-fitted inputs), three chained
                  sbatch jobs (--dependency=afterok): plain centre run (B 2000), experiments.size_strata on it, stratified inner-IS run.
                  A STOP of size_strata (some R_h above R0) exits nonzero and so cancels the third job: decide the sizes by hand, then submit
-                 <job>_strata with the sizes in --R-strata-from's strata_sizing.json edited.
+                 <job>_strata with the sizes in --R-strata-from's strata_sizing.json edited.  Every strata step is followed by a backup
+                 --resume job (afternotok, 30 h), which slurm cancels if the strata job succeeds.
     <grid>_nested_winter_resume   all three chained, the plain step continuing from its shards.
     <grid>_nested_winter_plain_resume, <grid>_nested_winter_strata_resume   the first / third step again with --resume (a killed run continues from its shards);
                  <grid>_nested_winter_plain, <grid>_nested_winter_size, <grid>_nested_winter_strata   one step alone.
@@ -166,7 +167,7 @@ TX_NESTED_INPUTS = [
 # each at 38 workers and a 1.5 margin, plus setup (NY 300 s, TX 1200 s at n 100000). size_strata reads the plain run's measured rate from its slurm log.
 NESTED = {  # grid -> (case, seed, price buses, price-model flags, input files, plain wall h, size wall h, strata wall h)
     "ny": ("ny", "20261241", "1486,1493,651,818", NY_FLAGS, NY_NESTED_INPUTS, 1.5, 0.5, 3.0),
-    "tx": ("texas2k", "20261242", "7293,7049,7337,6320", TX_FLAGS_WINTERFIT, TX_NESTED_INPUTS, 21.0, 0.5, 30.0),  # winter measured 28 s per draw (job 7625617): plain resume 1772 draws x 1.5 margin; strata ~35 h, so cap + one strata_resume
+    "tx": ("texas2k", "20261242", "7293,7049,7337,6320", TX_FLAGS_WINTERFIT, TX_NESTED_INPUTS, 30.0, 0.5, 30.0),  # winter measured 28 s per draw (job 7625617): plain resume ~14 h, strata ~35 h; multi-hour jobs ask the full 30 h cap
 }
 PLAIN_TAG, STRATA_TAG = "mixbus_T_B2000_ml", "strata_A_ml_inner_tracker"
 NESTED_STEPS = ("plain", "size", "strata")
@@ -216,8 +217,12 @@ def submit_nested(grid, steps, resume, chain_after=None):
         prev = sbatch(f"nest-{grid}-w-size", "experiments.size_strata", case, hms(w_size), 4,
                       ["--from", plain, "--season", "winter", *flags, "--log", log, "--timeout-s", str(int(w_strata * 3600))], after=prev)
     if "strata" in steps:
+        strata_args = [*NESTED_FLAGS, "--theta-law", "tracker", "--R-strata-from", plain, *price, "--save-inner", "--tag", STRATA_TAG]
         prev = sbatch(f"nest-{grid}-w-strata", "experiments.nested", case, hms(w_strata), NODE_CPUS,
-                      [*NESTED_FLAGS, "--theta-law", "tracker", "--R-strata-from", plain, *price, "--save-inner", "--tag", STRATA_TAG, *(res if "plain" not in steps else [])], after=prev)
+                      [*strata_args, *(res if "plain" not in steps else [])], after=prev)
+        # backup: continues from the shards if the strata job times out or fails; slurm cancels it if the strata job succeeds
+        prev = sbatch(f"nest-{grid}-w-strata-r", "experiments.nested", case, hms(w_strata), NODE_CPUS,
+                      [*strata_args, "--resume"], after=prev, dep="afternotok")
     return prev
 
 
@@ -262,10 +267,11 @@ def untracked_inputs(jobs):
     return sorted(set(paths) - set(out.split("\0")))
 
 
-def sbatch(name, module, case, walltime, cpus, args=(), after=None):
-    """Submit one job of vacc.slurm and return its id (a placeholder under DRY_RUN); after: id of a job that must finish with exit 0 first."""
+def sbatch(name, module, case, walltime, cpus, args=(), after=None, dep="afterok"):
+    """Submit one job of vacc.slurm and return its id (a placeholder under DRY_RUN); after: id of the job it waits for, dep: afterok (exit 0)
+    or afternotok (failed or timed out; a backup resume, cancelled by slurm when the job it waits for succeeds)."""
     argv = ["sbatch", "--parsable", f"--job-name={name}", f"--partition={PARTITION}",
-            f"--cpus-per-task={cpus}", f"--time={walltime}", *([f"--dependency=afterok:{after}"] if after else []),
+            f"--cpus-per-task={cpus}", f"--time={walltime}", *([f"--dependency={dep}:{after}"] if after else []), *(["--kill-on-invalid-dep=yes"] if after else []),
             f"--export=ALL,JOB_MODULE={module},JOB_CASE={case}", str(SCRIPT), *args]
     if DRY_RUN:
         print("  " + " ".join(argv))
