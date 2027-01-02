@@ -123,58 +123,53 @@ Load and forecast data provided by the ISOs are aggregated into ``zones''.
 An error distribution model is fit to each zone and is used for every bus in the zone (scaled proportional to the bus's load).
 
 To avoid a sharp jump in price when load is shed (and to reduce load shedding), we add scarcity pricing as generation capacity nears its limits.
+The price is normally set by the cost of the marginal generator.
+When spare generation capacity (reserve) falls below a threshold, the price increases along a stepped reserve curve, similar to scarcity pricing in real markets.
+Every step lies below the price of shedding load, known as the value of lost load (VOLL).
 We base the price curves on the actual tariffs from the ISOs and verify that the occurrence of scarcity prices is consistent with historical data in each market.
-Normally the price is the cost of the marginal generator, the last one needed to meet load.
-When spare generation capacity (reserve) falls below a system wide requirement, the price follows a stepped reserve curve, so it rises in steps as reserve falls.
-A positive price on this curve is a scarcity price.
-A line may exceed its limit at a penalty per MW of overload.
-When load is shed, the price is the value of lost load (VOLL), which lies above every step.\footnote{Surplus generation is spilled at 30\,\$/MWh.}
 Where the model gives scarcity prices more often than the market does, quick start units (generators that start within minutes) are added until the frequency matches the market.
+
+\subsection{NYISO}
 
 We model New York using the University of Wisconsin PERFORM 2019 on-peak case \cite{uw_perform_ny}.
 Its 1446 loaded buses are assigned to the 11 NYISO load zones according to the map included in the case.
-The summer state has a load of 29800\,MW and uses the case's committed units, wind, and solar output as given, since the case is a summer peak.
-The winter state scales each zone's load to its mean forecast load in hours 16 to 19 of December through February, which gives 25309\,MW.
-Each unit keeps its case capacity.
-The thermal units that are on in the case are committed in merit order until the online capacity is at least 1.15 times the winter load, the case's ratio of online capacity to load.
+The summer evening has a load of 29800\,MW.
+The winter evening scales each zone's load to its mean forecast load in hours 16 to 19 of December through February, which gives 25309\,MW.
+In summer, the case's committed units, wind, and solar output are used as given, since the case represents a summer peak.
+In winter, the thermal units that are on in the case are committed in merit order until the online capacity is at least 1.15 times the winter load.
+This is the case's ratio of online capacity to load.
+In winter, each unit keeps its case capacity.
 Wind and solar keep the case's output in winter.
 
 Scarcity prices follow the NYISO statewide 30 minute reserve curve.
-The tariff curve has nine steps, from 40 to 750\,\$/MWh over 655\,MW of shortfall.
+The tariff curve has nine steps, from 40 to 750\,\$/MWh spanning 655\,MW of shortfall.
 The model merges them into five steps (40, 100, 270, 560, and 750\,\$/MWh) below the 2620\,MW 30 minute reserve requirement.
-The VOLL is 2000\,\$/MWh, above the highest NYISO reserve price of 1525\,\$/MWh (the 10 minute spinning and 10 minute total values combined).
 The 10 minute, spinning, and locational reserve curves are not modelled.
+The VOLL is 2000\,\$/MWh, above the highest NYISO reserve price of 1525\,\$/MWh (the 10 minute spinning and 10 minute total values combined).
 Lines may exceed their limits at the stepped penalty of the NYISO graduated transmission demand curve (200 to 4000\,\$/MW).
-In summer, for New York, the fitted distribution gives a scarcity price in 8.0\% of the simulated samples and a mean reserve price of 24.5\,\$/MWh.
-The NYISO real time statewide 30 minute reserve price for June to September, hours 16 to 19, is at or above its first step (40\,\$/MWh) in 4.3\% of hours in 2024 and 8.4\% in 2025 \missing{citation for NYISO real-time reserve price data}.
-Its hourly mean is 8.2\,\$/MWh in 2024 and 27.7\,\$/MWh in 2025, so both the model's share and its mean lie between the two years.
-No quick start units are added on New York.
-\missing{New York winter scarcity check}
+No quick start units are added, because the model's scarcity frequency already lies between the NYISO values for 2024 and 2025 (Appendix~\ref{app:checks}).
+
+\subsection{ERCOT}
 
 We model Texas using the Texas2k synthetic summer peak case \missing{citation for the Texas2k synthetic grid}.
-Its 1165 loaded buses are assigned to the 8 ERCOT weather zones given in the case's area table, although its load split among zones is modelled, not ERCOT's actual split.
+Its 1165 loaded buses are assigned to the 8 ERCOT weather zones given in the case's area table.
+The case's load split among zones is synthetic, not ERCOT's actual split.
 The case's load of 85759\,MW is taken as the evening average.
-Only load errors are modelled, so wind and solar are fixed at their ERCOT July and August capacity factors for hours 16 to 19 (wind 0.272, solar 0.445).
 The winter evening load is 59096\,MW, from scaling each zone's load to its mean forecast load in hours 16 to 19 of December through February.
-The winter wind and solar capacity factors are the December through February ones (wind 0.304, solar 0.095).
 Gas units are committed in merit order until their capacity covers the expected net load (load less wind and solar) plus a reserve margin.
 The margin is 4705\,MW in both seasons, the 2025 ERCOT mean of its three reserve products (regulation up, ERCOT contingency reserve, and non-spinning reserve).
+Only load errors are modelled, so wind and solar are fixed at their ERCOT July and August capacity factors for hours 16 to 19 (wind 0.272, solar 0.445).
+The winter wind and solar capacity factors are the December through February ones (wind 0.304, solar 0.095).
 
-On Texas, scarcity prices follow a stepped version of the ERCOT operating reserve demand curve.
+Scarcity prices follow a stepped version of the ERCOT operating reserve demand curve.
 In the tariff the curve is smooth, equal to the VOLL times the probability that reserve falls below 3000\,MW.
 The model uses four steps below a 7000\,MW reserve requirement.
-The outer steps follow the tariff, a floor of 20\,\$/MWh for the first 500\,MW of shortfall and a top step just below the VOLL once reserve falls below 3000\,MW.
+The bottom step follows the tariff, a floor of 20\,\$/MWh for the first 500\,MW of shortfall.
 The two middle steps (100 and 1000\,\$/MWh) are interpolated because ERCOT does not publish the parameters of that probability.
+The top step follows the tariff, 4952\,\$/MWh (just below the VOLL), once reserve falls below 3000\,MW.
 The VOLL is 5000\,\$/MWh, the ERCOT value.
 The line penalty is the ERCOT base case shadow price cap, 5251\,\$/MW, above the VOLL, so the linear program sheds load rather than overloading a line.
-The ERCOT adder is the price increment paid when reserves are short.
-Quick start units are added to match the ERCOT scarcity frequency.
-ERCOT has an adder in 3.07\% of summer hours 16 to 19 in 2024 and 0.20\% in 2025 \cite{potomaceconomics2025,potomaceconomics2026}.
-With 6\,GW of quick start units, a scarcity price occurs in 1.9\% of the simulated Texas samples, between the two years.
-In winter, hours 16 to 19, ERCOT has an adder in 0.55\% of hours in 2024 and 0.00\% in 2025 (the 2025 file is incomplete, 252 hours).
-With 10\,GW of quick start units, a scarcity price occurs in 0.17\% of the simulated Texas winter samples (2 of 1200, 95\% interval 0.02\% to 0.60\%).
-The mean price at Texas bus 7049 at the fitted distribution is 36.16\,\$/MWh (forecast LMP 35.20), close to the ERCOT 2025 hub mean of 37.9\,\$/MWh for June to September hours 16 to 19, which checks the price level.
-Texas bus 7293 has a mean of 195.3\,\$/MWh against a forecast LMP of 183.5\,\$/MWh and is not validated against ERCOT, so its results are read as spread relative to price and as sample counts.
+Quick start units of 6\,GW in summer and 10\,GW in winter are added, which puts the simulated scarcity frequency between the ERCOT values for 2024 and 2025 (Appendix~\ref{app:checks}).
 
 \section{Method}
 \label{sec:method}
@@ -938,6 +933,32 @@ The results cover single-period DC-OPF without security constraints, load errors
 The nested intervals cover parameter drift, the family comparison covers the choice of family separately, and neither covers events rarer than the record.
 Winter Storm Uri is excluded from the Texas winter fit, so the winter results do not cover an event of its size.
 Storm models and parameter estimation for every ISO are for later work.
+
+\appendix
+
+\section{Price Level Checks}
+\label{app:checks}
+
+The New York scarcity frequency and mean reserve price are compared with NYISO reserve prices, to check the reserve curve without quick start units.
+In summer, the fitted distribution gives a scarcity price in 8.0\% of the simulated samples.
+The NYISO real time statewide 30 minute reserve price for June to September, hours 16 to 19, is at or above its first step (40\,\$/MWh) in 4.3\% of hours in 2024 and 8.4\% in 2025 \missing{citation for NYISO real-time reserve price data}.
+In summer, the fitted distribution gives a mean reserve price of 24.5\,\$/MWh.
+The NYISO hourly mean reserve price is 8.2\,\$/MWh in 2024 and 27.7\,\$/MWh in 2025.
+In winter, the fitted distribution gives a scarcity price in 3.2\% of the simulated samples.
+For December to February, hours 16 to 19, the NYISO real time statewide 30 minute reserve price is at or above 40\,\$/MWh in 0\% of hours in the winter of 2023--24, 4.2\% in 2024--25, and 2.8\% in 2025--26.
+In winter, the fitted distribution gives a mean reserve price of 4.6\,\$/MWh.
+The NYISO hourly mean reserve price is 0.04\,\$/MWh in the winter of 2023--24, 5.6\,\$/MWh in 2024--25, and 6.4\,\$/MWh in 2025--26.
+
+The Texas scarcity frequency is compared with ERCOT adders, to size the quick start units.
+The Texas price level is compared with the ERCOT hub price.
+The ERCOT adder is the price increment paid when reserves are short.
+ERCOT has an adder in 3.07\% of summer hours 16 to 19 in 2024 and 0.20\% in 2025 \cite{potomaceconomics2025,potomaceconomics2026}.
+With 6\,GW of quick start units, a scarcity price occurs in 1.9\% of the simulated Texas samples, between the two years.
+In winter, hours 16 to 19, ERCOT has an adder in 0.55\% of hours in 2024 and 0.00\% in 2025.
+The 2025 file is incomplete, with 252 hours.
+With 10\,GW of quick start units, a scarcity price occurs in 0.17\% of the simulated Texas winter samples (2 of 1200, 95\% binomial interval 0.02\% to 0.60\%).
+The mean price at Texas bus 7049 at the fitted distribution is 36.16\,\$/MWh (forecast LMP 35.20), close to the ERCOT 2025 hub mean of 37.9\,\$/MWh (the average price over the buses of ERCOT's trading hubs) for June to September hours 16 to 19, which checks the price level.
+Texas bus 7293 has a mean of 195.3\,\$/MWh against a forecast LMP of 183.5\,\$/MWh and is not validated against ERCOT, so its results are read as spread relative to price and as sample counts.
 
 \bibliographystyle{IEEEtran}
 \bibliography{../references}

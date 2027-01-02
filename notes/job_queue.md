@@ -4,6 +4,20 @@ Long jobs (about 30 min or more) waiting for a good time to run: lunch, or out o
 On weekends Claude starts them without asking unless a decision blocks them (user 12-05). On weekdays the user says when; Claude starts them (or gives a one-line `! bash <script>`), each under `ulimit -v`, one at a time unless peak memory allows more (total < 20 GB; see CLAUDE.md).
 Each entry: command, expected wall time and peak memory, what it unblocks. Remove it when it starts; add it to "Running" in topic_queue.md.
 
+## Running (started 2027-01-01 locally; NY winter reruns, evening-peak commitment)
+
+Old winter NY outputs renamed with suffix `_percommit` (per-commit generator commitment, superseded): results/ny_nested/mixbus_T_B2000_ml_winter_scarcity_iso_percommit, results/ny_nested/strata_A_ml_inner_tracker_winter_scarcity_iso_percommit, results/joint_hours/ny_is_battery_hourly_cap1000_winterfit_winter_scarcity_iso_percommit. No `scarcity_check*winter*` folder existed.
+
+- A. Nested plain (ETA about 1.6 h from start; no progress line yet at 16:47): `(ulimit -v 9000000; OMP_NUM_THREADS=1 uv run python -m experiments.nested --case ny --family skewt --nested-variants all --tail-mean --inner-is --is-target mix_bus --is-alpha 0.5 --R 600 --n 100000 --B 2000 --price-buses 1486,1493,651,818 --scarcity iso --season winter --seed 20261241 --workers 4 --tag mixbus_T_B2000_ml)`. Started 16:41. PID 793242 (bash wrapper), 793248 (python). Log /tmp/claude-1000/s/924024646569/scratchpad/logs/nested_winter_plain.log. RSS about 3.1 GB over its process tree at 16:47.
+- B. Battery (ETA about 5 h from start; no progress line yet at 16:47): `(ulimit -v 9000000; OMP_NUM_THREADS=1 uv run python -m experiments.joint_hours --case ny --scarcity iso --season winter --method is --midday --B 2000 --R 300 --r-mid 100 --alpha 0.5 --cap 1000 --workers 4 --seed 20262100 --tag hourly_cap1000_winterfit)`. Started 16:41 (first launch failed on the log path, relaunched 16:41). PID 793353 (bash wrapper), 793358 (python). Log /tmp/claude-1000/s/924024646569/scratchpad/logs/battery_winter.log. RSS about 2.9 GB over its process tree at 16:47.
+- C. Scarcity check step 1 (ETA 20 to 25 min; started 16:47 because combined RSS was 6 GB, under 12 GB): `(ulimit -v 6000000; OMP_NUM_THREADS=4 uv run python -m experiments.nested --case ny --family skewt --n 100000 --is-target mix_bus --price-buses 1486,1493,651,818 --scarcity iso --season winter --seed 20261241 --workers 4 --tag scarcity_check --theta0-only)`. PID 797060 (bash wrapper), 797064 (python). Log /tmp/claude-1000/s/924024646569/scratchpad/logs/scarcity_check_winter_step1.log.
+- Next: scarcity step 2 (`uv run python -m experiments.ny_scarcity_check winter`) runs after step C finishes.
+
+
+## Weekly full test suite (user 12-31)
+
+`uv run pytest -m ""` once a week, on an evening with no other jobs running (runner agent; report only failures). Last run: never.
+
 ## Evening agent work (after 5pm, user 12-11)
 
 ### Intro references by relevance (paper_outline.tex, Introduction) (DONE 12-11 evening: 29 new summaries in references/summaries, intro rebuilt, literature.md merged)

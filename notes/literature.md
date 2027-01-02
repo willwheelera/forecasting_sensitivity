@@ -280,7 +280,7 @@ Input uncertainty (IU) is the extra variance in a simulation output caused by fi
 - **Adjusted CI (Eq 13):** Ȳ ± q σ̂/√n · √(1 + γ̂²). In their example γ̂ = 17.48 widened a ±0.04 s interval to ±0.63 s.
 - **What it doesn't do:** no reuse of samples, no correlated or high-dimensional inputs (stated as open), nothing beyond local metamodels, no rare events. Derivations of Eq 10 and 12 are in an unpublished working paper.
 
-### zouaoui2003 — Zouaoui, Wilson, accounting for parameter uncertainty in simulation input modeling, IIE Trans. 2003, doi:10.1080/07408170304413 (read the WSC 2001 version, doi:10.1109/wsc.2001.977300; eq. and page numbers below refer to it)
+### zouaoui2003 — Zouaoui, Wilson, accounting for parameter uncertainty in simulation input modeling, IIE Trans. 2003, doi:10.1080/07408170304413 (journal version read, as the 31-page author manuscript dated June 2001; see references/summaries/zouaoui2003_summary.md. 2003 page and eq. numbers: Fig. 1 algorithm p. 12; V_par = S_B² − V_sto eq. 10, pp. 7-10; Theorem 2 and σ̂² eqs. 16-18, pp. 13-14; examples pp. 21-27. The bullets below keep the WSC 2001 numbering, doi:10.1109/wsc.2001.977300)
 - **Method:** outer posterior draws of θ, inner replications at each draw. The variance from parameter uncertainty is V_par = S_B² − V_sto (Eq 9, p. 356), the spread of run means minus the simulation noise.
 - **Estimator:** random-effects model, σ̂² = between-run mean square minus within-run mean square / m (Eq 15–17, p. 358). This is the same subtraction as our inner-noise correction, so our nested sd is their estimator.
 - **Quote (p. 354):** fixing the parameters "underestimates the overall (unconditional) uncertainty ... sometimes to a dramatic extent".

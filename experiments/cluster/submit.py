@@ -171,6 +171,10 @@ NESTED = {  # grid -> (case, seed, price buses, price-model flags, input files, 
 }
 PLAIN_TAG, STRATA_TAG = "mixbus_T_B2000_ml", "strata_A_ml_inner_tracker"
 NESTED_STEPS = ("plain", "size", "strata")
+# Strata step with a sizing chosen by hand (strata_b): the sizing file sits in its own directory (results/<case>_nested/sizing_b_<plain dir name>/strata_sizing.json),
+# the plain run stays the source of the draws (--strata-from), and the output has its own tag so that it cannot collide with the strata step of the plain run's sizing.
+SIZEB_TAG = "_sizeb"
+NESTED_ALONE = NESTED_STEPS + ("strata_b",)
 
 
 def nested_dir(grid, step):
@@ -195,7 +199,7 @@ def nested_job(job):
             continue
         resume = rest.endswith("_resume")
         step = rest.removesuffix("_resume").removeprefix("_")
-        if step in NESTED_STEPS:
+        if step in NESTED_ALONE:
             return grid, (step,), resume
         if step == "":  # all three chained; with _resume only the plain step resumes
             return grid, NESTED_STEPS, resume
@@ -216,6 +220,11 @@ def submit_nested(grid, steps, resume, chain_after=None):
         log = f"results/slurm/nest-{grid}-w-plain-{prev}.out" if prev and not prev.startswith("<") and "plain" in steps else f"{plain}.log"
         prev = sbatch(f"nest-{grid}-w-size", "experiments.size_strata", case, hms(w_size), 4,
                       ["--from", plain, "--season", "winter", *flags, "--log", log, "--timeout-s", str(int(w_strata * 3600))], after=prev)
+    if "strata_b" in steps:
+        sizing_b = f"results/{case}_nested/sizing_b_{Path(plain).name}"
+        strata_args = [*NESTED_FLAGS, "--theta-law", "tracker", "--R-strata-from", sizing_b, "--strata-from", plain, *price, "--save-inner", "--tag", STRATA_TAG + SIZEB_TAG]
+        prev = sbatch(f"nest-{grid}-w-strata-b", "experiments.nested", case, hms(w_strata), NODE_CPUS, [*strata_args, *res], after=prev)
+        prev = sbatch(f"nest-{grid}-w-strata-b-r", "experiments.nested", case, hms(w_strata), NODE_CPUS, [*strata_args, "--resume"], after=prev, dep="afternotok")
     if "strata" in steps:
         strata_args = [*NESTED_FLAGS, "--theta-law", "tracker", "--R-strata-from", plain, *price, "--save-inner", "--tag", STRATA_TAG]
         prev = sbatch(f"nest-{grid}-w-strata", "experiments.nested", case, hms(w_strata), NODE_CPUS,
@@ -228,8 +237,11 @@ def submit_nested(grid, steps, resume, chain_after=None):
 
 INPUTS = {"test": TX_COMMON, "tx_inner": INNER_INPUTS}
 for _g in NESTED:
-    for _sfx in ("", "_plain", "_size", "_strata"):
+    for _sfx in ("", "_plain", "_size", "_strata", "_strata_b"):
         INPUTS[f"{_g}_nested_winter{_sfx}"] = INPUTS[f"{_g}_nested_winter{_sfx}_resume"] = NESTED[_g][4]
+# the size-b sizing is made locally (not on the cluster), so it must be synced with the inputs
+INPUTS["tx_nested_winter_strata_b"] = INPUTS["tx_nested_winter_strata_b_resume"] = [
+    *NESTED["tx"][4], "results/texas2k_nested/sizing_b_mixbus_T_B2000_ml_winter_scarcity_iso_fs10000/strata_sizing.json"]
 for _j, _v in HOURLY.items():
     INPUTS[_j] = INPUTS[_j + "_resume"] = _v[7]
 

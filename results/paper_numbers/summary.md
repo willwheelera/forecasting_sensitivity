@@ -10,6 +10,28 @@
 - NY: 0.0796 (7961 of 100000); raw max LMP 2108.4 $/MWh
 - TX: 0.0188 (1879 of 100000); raw max LMP 5000.7 $/MWh
 
+## Mean reserve price over theta0 inner samples, per grid ($/MWh, model; se from per-sample sd / sqrt(n))
+
+- NY: mean reserve price 24.54 +- 0.37 $/MWh over 100000 samples (model hours 16-19, 0-indexed)
+- TX: mean reserve price 2.65 +- 0.20 $/MWh over 100000 samples (model hours 16-19, 0-indexed)
+
+## NYISO real-time statewide 30-min reserve price (min over zones), Jun-Sep, hours ending 17-20 (data/nyiso_rtasp_30min.parquet)
+
+- Convention: interval-end stamps (hour ending; 17:00 belongs to HE17)
+  - hourly mean price, 2024: share of hours >= 40 $/MWh 0.0430 (21 of 488); mean 8.18 $/MWh
+  - hourly mean price, 2025: share of hours >= 40 $/MWh 0.0840 (41 of 488); mean 27.70 $/MWh
+  - hourly mean price, pooled: share of hours >= 40 $/MWh 0.0635 (62 of 976); mean 17.94 $/MWh
+  - 5-min intervals, 2024: share >= 40 $/MWh 0.0535; mean 8.82 $/MWh (6002 intervals)
+  - 5-min intervals, 2025: share >= 40 $/MWh 0.0965; mean 29.06 $/MWh (6044 intervals)
+  - 5-min intervals, pooled: share >= 40 $/MWh 0.0750; mean 18.97 $/MWh (12046 intervals)
+- Convention: interval-start stamps
+  - hourly mean price, 2024: share of hours >= 40 $/MWh 0.0430 (21 of 488); mean 8.30 $/MWh
+  - hourly mean price, 2025: share of hours >= 40 $/MWh 0.0820 (40 of 488); mean 27.54 $/MWh
+  - hourly mean price, pooled: share of hours >= 40 $/MWh 0.0625 (61 of 976); mean 17.92 $/MWh
+  - 5-min intervals, 2024: share >= 40 $/MWh 0.0528; mean 8.81 $/MWh (6003 intervals)
+  - 5-min intervals, 2025: share >= 40 $/MWh 0.0956; mean 28.89 $/MWh (6047 intervals)
+  - 5-min intervals, pooled: share >= 40 $/MWh 0.0743; mean 18.89 $/MWh (12050 intervals)
+
 ## Median 1/nu over zones (skew-t ML fit, results/tailfront_fits/zone_fits.parquet)
 
 - ercot: median 1/nu 0.1864 over 8 zones

@@ -1138,3 +1138,28 @@ def test_season_default_is_summer_and_restores():
     finally:
         gc.set_season("summer")
     assert (gc.SEASON, dict(gc.CELL), gc.ZONE_FITS, gc.CF_FILE, {k: v["months"] for k, v in gc.HOURLY.items()}, gc.charging_hours()) == snap
+
+
+def test_ny_winter_one_commitment_for_snapshot_and_evening_hours():
+    """Winter NY: the snapshot and hours 16-19 share one committed set; headroom at the snapshot is >= headroom at the peak hour."""
+    import numpy as np
+    from experiments import grid_cases as gc
+
+    old = gc.SEASON
+    gc.set_season("winter")
+    try:
+        sets, head = {}, {}
+        for h in (None, *gc.EVENING):
+            c, _, _ = gc.load_network("ny", hour=h)
+            sets[h] = c.gen[:, 7] > 0
+            head[h] = c.gen[c.gen[:, 7] > 0, 8].sum() - c.pd.sum()
+        assert all((sets[h] == sets[None]).all() for h in gc.EVENING)
+        assert (sets[None] == gc.ny_peak_commitment()).all()
+        hpk = gc.ny_peak_commitment_hour()
+        loads = {h: gc.load_network("ny", hour=h)[0].pd.sum() for h in gc.EVENING}
+        assert hpk == max(loads, key=loads.get)
+        from lmpsens import matpower as mp
+        assert head[hpk] + loads[hpk] >= mp.ny_reserve_ratio() * loads[hpk] - 1e-6
+        assert head[None] >= head[hpk] - 1e-6
+    finally:
+        gc.set_season(old)

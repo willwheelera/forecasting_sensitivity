@@ -20,6 +20,24 @@ for nm, p in [("NY", "results/ny_nested/strata_A_ml_inner_tracker_scarcity_iso/i
     d = pd.read_parquet(p); d = d[d.variant == "theta0"]
     L.append(f"- {nm}: {np.mean(d.reserve_price > 1e-9):.4f} ({int((d.reserve_price > 1e-9).sum())} of {len(d)}); raw max LMP {d.lmp.max():.1f} $/MWh")
 
+L += ["", "## Mean reserve price over theta0 inner samples, per grid ($/MWh, model; se from per-sample sd / sqrt(n))", ""]
+for nm, p in [("NY", "results/ny_nested/strata_A_ml_inner_tracker_scarcity_iso/inner.parquet"),
+              ("TX", "results/texas2k_nested/strata_A_ml_inner_tracker_scarcity_iso_fs6000/inner.parquet")]:
+    r = pd.read_parquet(p).query("variant == 'theta0'").reserve_price.to_numpy()
+    L.append(f"- {nm}: mean reserve price {r.mean():.2f} +- {r.std(ddof=1) / np.sqrt(len(r)):.2f} $/MWh over {len(r)} samples (model hours 16-19, 0-indexed)")
+
+L += ["", "## NYISO real-time statewide 30-min reserve price (min over zones), Jun-Sep, hours ending 17-20 (data/nyiso_rtasp_30min.parquet)", ""]
+_n = pd.read_parquet("data/nyiso_rtasp_30min.parquet")
+for lab, sh in [("interval-end stamps (hour ending; 17:00 belongs to HE17)", -5), ("interval-start stamps", 0)]:
+    t = _n.time + pd.Timedelta(minutes=sh); k = t.dt.hour.between(16, 19)
+    s5 = _n[k].assign(y=t[k].dt.year)
+    hm = s5.groupby(t[k].dt.floor("h")).price_nyca.mean().to_frame(); hm["y"] = hm.index.year
+    L.append(f"- Convention: {lab}")
+    for y, g in [("2024", hm[hm.y == 2024]), ("2025", hm[hm.y == 2025]), ("pooled", hm)]:
+        L.append(f"  - hourly mean price, {y}: share of hours >= 40 $/MWh {np.mean(g.price_nyca >= 40):.4f} ({int((g.price_nyca >= 40).sum())} of {len(g)}); mean {g.price_nyca.mean():.2f} $/MWh")
+    for y, g in [("2024", s5[s5.y == 2024]), ("2025", s5[s5.y == 2025]), ("pooled", s5)]:
+        L.append(f"  - 5-min intervals, {y}: share >= 40 $/MWh {np.mean(g.price_nyca >= 40):.4f}; mean {g.price_nyca.mean():.2f} $/MWh ({len(g)} intervals)")
+
 L += ["", "## Median 1/nu over zones (skew-t ML fit, results/tailfront_fits/zone_fits.parquet)", ""]
 z = pd.read_parquet("results/tailfront_fits/zone_fits.parquet")
 z = z[z.fam == "skewt"]

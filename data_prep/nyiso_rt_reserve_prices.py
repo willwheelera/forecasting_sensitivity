@@ -6,6 +6,8 @@ data/nyiso_raw/rtasp/. The zonal 30-minute reserve price is the NYCA price plus 
 statewide (NYCA) price at an interval is the minimum over the 11 zones.
 Writes data/nyiso_rtasp_30min.parquet: one row per 5-minute interval, columns time (EST/EDT wall clock), price_nyca ($/MWh).
 Usage: uv run python data_prep/nyiso_rt_reserve_prices.py 2024 2025
+Winter: `... winter 2024 2025 2026` fetches Dec of year-1 and Jan, Feb of year (winter labelled by its January), writes
+data/nyiso_rtasp_30min_winter.parquet (same columns).
 """
 import io
 import sys
@@ -38,8 +40,13 @@ def read_month(path):
 
 
 if __name__ == "__main__":
-    years = [int(y) for y in sys.argv[1:]] or [2024, 2025]
-    s = pd.concat([read_month(fetch(f"{y}{m:02d}")) for y in years for m in (6, 7, 8, 9)])
-    out = s[~s.index.duplicated()].rename("price_nyca").reset_index()  # DST fall-back stamps are outside Jun-Sep
-    out.to_parquet(ROOT / "data" / "nyiso_rtasp_30min.parquet")
+    args = sys.argv[1:]
+    winter = bool(args) and args[0] == "winter"
+    years = [int(y) for y in args[int(winter):]] or [2024, 2025]
+    yms = [f"{y}{m:02d}" for y in years for m in (6, 7, 8, 9)]
+    if winter:
+        yms = [ym for y in years for ym in (f"{y - 1}12", f"{y}01", f"{y}02")]
+    s = pd.concat([read_month(fetch(ym)) for ym in yms])
+    out = s[~s.index.duplicated()].rename("price_nyca").reset_index()  # DST fall-back stamps are outside Jun-Sep and Dec-Feb
+    out.to_parquet(ROOT / "data" / ("nyiso_rtasp_30min_winter.parquet" if winter else "nyiso_rtasp_30min.parquet"))
     print(len(out), "intervals", out.time.min(), out.time.max())

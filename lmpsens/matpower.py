@@ -413,13 +413,14 @@ def ny_case(voll=2000.0, spill_cost=30.0, fast_start_mw=None, load_scale=None, m
     case then has more units on than the file. None (default) or 0: the file's own commitment, nothing else changes.
     load_scale ((N,) per-bus factor on the load, hourly operating points): the file's commitment is kept at every hour (pragmatic: the
     snapshot's method; the file's renewables are kept too).
-    merit_commit (non-summer seasons): replace the file's commitment by ny_commit_merit at the (scaled) load of this case, as Texas2k
-    commits per operating point; default False = the file's own status (summer, bit-identical)."""
+    merit_commit (non-summer seasons): True = replace the file's commitment by ny_commit_merit at the (scaled) load of this case; a (G,) bool
+    array = apply that given commitment (the winter NY runs commit once at the evening peak, grid_cases.ny_peak_commitment, and use the same
+    set at the snapshot and every hour); default False = the file's own status (summer, bit-identical)."""
     case = read_matpower(NY_ONPEAK)
     if load_scale is not None:
         case = scale_load(case, load_scale)
-    if merit_commit:
-        case = with_status(case, ny_commit_merit(case))
+    if merit_commit is True or isinstance(merit_commit, np.ndarray):
+        case = with_status(case, ny_commit_merit(case) if merit_commit is True else np.asarray(merit_commit, bool))
     if fast_start_mw:
         status = case.gen[:, 7] > 0
         fs = ny_fast_start_mask(case, fast_start_mw, status)

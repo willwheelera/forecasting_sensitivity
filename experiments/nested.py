@@ -453,6 +453,14 @@ def _nested_groups(pool, ctx, Bn, R, thr, loaded, cols, group_size, cov, ist, ke
     return result()
 
 
+def theta_matches(a, b, tol=1e-3):
+    """True if theta replay `a` (n, P) equals plain-run theta `b` (n, P) to within tol x each column's sd across draws.
+
+    Summer runs differ by about 1e-4 sd from an older script version; a refit differs by far more.
+    """
+    return bool(np.all(np.abs(a - b) <= tol * b.std(0, ddof=1)))
+
+
 def strata_basis(plain_dir, m, rc, seed, e_rows, var="all"):
     """Strata basis from a finished plain run (plain_dir: its directory, same case, seed and variant): its per-draw table per,
     latent draws z (B0, D) by plain_latent (checked against the run's per-draw params), and the combined direction u (D,)
@@ -468,7 +476,7 @@ def strata_basis(plain_dir, m, rc, seed, e_rows, var="all"):
     B0 = int(per.draw.nunique())
     z, th = zth.plain_latent([seed, 11, vi], m, rc, groups, B0, return_theta=True)  # th: the plain zone_theta call
     P0 = per[per.q == e_rows[0]].sort_values("draw")[od.PARAMS].to_numpy()
-    assert np.allclose(eo.theta_params(th, m), P0, rtol=1e-6, atol=1e-9), "strata_from: its draws are not zone_theta([seed, 11, v]) of this case and seed"
+    assert theta_matches(eo.theta_params(th, m), P0), "strata_from: its draws are not zone_theta([seed, 11, v]) of this case and seed"
     A = eo.latent_gradient(m, rc)[0]
     rows_u = list(e_rows) + ["P(shed)"] + [q for q in per.q.unique() if q.startswith("T(")]
     u, beta = es.combined_direction(per, A, rows_u)
@@ -500,6 +508,9 @@ def apply_sizing(args):
     """--R-strata-from: set args.R_strata, strata_n and strata_K from load_sizing(args.R_strata_from), and args.strata_from to
     that directory if not given."""
     sz = load_sizing(args.R_strata_from)
+    if sz.get("stop") and args.resume:  # backup resume of a strata step that never ran: size_strata STOPped, sizes are decided by hand
+        print(f"sizing has a STOP ({sz['stop']}); nothing to resume, exiting without solves", flush=True)
+        raise SystemExit(0)
     args.R_strata, args.strata_n, args.strata_K = ",".join(str(r) for r in sz["Rh"]), int(sz["n"]), int(sz["K"])
     args.strata_from = args.strata_from or args.R_strata_from
     return args
@@ -914,6 +925,10 @@ def nested_main(args):
     ist = None
     try:
         lmp, shed, st, lb = opool.solve_blocks(pool, blocks(), m["loaded"], cols, cols[0], opool.PLAIN_CHUNK)
+        if getattr(args, "theta0_only", False):  # only the plain theta0 samples (lmp, shed, reserve price), e.g. for experiments/ny_scarcity_check.py
+            pd.DataFrame({"sample": np.arange(n), "lmp": lmp[:, 0], "shed_mw": np.asarray(shed),
+                          **({"reserve_price": lb["rprice"]} if "rprice" in lb else {})}).to_parquet(out / "samples.parquet", index=False)
+            raise SystemExit(0)
         n_p = getattr(args, "nug_pairs", None)
         n_p = n // 20 if n_p is None else n_p
         arms, nugp = None, None
@@ -1063,7 +1078,9 @@ def write_nested_summary(out, args, m, rc, delta, info):
          f"solves for lambda_up / lambda_dn, {info['bounds']['theta0']['n_face_fail']} failed samples), seed {info['seed']} (np.random.default_rng); Hutchinson "
          f"probes seed 0. Quantile method {args.quantile}.",
          opool.solver_text(info.get("solver", "direct"), info["st"], info["pilot"]),
-         f"Base model: {len(m['sd'])} loaded buses, {m['Z']} zones; summer x 16-19 cell b and sd fraction per zone; "
+         *([f"NY winter commitment: one merit-order set (online Pmax >= {gc.mp.ny_reserve_ratio():.3f} x load) at the evening-peak hour {gc.ny_peak_commitment_hour()}, used for the snapshot and every hour."]
+           if m["case"] == "ny" and gc.SEASON != "summer" else []),
+         f"Base model: {len(m['sd'])} loaded buses, {m['Z']} zones; {gc.SEASON} x 16-19 cell b and sd fraction per zone; "
          f"fractional-nugget bus correlation {m['cp']['variant']} (ell {m['cp']['ell']:.1f} km, {gc.share_text(m['cp']['share'])}, "
          f"nug {m['nug']:.2f} (a choice), refitted at fixed nug, results/{m['case']}_buscorr_frac{gc.CORR_SUFFIX}/adopted.parquet). "
          f"Errors: actual - raw ISO forecast (MW).",
@@ -1517,6 +1534,7 @@ def parser():
     ap.add_argument("--save-nested-samples", action="store_true",
                     help="ny, texas2k: also write nested_samples.parquet (variant, draw, sample, lmp0, lmp1 float64 $/MWh at the test buses, lmp_up, lmp_dn at "
                          "bus 0, shed_mw), one row per nested sample; no change to the draws or nested.parquet")
+    ap.add_argument("--theta0-only", action="store_true", help="ny, texas2k: stop after the plain theta0 samples; write samples.parquet (sample, lmp, shed_mw, reserve_price) only")
     ap.add_argument("--save-inner", action="store_true",
                     help="ny, texas2k: write inner.parquet (variant, draw, sample, lmp, shed_mw, logw = log p_theta/q) of the first bus; theta0 samples are draw -1, logw 0")
     ap.add_argument("--inner-is", action="store_true",

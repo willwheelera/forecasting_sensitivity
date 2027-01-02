@@ -414,8 +414,9 @@ def main(argv=None):
         f"# Joint hours {HOURS[0]}-{HOURS[-1]}, {a.case}, method {a.method}\n\nbuses {buses}, price cap {a.cap} $/MWh (statistics at min(lambda, cap); columns _voll: at VOLL {net.voll}, c0 {np.round(c0v, 3).tolist()}, spike {np.round(spikev, 3).tolist()}), c0 {np.round(c0, 3).tolist()}, spike {np.round(spike, 3).tolist()} $/MWh "
         f"({'centre run ' + gc.centre_tag(scarcity, fs) if a.season == 'summer' else 'plain theta0 snapshot samples, n ' + str(a.n_thr)}), rho {rho}, seed {seed}, {a.B} tracker-law draws plus theta0, "
         f"{'n ' + str(a.n) if a.method == 'plain' else 'R ' + str(a.R) + ', alpha ' + str(a.alpha)}; {n_solves} OPF solves ({n_setup} proposal scan and pilot), {T:.0f} s.\n\n"
-        f"{'Afternoon charging hours ' + str(HOURS_M) + ' (2-hour block): ' + str(a.r_mid) + ' plain blocks per draw (12-15 law), hourly operating points (load, renewables, commitment per hour; errors scaled by the hour load ratio), coupling ' + str(a.coupling) + ', theta0 x' + str(a.r0_mult) + '.' + chr(10) + chr(10) if a.midday else ''}"
+        f"{'Afternoon charging hours ' + str(HOURS_M) + ' (2-hour block): ' + str(a.r_mid) + ' plain blocks per draw (12-15 law), hourly operating points (load, renewables, ' + ('the evening-peak commitment, the same set at every hour' if a.case == 'ny' and a.season != 'summer' else 'commitment per hour') + '; errors scaled by the hour load ratio), coupling ' + str(a.coupling) + ', theta0 x' + str(a.r0_mult) + '.' + chr(10) + chr(10) if a.midday else ''}"
         f"Outer law: same-zone groups drawn jointly with r = {a.corr_r} (as the nested runs).\n\n"
+        f"{'NY winter commitment: one merit-order set (online Pmax >= ' + f'{gc.mp.ny_reserve_ratio():.3f}' + ' x load) at the evening-peak hour ' + str(gc.ny_peak_commitment_hour()) + ', used at the snapshot and every hour.' + chr(10) + chr(10) if a.case == 'ny' and a.season != 'summer' else ''}"
         f"Battery statistics over theta draws (theta0 excluded; sd over draws and se of the mean, each draw's own inner sampling error is in se_<stat>_<j>):\n\n{qs.round(4).to_string()}\n")
     if a.midday:
         txt = []

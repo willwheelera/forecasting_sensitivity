@@ -414,6 +414,27 @@ def charging_hours(first=10, last=15, n=2):
     return tuple(range(int(s.idxmin()) - n + 1, int(s.idxmin()) + 1))
 
 
+_PEAK_COMMIT = {}
+
+
+def ny_peak_commitment():
+    """(G,) bool winter NY commitment, made once: mp.ny_commit_merit (online Pmax >= 1.148 x load) at the EVENING hour with the largest total
+    load (hour_inputs' per-zone scaling of the file's load). Cached per season; the snapshot and every hour use this same set, so spare capacity
+    does not step with each operating point's load."""
+    if SEASON not in _PEAK_COMMIT:
+        ids, base = _bus_ids("ny"), mp.read_matpower(mp.NY_ONPEAK)
+        cases = {h: mp.scale_load(base, hour_inputs("ny", h, ids)[0]) for h in EVENING}
+        hpk = max(cases, key=lambda h: cases[h].pd.sum())
+        _PEAK_COMMIT[SEASON] = (hpk, mp.ny_commit_merit(cases[hpk]))
+    return _PEAK_COMMIT[SEASON][1]
+
+
+def ny_peak_commitment_hour():
+    """Hour-starting hour of the evening-peak load at which ny_peak_commitment commits (for summaries)."""
+    ny_peak_commitment()
+    return _PEAK_COMMIT[SEASON][0]
+
+
 def load_network(case, scarcity=None, fast_start_mw=None, hour=None):
     """(MatpowerCase, Network, zone names per bus (N,)) of the case; Texas2k at mp.texas2k_operating_point().
     scarcity: name in SCARCITY (e.g. "iso") to price reserve shortage and line-limit overload; None = the plain model.
@@ -431,8 +452,8 @@ def load_network(case, scarcity=None, fast_start_mw=None, hour=None):
         scale, cf = hour_inputs(case, hour, ids)
         kw = dict(load_scale=scale, **({} if cf is None else dict(cf=cf)))
     if case == "ny":
-        # outside summer the units keep the file's (season-neutral nameplate) Pmax and are committed in merit order at this operating point's load (as Texas2k), not at the On-Peak file status
-        c, net = mp.ny_case(fast_start_mw=fast_start_mw, merit_commit=SEASON != "summer", **kw)
+        # outside summer the units keep the file's (season-neutral nameplate) Pmax and are committed once in merit order at the evening-peak hour's load (ny_peak_commitment), the same set at the snapshot and every hour, not at the On-Peak file status
+        c, net = mp.ny_case(fast_start_mw=fast_start_mw, merit_commit=ny_peak_commitment() if SEASON != "summer" else False, **kw)
     else:
         op = mp.texas2k_operating_point(fast_start_mw=fast_start_mw, **kw)
         c, net = op["case"], op["network"]

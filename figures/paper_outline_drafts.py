@@ -308,7 +308,7 @@ def draft_reversal():
     from lmpsens import joint_hours
     J = R + "joint_hours/"
     runs = {"Summer": ("ny_is_battery_hourly_cap1000_scarcity_iso", "texas2k_is_battery_hourly_cap1000_scarcity_iso_fs6000"),
-            "Winter": ("ny_is_battery_hourly_cap1000_winter_scarcity_iso", "texas2k_is_battery_hourly_cap1000_winter_scarcity_iso_fs12000")}
+            "Winter": ("ny_is_battery_hourly_cap1000_winterfit_winter_scarcity_iso", "texas2k_is_battery_hourly_cap1000_winterfit_winter_scarcity_iso_fs10000")}
     series = [("New York 1486", 0, 0, C1), ("Texas 7049", 1, 1, C2), ("Texas 7293", 1, 0, C3)]   # (label, run, curve index, colour)
     fig, axs = plt.subplots(1, 2, figsize=pick((6.4, 2.6), (COL_W, 2.5)), sharex=True, sharey=True, layout="constrained")
     for ax, (season, dirs) in zip(axs, runs.items()):

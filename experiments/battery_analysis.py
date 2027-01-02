@@ -31,8 +31,8 @@ def lag_rho(case, season):
     return float(r["corr"].iloc[0])
 OUT = pathlib.Path("results/battery_analysis")
 JH = pathlib.Path("results/joint_hours")
-DEFAULT_RUNS = [f"ny_is_battery_hourly_cap1000_{w}scarcity_iso" for w in ["", "winter_"]] + [
-    "texas2k_is_battery_hourly_cap1000_scarcity_iso_fs6000", "texas2k_is_battery_hourly_cap1000_winter_scarcity_iso_fs12000"]
+DEFAULT_RUNS = [f"ny_is_battery_hourly_cap1000_{w}scarcity_iso" for w in ["", "winterfit_winter_"]] + [
+    "texas2k_is_battery_hourly_cap1000_scarcity_iso_fs6000", "texas2k_is_battery_hourly_cap1000_winterfit_winter_scarcity_iso_fs10000"]
 # new run -> old VOLL-only run with the same seeds (validation reference; old unsuffixed columns = new _voll columns)
 OLD_OF = {"ny_is_battery_hourly_cap1000_scarcity_iso": "ny_is_battery_hourly_prod_scarcity_iso",
           "ny_is_battery_hourly_cap1000_winter_scarcity_iso": "ny_is_battery_hourly_prod_winter_scarcity_iso",
